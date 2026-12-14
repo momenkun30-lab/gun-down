@@ -94,7 +94,7 @@ export class ViewModel {
     ] as const) {
       this.slots.set(id, this.makeSlot(id, build(), clips));
     }
-    this.slots.set('skylance', this.makeSlot('skylance', buildSkylance(), r => skylanceClips(r, WEAPONS.skylance.reloadTactical, WEAPONS.skylance.drawTime, WEAPONS.skylance.holsterTime), new THREE.Vector3(0.17, -0.2, -0.4), 0.34)); // looks through the open sight frame from further back
+    this.slots.set('skylance', this.makeSlot('skylance', buildSkylance(), r => skylanceClips(r, WEAPONS.skylance.reloadTactical, WEAPONS.skylance.drawTime, WEAPONS.skylance.holsterTime), new THREE.Vector3(0.2, -0.235, -0.42), 0.34)); // looks through the open sight frame from further back
     this.slots.set('frag', this.makeSlot('frag', buildFragRig(HIP), r => fragClips(r, { ring: ringInHandR(), indexTip: INDEX_TIP })));
   }
 

@@ -136,6 +136,7 @@ export class Coop {
       this.sendT = 0.05;
       const p = this.player, h = this.health;
       const flags = (p.crouched ? 1 : 0) | (this.arsenal.ads ? 2 : 0) | (h.downed ? 4 : 0) | (h.dead ? 8 : 0);
+      this.tx.p = (this.tx.p ?? 0) + 1;
       this.link.sendSnap('p', r2(p.x), r2(p.y), r2(p.z), r2(p.yaw), r2(p.pitch), r2(p.vx), r2(p.vz), flags, WEAPON_IDX[this.arsenal.current], Math.round(h.health), Math.round(h.armour));
     }
     // effects, 15 Hz (reliable)
@@ -171,6 +172,7 @@ export class Coop {
       list.push([e.netId, TYPES.indexOf(e.type), r2(e.x), r2(e.y), r2(e.z), r2(e.heading), e.alive ? 1 : 0, e.netState()]);
     }
     const d = this.director, h = this.heat;
+    this.tx.s = (this.tx.s ?? 0) + 1;
     this.link.sendSnap('s', list, [d.wave, d.remaining], [Math.round(h.heat), h.score, Math.round(h.fury), r2(h.furyActive), h.bestTier, h.furyDuration]);
   }
 
@@ -236,8 +238,13 @@ export class Coop {
   }
 
   // ---------------------------------------------------------------- messages
+  /** Messages received / sent per type (debug and CI). */
+  readonly rx: Record<string, number> = {};
+  readonly tx: Record<string, number> = {};
+
   private receive(m: [string, ...unknown[]]): void {
     const [type, ...a] = m;
+    this.rx[type] = (this.rx[type] ?? 0) + 1;
     switch (type) {
       case 'p': {
         const [x, y, z, yaw, pitch, vx, vz, flags, weapon, hp, armour] = a as number[];

@@ -426,6 +426,8 @@ async function boot(): Promise<void> {
     health.onDown = coop ? () => !coop!.partner.dead && !coop!.partner.downed && coop!.link.open : null;
     menu.close(); coopScreen.close(); results.close(); cards.close();
     startGame();
+    // the guest starts two metres to the side of the host, not inside them
+    if (m === 'client') player.teleport(layout.playerSpawn.pos.x + 2.2, layout.playerSpawn.pos.y, layout.playerSpawn.pos.z, layout.playerSpawn.yaw);
   };
 
   /** Results screen (victory or defeat); the co-op host tells the partner. */

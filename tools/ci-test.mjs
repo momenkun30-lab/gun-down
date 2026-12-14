@@ -274,12 +274,18 @@ try {
   await joinP.page.evaluate(() => window.__gd.teleport(6, 0.05, 6, 0));
   const seen = await until(hostP.page, () => { const c = window.__gd.coopState(); return c && Math.hypot(c.partner.x - 6, c.partner.z - 6) < 1.5 ? c.partner : null; }, null, 30000, 500);
   log('host sees the guest at', JSON.stringify(seen && { x: seen.x, z: seen.z }));
+  // and the guest must see the host (it stands at the spawn, the guest 2.2 m to its side)
+  await hostP.page.evaluate(() => window.__gd.teleport(-4, 0.05, 8, 0));
+  const seenHost = await until(joinP.page, () => { const c = window.__gd.coopState(); return c && Math.hypot(c.partner.x + 4, c.partner.z - 8) < 1.5 ? c.partner : null; }, null, 30000, 500);
+  log('guest sees the host at', JSON.stringify(seenHost && { x: seenHost.x, z: seenHost.z }));
+  log('messages host', JSON.stringify((await hostP.page.evaluate(() => window.__gd.coopState()))?.rx), JSON.stringify((await hostP.page.evaluate(() => window.__gd.coopState()))?.tx));
+  log('messages guest', JSON.stringify((await joinP.page.evaluate(() => window.__gd.coopState()))?.rx), JSON.stringify((await joinP.page.evaluate(() => window.__gd.coopState()))?.tx));
   const hostState = await hostP.page.evaluate(() => window.__gd.coopState());
   await hostP.page.screenshot({ path: `${OUT}/coop-host.png` });
   await joinP.page.screenshot({ path: `${OUT}/coop-client.png` });
   log('client mode', !!clientMode, 'client view', JSON.stringify(puppets), 'host view', JSON.stringify(hostState));
   coopNote = `client puppets ${puppets?.puppets ?? 0}, host enemies ${hostState?.enemies ?? 0}`;
-  hostOpen && joinOpen && clientMode && puppets && seen ? pass('coop', coopNote + ', partner position synced') : fail('coop', `open ${!!hostOpen}/${!!joinOpen} client ${!!clientMode} partner ${!!seen} ${coopNote}`);
+  hostOpen && joinOpen && clientMode && puppets && seen && seenHost ? pass('coop', coopNote + ', both players see each other move') : fail('coop', `open ${!!hostOpen}/${!!joinOpen} client ${!!clientMode} partner host-side ${!!seen} guest-side ${!!seenHost} ${coopNote}`);
 } catch (e) { fail('coop', String(e).slice(0, 200)); log('coop error', String(e)); }
 log(`co-op errors host ${hostP.errors.length} client ${joinP.errors.length}`, [...hostP.errors, ...joinP.errors].slice(0, 6).join(' | '));
 

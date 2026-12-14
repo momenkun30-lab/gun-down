@@ -215,7 +215,7 @@ export function installDebug(ctx: DebugContext, uiRoot: HTMLElement): void {
     coopState() {
       const c = ctx.game.coop();
       if (!c) return null;
-      return { open: c.link.open, host: c.isHost, partner: { ...c.partner }, puppets: cb.enemies.enemies.filter(e => e.puppet).length, enemies: cb.enemies.enemies.length, alive: cb.enemies.alive };
+      return { open: c.link.open, host: c.isHost, rx: { ...c.rx }, tx: { ...c.tx }, partner: { ...c.partner }, puppets: cb.enemies.enemies.filter(e => e.puppet).length, enemies: cb.enemies.enemies.length, alive: cb.enemies.alive };
     },
     /** Kills the player (death screen test). */
     die() { cb.health.god = false; cb.health.damage(99999, ctx.player.x + 1, ctx.player.z); },
