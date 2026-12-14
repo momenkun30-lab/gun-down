@@ -402,8 +402,10 @@ export function buildSkylance(): THREE.Group {
   add(b, cylZ(0.064, 0.072, 0.1, 18), SAND, 'soft', v(0, 0.095, 0.13));                  // rear blast cone
   for (const z of [-0.55, -0.2, 0.0]) add(b, cylZ(0.058, 0.058, 0.022, 18), C.black, 'hard', v(0, 0.095, z)); // bands
   add(b, box(0.045, 0.05, 0.3, ), C.dark, 'hard', v(-0.06, 0.165, -0.12));             // sight rail (left)
-  add(b, box(0.05, 0.06, 0.07), C.black, 'hard', v(-0.065, 0.215, -0.18));              // reflex sight body
-  add(b, box(0.042, 0.045, 0.004), 0x2a6a70, 'hard', v(-0.065, 0.22, -0.215));          // lens
+  // open reflex frame: four thin bars around a clear window (the view stays visible under ADS)
+  add(b, box(0.05, 0.006, 0.04), C.black, 'hard', v(-0.065, 0.244, -0.2));              // top bar
+  add(b, box(0.05, 0.008, 0.05), C.black, 'hard', v(-0.065, 0.195, -0.2));              // base
+  for (const sx of [-1, 1]) add(b, box(0.006, 0.05, 0.04), C.black, 'hard', v(-0.065 + sx * 0.022, 0.22, -0.2)); // sides
   add(b, box(0.03, 0.035, 0.1), C.dark, 'hard', v(0, 0.03, -0.02));                     // grip mount
   add(b, box(0.028, 0.095, 0.036), C.black, 'soft', v(0, -0.058, 0.012), [-0.36, 0, 0]); // pistol grip
   add(b, box(0.006, 0.006, 0.055), C.gun, 'hard', v(0, -0.036, -0.045));

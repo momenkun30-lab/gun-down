@@ -94,12 +94,12 @@ export class ViewModel {
     ] as const) {
       this.slots.set(id, this.makeSlot(id, build(), clips));
     }
-    this.slots.set('skylance', this.makeSlot('skylance', buildSkylance(), r => skylanceClips(r, WEAPONS.skylance.reloadTactical, WEAPONS.skylance.drawTime, WEAPONS.skylance.holsterTime), new THREE.Vector3(0.17, -0.2, -0.4)));
+    this.slots.set('skylance', this.makeSlot('skylance', buildSkylance(), r => skylanceClips(r, WEAPONS.skylance.reloadTactical, WEAPONS.skylance.drawTime, WEAPONS.skylance.holsterTime), new THREE.Vector3(0.17, -0.2, -0.4), 0.34)); // looks through the open sight frame from further back
     this.slots.set('frag', this.makeSlot('frag', buildFragRig(HIP), r => fragClips(r, { ring: ringInHandR(), indexTip: INDEX_TIP })));
   }
 
   /** Builds a slot from any root with the named nodes and a clip map (code-built today, GLB later). */
-  makeSlot(id: SlotId, root: THREE.Object3D, clipFactory: (r: THREE.Object3D) => Record<string, ClipDef>, hip: THREE.Vector3 = HIP): ViewModelSlot {
+  makeSlot(id: SlotId, root: THREE.Object3D, clipFactory: (r: THREE.Object3D) => Record<string, ClipDef>, hip: THREE.Vector3 = HIP, adsDist = 0.16): ViewModelSlot {
     if (id === 'carbine' || id === 'shotgun' || id === 'skylance') swapWhenReady(id, root); // GLB replacement if registered
     const get = (n: string) => root.getObjectByName(n) ?? null;
     const muzzle = get('muzzle')!, sight = get('sight')!, ejection = get('ejection')!, weapon = get('weapon')!;
@@ -110,7 +110,7 @@ export class ViewModel {
     root.updateMatrixWorld(true);
     // ADS: put the sight 0.16 m in front of the eye, on the axis
     const sightInRoot = sight.getWorldPosition(new THREE.Vector3()).sub(root.getWorldPosition(new THREE.Vector3()));
-    const adsPos = new THREE.Vector3(0, 0, -0.16).sub(sightInRoot);
+    const adsPos = new THREE.Vector3(0, 0, -adsDist).sub(sightInRoot);
     const slot: ViewModelSlot = { id, root, clips: clipFactory(root), mixer: new THREE.AnimationMixer(root), weapon, muzzle, sight, ejection, bolt: get('bolt'), flash, adsPos, hip };
     return slot;
   }

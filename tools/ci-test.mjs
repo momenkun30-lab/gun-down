@@ -21,6 +21,14 @@ const log = (...a) => { const l = a.join(' '); console.log(l); report.push(l); }
 const results = {};
 const fail = (k, why) => { results[k] = `FAIL ${why}`; };
 const pass = (k, note = '') => { results[k] = `PASS ${note}`; };
+// the report is written even if a step throws (a crashed step shows up as INCOMPLETE)
+let finished = false;
+process.on('exit', () => {
+  if (!finished) results.incomplete = 'FAIL the test stopped early, see the log';
+  const lines = ['# GUN DOWN runtime test', '', '| check | result |', '|---|---|', ...Object.entries(results).map(([k, v]) => `| ${k} | ${v.replace(/\|/g, '/')} |`), '', '## Log', '', '```', ...report, '```'];
+  writeFileSync(`${OUT}/test-report.md`, lines.join('\n'));
+  console.log(lines.slice(0, 30).join('\n'));
+});
 
 const browser = await chromium.launch({ args: ['--disable-features=WebRtcHideLocalIpsWithMdns', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 
@@ -179,6 +187,7 @@ await s3.page.screenshot({ path: `${OUT}/s3-fury.png` });
 fury.furyActive ? pass('fury', JSON.stringify(fury)) : fail('fury', JSON.stringify(fury));
 
 log('## Stage 3: aircraft and Skylance lock');
+await until(s3.page, () => !window.__gd.heat().furyActive, null, 90000, 500);
 await s3.page.evaluate(() => { window.__gd.wave(5); });
 await s3.page.waitForTimeout(500);
 await s3.page.evaluate(() => { window.__gd.killAll(); window.__gd.spawn('vulture', 1); window.__gd.unlockSkylance(); });
@@ -191,43 +200,49 @@ const lockLast = await s3.page.evaluate(() => window.__gd.lockState());
 await s3.page.screenshot({ path: `${OUT}/s3-skylance-lock.png` });
 log('lock', JSON.stringify(lock ?? lockLast));
 lock ? pass('skylanceLock', JSON.stringify(lock)) : fail('skylanceLock', JSON.stringify(lockLast));
+const skyBefore = await s3.page.evaluate(() => window.__gd.combat().ammo.skylance);
 await s3.page.evaluate(() => window.__gd.press('fire', 150));
 await s3.page.waitForTimeout(2500);
 await s3.page.evaluate(() => window.__gd.release('ads'));
-const sky = await s3.page.evaluate(() => ({ ...window.__gd.combat(), lock: window.__gd.lockState() }));
+const sky = await s3.page.evaluate(() => ({ ...window.__gd.combat(), lock: window.__gd.lockState(), airKills: window.__gd.heat().score }));
+sky.ammo.skylance.mag + sky.ammo.skylance.reserve < skyBefore.mag + skyBefore.reserve ? pass('skylanceFire', JSON.stringify(sky.ammo.skylance)) : fail('skylanceFire', JSON.stringify(sky.ammo.skylance));
 log('after missile', JSON.stringify({ weapon: sky.weapon, ammo: sky.ammo, alive: sky.alive, errors: sky.errors.length }));
 await s3.page.screenshot({ path: `${OUT}/s3-missile.png` });
 
 log('## Stage 3: SKYBREAKER boss');
 await s3.page.evaluate(() => window.__gd.wave(10));
-const boss0 = await until(s3.page, () => window.__gd.boss(), null, 20000);
+// CI renders with a software GPU at a few frames per second, so game time runs slower than real time
+const boss0 = await until(s3.page, () => window.__gd.boss(), null, 120000, 500);
 await s3.page.waitForTimeout(1500);
 await s3.page.screenshot({ path: `${OUT}/s3-boss.png` });
-const phases = [boss0?.phase];
-let bossDefeated = false;
-for (let i = 0; i < 12 && !bossDefeated; i++) {
-  const b = await s3.page.evaluate(() => window.__gd.hurtBoss(1500));
-  await s3.page.waitForTimeout(700);
+const phases = [boss0?.phase ?? null];
+let bossDefeated = false, sawCore = false;
+const tBoss = Date.now();
+while (boss0 && !bossDefeated && Date.now() - tBoss < 240000) {
+  const b = await s3.page.evaluate(() => window.__gd.hurtBoss(3000));
   if (b && b.phase !== phases[phases.length - 1]) phases.push(b.phase);
+  if (b?.core && !sawCore) { sawCore = true; await s3.page.screenshot({ path: `${OUT}/s3-boss-core.png` }); }
   if (b?.defeated) bossDefeated = true;
+  await s3.page.waitForTimeout(800);
 }
-log('boss phases seen', JSON.stringify(phases), 'defeated', bossDefeated);
-const resultsAfterBoss = await until(s3.page, () => !document.getElementById('results').classList.contains('hidden'), null, 15000);
+log('boss phases seen', JSON.stringify(phases), 'core exposed seen', sawCore, 'defeated', bossDefeated, `${((Date.now() - tBoss) / 1000).toFixed(0)} s`);
+const resultsAfterBoss = bossDefeated ? await until(s3.page, () => !document.getElementById('results').classList.contains('hidden'), null, 120000, 500) : null;
 await s3.page.screenshot({ path: `${OUT}/s3-results-en.png` });
-boss0 && bossDefeated && resultsAfterBoss ? pass('boss', `phases ${phases.join(' > ')}`) : fail('boss', `spawned ${!!boss0} phases ${JSON.stringify(phases)} defeated ${bossDefeated} results ${!!resultsAfterBoss}`);
+boss0 && bossDefeated && resultsAfterBoss ? pass('boss', `phases ${phases.join(' > ')}, victory screen shown`) : fail('boss', `spawned ${!!boss0} phases ${JSON.stringify(phases)} defeated ${bossDefeated} results ${!!resultsAfterBoss}`);
+if (!resultsAfterBoss) { await s3.page.evaluate(() => window.__gd.end(true)); await s3.page.waitForTimeout(1500); }
 
 log('## Stage 3: results buttons');
-await s3.page.click('#results [data-act="restart"]');
+await s3.page.click('#results [data-act="restart"]', { timeout: 15000 }).catch(e => log('restart click failed', String(e).slice(0, 120)));
 const restarted = await until(s3.page, () => document.getElementById('results').classList.contains('hidden') && window.__gd.mode() === 'solo' && window.__gd.director().wave >= 1, null, 10000);
 await s3.page.evaluate(() => window.__gd.end(false));
-await s3.page.waitForTimeout(800);
-await s3.page.click('#results [data-act="menu"]');
+await until(s3.page, () => !document.getElementById('results').classList.contains('hidden'), null, 20000);
+await s3.page.click('#results [data-act="menu"]', { timeout: 15000 }).catch(e => log('menu click failed', String(e).slice(0, 120)));
 const backToMenu = await until(s3.page, () => !document.getElementById('menu').classList.contains('hidden') && window.__gd.mode() === 'menu', null, 8000);
 log('restart from results', !!restarted, 'main menu from results', !!backToMenu);
 restarted && backToMenu ? pass('results') : fail('results', `restart ${!!restarted} menu ${!!backToMenu}`);
 
 log('## Stage 3: Arabic menu');
-await s3.page.click('#menu [data-act="lang"]');
+await s3.page.click('#menu [data-act="lang"]', { timeout: 15000 }).catch(e => log('lang click failed', String(e).slice(0, 120)));
 await s3.page.waitForTimeout(400);
 const arMenu = await s3.page.evaluate(() => ({ lang: document.documentElement.lang, solo: document.querySelector('#menu [data-act="solo"]')?.textContent }));
 await s3.page.screenshot({ path: `${OUT}/s3-menu-ar.png` });
@@ -263,6 +278,4 @@ log(`co-op errors host ${hostP.errors.length} client ${joinP.errors.length}`, [.
 
 await browser.close();
 server.close();
-const lines = ['# GUN DOWN runtime test', '', '| check | result |', '|---|---|', ...Object.entries(results).map(([k, v]) => `| ${k} | ${v.replace(/\|/g, '/')} |`), '', '## Log', '', '```', ...report, '```'];
-writeFileSync(`${OUT}/test-report.md`, lines.join('\n'));
-console.log(lines.slice(0, 20).join('\n'));
+finished = true;
