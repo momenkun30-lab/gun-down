@@ -1,0 +1,12 @@
+{
+  "appId": "com.sdgenesis.gundown",
+  "appName": "GUN DOWN",
+  "webDir": "dist",
+  "backgroundColor": "#0b0d10",
+  "android": {
+    "backgroundColor": "#0b0d10",
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": true
+  }
+}

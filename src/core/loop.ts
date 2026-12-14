@@ -1,0 +1,65 @@
+// Fixed 60 Hz simulation with render interpolation.
+
+export const SIM_HZ = 60;
+export const SIM_DT = 1 / SIM_HZ;
+const MAX_STEPS = 5;
+
+export interface LoopHooks {
+  /** Once per rendered frame before simulation (device polling, look). */
+  frameStart(dt: number): void;
+  /** Fixed simulation tick. `first` is true for the first tick of this frame. */
+  tick(dt: number, first: boolean): void;
+  /** After simulation, before render: called even when no tick ran. */
+  afterTicks(ticks: number): void;
+  /** Render with interpolation factor alpha in [0,1). */
+  render(alpha: number, frameDt: number): void;
+}
+
+export class GameLoop {
+  private acc = 0;
+  private last = -1;
+  private raf = 0;
+  running = false;
+  /** When paused, ticks stop but rendering continues. */
+  paused = false;
+  simTime = 0;
+  frameCount = 0;
+
+  constructor(private hooks: LoopHooks) {}
+
+  start(): void {
+    if (this.running) return;
+    this.running = true;
+    this.last = -1;
+    this.raf = requestAnimationFrame(this.frame);
+  }
+
+  stop(): void {
+    this.running = false;
+    cancelAnimationFrame(this.raf);
+  }
+
+  private frame = (t: number) => {
+    if (!this.running) return;
+    this.raf = requestAnimationFrame(this.frame);
+    const dt = this.last < 0 ? SIM_DT : Math.min(0.25, (t - this.last) / 1000);
+    this.last = t;
+    this.frameCount++;
+    this.hooks.frameStart(dt);
+    let ticks = 0;
+    if (!this.paused) {
+      this.acc += dt;
+      while (this.acc >= SIM_DT && ticks < MAX_STEPS) {
+        this.hooks.tick(SIM_DT, ticks === 0);
+        this.acc -= SIM_DT;
+        this.simTime += SIM_DT;
+        ticks++;
+      }
+      if (ticks === MAX_STEPS) this.acc = 0; // spiral-of-death guard
+    } else {
+      this.acc = 0;
+    }
+    this.hooks.afterTicks(ticks);
+    this.hooks.render(this.paused ? 1 : this.acc / SIM_DT, dt);
+  };
+}

@@ -1,0 +1,43 @@
+{
+  "name": "gun-down",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "GUN DOWN \u2014 browser and Android FPS by SD Genesis. Stage 2: combat.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "bake:layout": "tsx tools/bake-layout.ts",
+    "assets:fetch": "node tools/fetch-polyhaven.mjs",
+    "assets:optimize": "node tools/optimize-models.mjs",
+    "test:walk": "node tools/walk-test.mjs",
+    "perf": "node tools/measure-perf.mjs",
+    "build:single": "node tools/build-single.mjs",
+    "android:prepare": "node tools/android-prepare.mjs",
+    "apk": "npm run build:single && npm run android:prepare && cd android && ./gradlew assembleDebug --no-daemon"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.14.0",
+    "three": "0.170.0",
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/core": "^6.2.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/cli": "4.1.1",
+    "@gltf-transform/core": "4.1.1",
+    "@gltf-transform/extensions": "4.1.1",
+    "@gltf-transform/functions": "4.1.1",
+    "@types/node": "^22.9.0",
+    "@types/three": "0.170.0",
+    "meshoptimizer": "0.22.0",
+    "playwright": "^1.48.2",
+    "sharp": "^0.33.5",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11",
+    "@capacitor/cli": "^6.2.0",
+    "esbuild": "^0.24.0"
+  }
+}

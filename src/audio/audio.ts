@@ -1,0 +1,298 @@
+// Web Audio mixer with buses (weapons, enemies, world, ui) and positional voices.
+// Every sound is synthesised in code at startup (original, no third-party audio files),
+// so nothing has to be downloaded and every sound is ours to license (see CREDITS.md).
+
+export type Bus = 'weapons' | 'enemies' | 'world' | 'ui';
+export type SoundName =
+  | 'carbine' | 'shotgun' | 'enemy_rifle' | 'lmg' | 'enemy_shotgun'
+  | 'mag_out' | 'mag_in' | 'bolt' | 'pump' | 'shell_in' | 'empty' | 'draw'
+  | 'explosion' | 'explosion_small' | 'grenade_pin' | 'grenade_bounce' | 'casing'
+  | 'hit' | 'crit' | 'kill' | 'pickup' | 'hurt' | 'heartbeat' | 'armour_break'
+  | 'whine' | 'rocket' | 'mortar' | 'incoming' | 'laser' | 'shield_hit' | 'beep' | 'helmet_ping'
+  | 'grenade_blast' | 'spoon';
+
+const SR = 22050;
+
+export interface LoopHandle { setPos(x: number, y: number, z: number): void; setRate(r: number): void; setVolume(v: number): void; stop(): void }
+
+export class AudioMixer {
+  ctx: AudioContext | null = null;
+  private master!: GainNode;
+  private buses = new Map<Bus, GainNode>();
+  private buffers = new Map<SoundName, AudioBuffer>();
+  private raw = new Map<SoundName, Float32Array>();
+  private voices = 0;
+  private hrtf = false;
+  muted = false;
+
+  constructor(highQuality: boolean) {
+    this.hrtf = highQuality;
+    // synthesis is pure JS, done once
+    for (const [name, fn] of Object.entries(SYNTH) as [SoundName, () => Float32Array][]) this.raw.set(name, fn());
+  }
+
+  /** Must be called from a user gesture (first tap / click). */
+  unlock(): void {
+    try {
+      if (!this.ctx) {
+        const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!Ctx) return;
+        this.ctx = new Ctx({ latencyHint: 'interactive' });
+        this.master = this.ctx.createGain();
+        this.master.gain.value = 0.8;
+        const comp = this.ctx.createDynamicsCompressor();
+        comp.threshold.value = -14; comp.ratio.value = 4;
+        this.master.connect(comp).connect(this.ctx.destination);
+        const levels: Record<Bus, number> = { weapons: 0.75, enemies: 0.8, world: 0.9, ui: 0.6 };
+        for (const b of Object.keys(levels) as Bus[]) {
+          const g = this.ctx.createGain();
+          g.gain.value = levels[b];
+          g.connect(this.master);
+          this.buses.set(b, g);
+        }
+        for (const [name, data] of this.raw) {
+          const buf = this.ctx.createBuffer(1, data.length, SR);
+          buf.getChannelData(0).set(data);
+          this.buffers.set(name, buf);
+        }
+      }
+      if (this.ctx.state === 'suspended') void this.ctx.resume();
+    } catch { /* audio unavailable */ }
+  }
+
+  setListener(x: number, y: number, z: number, fx: number, fy: number, fz: number): void {
+    const c = this.ctx;
+    if (!c) return;
+    const l = c.listener;
+    if (l.positionX) {
+      const t = c.currentTime;
+      l.positionX.setValueAtTime(x, t); l.positionY.setValueAtTime(y, t); l.positionZ.setValueAtTime(z, t);
+      l.forwardX.setValueAtTime(fx, t); l.forwardY.setValueAtTime(fy, t); l.forwardZ.setValueAtTime(fz, t);
+      l.upX.setValueAtTime(0, t); l.upY.setValueAtTime(1, t); l.upZ.setValueAtTime(0, t);
+    } else {
+      (l as unknown as { setPosition(x: number, y: number, z: number): void }).setPosition(x, y, z);
+      (l as unknown as { setOrientation(a: number, b: number, c: number, d: number, e: number, f: number): void }).setOrientation(fx, fy, fz, 0, 1, 0);
+    }
+  }
+
+  /** Plays a one-shot. Pass a position for 3D sounds, or leave x undefined for 2D. */
+  play(name: SoundName, bus: Bus, volume = 1, rate = 1, x?: number, y?: number, z?: number): void {
+    const c = this.ctx;
+    if (!c || this.muted || c.state !== 'running') return;
+    if (this.voices > 28) return;
+    const buf = this.buffers.get(name);
+    if (!buf) return;
+    const src = c.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rate * (0.96 + Math.random() * 0.08);
+    const g = c.createGain();
+    g.gain.value = volume;
+    let tail: AudioNode = g;
+    src.connect(g);
+    if (x !== undefined) {
+      const p = this.panner(x, y ?? 0, z ?? 0);
+      g.connect(p);
+      tail = p;
+    }
+    tail.connect(this.buses.get(bus)!);
+    this.voices++;
+    src.onended = () => { this.voices--; src.disconnect(); g.disconnect(); if (tail !== g) tail.disconnect(); };
+    src.start();
+  }
+
+  loop(name: SoundName, bus: Bus, volume = 0.5): LoopHandle | null {
+    const c = this.ctx;
+    if (!c) return null;
+    const buf = this.buffers.get(name);
+    if (!buf) return null;
+    const src = c.createBufferSource();
+    src.buffer = buf; src.loop = true;
+    const g = c.createGain(); g.gain.value = volume;
+    const p = this.panner(0, 0, 0);
+    src.connect(g).connect(p).connect(this.buses.get(bus)!);
+    src.start();
+    let stopped = false;
+    return {
+      setPos(x, y, z) { if (p.positionX) { p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; } else (p as unknown as { setPosition(a: number, b: number, c: number): void }).setPosition(x, y, z); },
+      setRate(r) { src.playbackRate.value = r; },
+      setVolume(v) { g.gain.value = v; },
+      stop() { if (stopped) return; stopped = true; try { src.stop(); } catch { /* ignore */ } src.disconnect(); g.disconnect(); p.disconnect(); },
+    };
+  }
+
+  private panner(x: number, y: number, z: number): PannerNode {
+    const p = this.ctx!.createPanner();
+    p.panningModel = this.hrtf ? 'HRTF' : 'equalpower';
+    p.distanceModel = 'inverse';
+    p.refDistance = 5; p.maxDistance = 200; p.rolloffFactor = 1.1;
+    if (p.positionX) { p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; }
+    else (p as unknown as { setPosition(a: number, b: number, c: number): void }).setPosition(x, y, z);
+    return p;
+  }
+}
+
+// ------------------------------------------------------------------ synthesis
+
+let seed = 1234;
+const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2147483648 - 1; };
+const buf = (sec: number) => new Float32Array(Math.ceil(sec * SR));
+
+function lowpass(a: Float32Array, cutoff: number | ((t: number) => number)): Float32Array {
+  let y = 0;
+  for (let i = 0; i < a.length; i++) {
+    const fc = typeof cutoff === 'number' ? cutoff : cutoff(i / SR);
+    const k = 1 - Math.exp((-2 * Math.PI * fc) / SR);
+    y += (a[i] - y) * k;
+    a[i] = y;
+  }
+  return a;
+}
+function highpass(a: Float32Array, cutoff: number): Float32Array {
+  const k = Math.exp((-2 * Math.PI * cutoff) / SR);
+  let x1 = 0, y1 = 0;
+  for (let i = 0; i < a.length; i++) { const y = k * (y1 + a[i] - x1); x1 = a[i]; y1 = y; a[i] = y; }
+  return a;
+}
+function noise(sec: number, decay: number, attack = 0.001): Float32Array {
+  const a = buf(sec);
+  for (let i = 0; i < a.length; i++) { const t = i / SR; a[i] = rnd() * Math.exp(-t / decay) * Math.min(1, t / attack); }
+  return a;
+}
+function tone(sec: number, f0: number, f1: number, decay: number, shape: 'sin' | 'saw' | 'sq' = 'sin'): Float32Array {
+  const a = buf(sec);
+  let ph = 0;
+  for (let i = 0; i < a.length; i++) {
+    const t = i / SR;
+    const f = f0 + (f1 - f0) * Math.min(1, t / sec);
+    ph += (2 * Math.PI * f) / SR;
+    const v = shape === 'sin' ? Math.sin(ph) : shape === 'saw' ? ((ph / Math.PI) % 2) - 1 : Math.sign(Math.sin(ph));
+    a[i] = v * Math.exp(-t / decay) * Math.min(1, t / 0.002);
+  }
+  return a;
+}
+function mix(len: number, ...parts: [Float32Array, number, number?][]): Float32Array {
+  const out = buf(len);
+  for (const [p, g, off = 0] of parts) {
+    const o = Math.floor(off * SR);
+    for (let i = 0; i < p.length && i + o < out.length; i++) out[i + o] += p[i] * g;
+  }
+  let m = 0;
+  for (let i = 0; i < out.length; i++) m = Math.max(m, Math.abs(out[i]));
+  if (m > 0) for (let i = 0; i < out.length; i++) out[i] /= m;
+  // short fade-out to avoid clicks
+  const f = Math.min(out.length, 200);
+  for (let i = 0; i < f; i++) out[out.length - 1 - i] *= i / f;
+  return out;
+}
+const click = (f: number, sec = 0.04) => highpass(noise(sec, sec / 4), f);
+
+function gunshot(body: number, crack: number, tail: number, lp: number): Float32Array {
+  return mix(tail + 0.1,
+    [highpass(noise(0.08, 0.012), 1800), crack],
+    [tone(0.25, 120, 45, 0.06), body],
+    [lowpass(noise(tail, tail / 3), lp), 0.6],
+  );
+}
+
+/**
+ * Grenade detonation, 2.5 s, following the blueprint envelope:
+ *   0.00-0.03 s sharp transient / detonation snap (peak)
+ *   0.10-0.40 s sub-bass boom and expansion (about -5 dB plateau)
+ *   0.40-0.80 s shrapnel and debris scatter (sporadic crackle, about -12 dB)
+ *   0.80-2.20 s low-end rumble and echo tail (about -20 dB, fading out)
+ */
+function grenadeBlast(): Float32Array {
+  const out = buf(2.5);
+  const n = out.length;
+  // detonation snap: bright noise burst plus a falling crack
+  const snap = highpass(noise(0.07, 0.009, 0.0002), 1400);
+  const crack = tone(0.035, 2600, 500, 0.007, 'saw');
+  for (let i = 0; i < snap.length; i++) out[i] += snap[i] * 2.6;
+  for (let i = 0; i < crack.length; i++) out[i] += crack[i] * 1.2;
+  // sub-bass boom: falling sine with a plateau envelope, plus low-passed body noise
+  let ph = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / SR;
+    if (t > 1.2) break;
+    const f = 34 + 70 * Math.exp(-t * 4.5);
+    ph += (2 * Math.PI * f) / SR;
+    const env = t < 0.05 ? 0.05 : t < 0.1 ? 0.05 + (t - 0.05) / 0.05 * 0.95 : t < 0.38 ? 1 : Math.exp(-(t - 0.38) * 5.5);
+    out[i] += Math.sin(ph) * env * 0.62;
+  }
+  const body = lowpass(noise(1.1, 10, 0.02), t => 1100 * Math.exp(-t * 3.2) + 150);
+  for (let i = 0; i < body.length; i++) {
+    const t = i / SR;
+    const env = t < 0.04 ? 0.04 : t < 0.08 ? (t - 0.04) / 0.04 : t < 0.34 ? 1 : Math.exp(-(t - 0.34) * 6);
+    const o = i + Math.floor(0.02 * SR);
+    if (o < n) out[o] += body[i] * env * 1.6;
+  }
+  // shrapnel and debris scatter: short crackles thinning out
+  for (let k = 0; k < 46; k++) {
+    const at = 0.38 + Math.pow((rnd() + 1) / 2, 1.4) * 0.5;
+    const c = click(1400 + (rnd() + 1) * 1600, 0.012 + (rnd() + 1) * 0.012);
+    const g = (0.12 + (rnd() + 1) * 0.1) * Math.max(0.25, 1 - (at - 0.38) / 0.6);
+    const o = Math.floor(at * SR);
+    for (let i = 0; i < c.length && i + o < n; i++) out[i + o] += c[i] * g;
+  }
+  // low-end rumble tail
+  const rumble = lowpass(noise(1.7, 10, 0.2), 170);
+  for (let i = 0; i < rumble.length; i++) {
+    const t = i / SR;
+    const env = Math.min(1, t / 0.15) * Math.exp(-t * 1.6) * (0.85 + 0.15 * Math.sin(t * 23));
+    const o = i + Math.floor(0.72 * SR);
+    if (o < n) out[o] += rumble[i] * env * 3.2;
+  }
+  // two echoes off the hangars
+  const copy = out.slice(0, Math.floor(0.6 * SR));
+  lowpass(copy, 600);
+  for (const [d, g] of [[0.31, 0.22], [0.68, 0.1]] as const) {
+    const o = Math.floor(d * SR);
+    for (let i = 0; i < copy.length && i + o < n; i++) out[i + o] += copy[i] * g;
+  }
+  let m = 0;
+  for (let i = 0; i < n; i++) m = Math.max(m, Math.abs(out[i]));
+  for (let i = 0; i < n; i++) out[i] /= m;
+  for (let i = 0; i < 600; i++) out[n - 1 - i] *= i / 600;
+  return out;
+}
+
+const SYNTH: Record<SoundName, () => Float32Array> = {
+  grenade_blast: grenadeBlast,
+  spoon: () => mix(0.3, [tone(0.22, 4100, 3700, 0.05), 0.5], [tone(0.18, 6300, 6000, 0.03), 0.25], [click(2500, 0.02), 0.8]),
+  carbine: () => gunshot(0.9, 1.0, 0.35, 2600),
+  shotgun: () => mix(0.75, [highpass(noise(0.1, 0.02), 900), 1], [tone(0.35, 90, 38, 0.1), 1.2], [lowpass(noise(0.65, 0.2), 1400), 0.9]),
+  enemy_rifle: () => lowpass(gunshot(0.6, 0.6, 0.3, 1800), 3200),
+  lmg: () => lowpass(gunshot(0.8, 0.7, 0.22, 2000), 3600),
+  enemy_shotgun: () => lowpass(mix(0.6, [noise(0.1, 0.025), 1], [tone(0.3, 80, 40, 0.09), 1], [lowpass(noise(0.5, 0.16), 1100), 0.8]), 2600),
+  mag_out: () => mix(0.12, [click(2500, 0.03), 1], [click(1200, 0.05), 0.6, 0.04]),
+  mag_in: () => mix(0.14, [click(1800, 0.04), 1], [tone(0.05, 900, 600, 0.01), 0.5, 0.02]),
+  bolt: () => mix(0.22, [click(2200, 0.05), 0.9], [click(3000, 0.04), 1, 0.12]),
+  pump: () => mix(0.3, [lowpass(noise(0.08, 0.03), 2500), 0.8], [click(2000, 0.04), 1, 0.07], [click(2600, 0.04), 1, 0.2]),
+  shell_in: () => mix(0.1, [click(1500, 0.04), 1], [tone(0.04, 700, 500, 0.01), 0.4]),
+  empty: () => click(3500, 0.03),
+  draw: () => mix(0.25, [lowpass(noise(0.2, 0.06), 3000), 0.6], [click(2400, 0.03), 1, 0.15]),
+  explosion: () => mix(1.8, [lowpass(noise(1.8, 0.5), t => 1400 * Math.exp(-t * 2.2) + 120), 1], [tone(0.8, 60, 28, 0.3), 1.2], [highpass(noise(0.05, 0.01), 1000), 0.5]),
+  explosion_small: () => mix(1.0, [lowpass(noise(1.0, 0.25), t => 1800 * Math.exp(-t * 3) + 160), 1], [tone(0.5, 80, 35, 0.15), 1]),
+  grenade_pin: () => mix(0.2, [tone(0.08, 3200, 2800, 0.02), 0.6], [click(2000, 0.04), 1, 0.08]),
+  grenade_bounce: () => mix(0.15, [tone(0.12, 900, 700, 0.03), 0.8], [click(1500, 0.03), 0.6]),
+  casing: () => mix(0.2, [tone(0.15, 4200, 4000, 0.04), 0.5], [tone(0.1, 5100, 5000, 0.03), 0.3, 0.06]),
+  hit: () => tone(0.05, 1900, 1800, 0.015),
+  crit: () => mix(0.14, [tone(0.12, 2700, 2600, 0.04), 1], [tone(0.1, 4000, 3900, 0.03), 0.5]),
+  kill: () => mix(0.22, [tone(0.1, 1500, 1500, 0.05), 1], [tone(0.12, 2300, 2300, 0.05), 1, 0.08]),
+  pickup: () => mix(0.3, [tone(0.08, 900, 900, 0.05), 1], [tone(0.08, 1200, 1200, 0.05), 1, 0.07], [tone(0.12, 1600, 1600, 0.06), 1, 0.14]),
+  hurt: () => mix(0.3, [tone(0.25, 140, 60, 0.08), 1], [lowpass(noise(0.2, 0.05), 900), 0.6]),
+  heartbeat: () => mix(0.6, [lowpass(tone(0.12, 60, 45, 0.05), 300), 1], [lowpass(tone(0.12, 55, 40, 0.05), 300), 0.8, 0.22]),
+  armour_break: () => mix(0.4, [highpass(noise(0.2, 0.05), 2500), 1], [tone(0.3, 1800, 900, 0.08), 0.6]),
+  whine: () => { const a = tone(0.5, 620, 620, 999, 'saw'); for (let i = 0; i < a.length; i++) a[i] *= 0.5 + 0.5 * Math.sin((i / a.length) * Math.PI * 2 * 4); return lowpass(a, 2400); },
+  rocket: () => mix(0.9, [lowpass(noise(0.9, 0.4), 1800), 1], [tone(0.6, 300, 120, 0.2, 'saw'), 0.3]),
+  mortar: () => mix(0.7, [tone(0.4, 70, 35, 0.12), 1], [lowpass(noise(0.6, 0.15), 900), 0.7]),
+  incoming: () => { const a = tone(1.3, 1800, 700, 999); for (let i = 0; i < a.length; i++) a[i] *= Math.min(1, i / (SR * 0.3)) * 0.8; return a; },
+  laser: () => { const a = tone(0.9, 300, 1400, 999, 'sq'); return lowpass(a, 3000); },
+  shield_hit: () => mix(0.2, [tone(0.15, 1400, 300, 0.05, 'saw'), 0.8], [highpass(noise(0.1, 0.02), 3000), 0.5]),
+  beep: () => tone(0.07, 1250, 1250, 0.05, 'sq'),
+  helmet_ping: () => mix(0.25, [tone(0.2, 3300, 3200, 0.06), 1], [tone(0.15, 5200, 5100, 0.04), 0.4]),
+};
+
+/** Offline access to a synthesised sound (tools / tests). Sample rate: SOUND_RATE. */
+export function renderSound(name: SoundName): Float32Array { return SYNTH[name](); }
+export const SOUND_RATE = SR;

@@ -1,0 +1,58 @@
+You are an expert game systems engineer, graphics programmer, and technical artist building "GUN DOWN", an original browser first-person wave shooter. We are executing STAGE 1: THE WORLD (المرحلة الأولى: العالم) strictly adhering to the game bible, visual guidelines, and tech stack constraints.
+
+Your task is to build only what is required for STAGE 1 using the 10 attached visual reference images as the exact, non-negotiable architectural and asset blueprints.
+
+---
+
+### VISUAL REFERENCES PROVIDED (Attached Images):
+1. [uploaded_file_233222_7.jpg] - Airbase KESTREL master layout, terrain, runway, berms, perimeter fence, and structure placement.
+2. [output_536190_draft.jpg] - Aircraft Hangar: Arched corrugated roof, wide open front, interior trusses, sandbags.
+3. [VPw9lVyxlz.jpg] - Airbase Control Tower: Brutalist multi-story concrete, hexagonal glass cab, external metal stairs, rooftop dishes.
+4. [ab41e2-3-copy.jpg] - Wrecked Cargo Plane: Broken, hollow, traversable interior fuselage.
+5. [the_following_file_1b2029_extra.jpg] - Military Fuel Tanker Truck: Weathered 6x6 desert tanker.
+6. [1446c2-6-revised.jpg] - Concrete T-Wall Blast Barrier Segment.
+7. [id-fe29-6-image.jpg] - U-Shaped Sandbag Bunker.
+8. [4fdeb796.jpg] - Stack of Military Supply Crates under Cargo Netting.
+9. [faeede-3-v3.jpg] - Mobile Radar Dish on Trailer.
+10. [4xjpgx66e313.jpg] - Cluster of Red Fuel Barrels with Generator on Wooden Pallet.
+
+---
+
+### IMPLEMENTATION SPECIFICATIONS (STAGE 1 ONLY):
+
+1. WORLD & LEVEL ARCHITECTURE (Airbase KESTREL - ~120 x 90 m):
+- Construct the 120 x 90 m playable map matching [uploaded_file_233222_7.jpg]. Bounded by earthen berms, razor-wire fencing, and barbed wire.
+- Key Landmarks & Features:
+  * Central Runway: asphalt/concrete crossing, weathered decals and markings.
+  * Two Aircraft Hangars: Based on [output_536190_draft.jpg], fully traversable interiors, arched corrugated roofs, open bays.
+  * Control Tower: Based on [VPw9lVyxlz.jpg], reachable low roof, exterior stairs, glass cab.
+  * Wrecked Cargo Plane: Based on [ab41e2-3-copy.jpg], open hollow interior that players can run directly through.
+  * Fuel Depot: Fuel tanker [the_following_file_1b2029_extra.jpg], fuel barrel clusters [4xjpgx66e313.jpg].
+  * Cover & Fortifications: T-walls [1446c2-6-revised.jpg], U-shaped sandbag bunkers [id-fe29-6-image.jpg], supply crates [4fdeb796.jpg], radar trailer [faeede-3-v3.jpg].
+  * Sightlines & Cover: Ensure cover every 8-10 m, no view sees >60% of arena, at least 3 elevated positions.
+  * Markers: Establish 4 ground spawn gates, 4 air approach lanes, 6 supply-drop points, and AI cover points.
+
+2. COLLISION & PHYSICS (@dimforge/rapier3d-compat):
+- Hand-author invisible primitive colliders (boxes, capsules) for all geometry. Never collide against raw complex meshes.
+- Player capsule controller: walk 5 m/s, sprint 7.5 m/s, jump, crouch, slide (burst then decay, 1 s cooldown), coyote time, jump buffering, 0.35 m step-up, head bob / landing dip with motion reduction toggle.
+
+3. NAVIGATION GRID (A* & Flow Field):
+- Bake a 2D grid (0.5 m cells) from primitive colliders. Build an A* solver and dynamic player-targeted flow field ready for Stage 2 AI.
+
+4. LIGHTING & ATMOSPHERE (Poly Haven HDRI):
+- Implement three lighting states: late afternoon, dusk, night.
+- Provide `setLightingState(name, seconds)` for smooth interpolation.
+- ACES tone mapping, distance fog, drifting dust particles, shadow-casting directional light.
+
+5. CONTROLS (Desktop & Landscape Mobile):
+- Desktop: WASD, mouse look with pointer lock, Shift, Space, C/Ctrl, Esc.
+- Mobile Touch (Landscape): Floating joystick on left 40% (sprints past 85%). Right side swipe to look. Buttons (>= 56px, 12px gaps): FIRE (drag to aim), ADS, JUMP, SLIDE, RELOAD, SWAP, GRENADE, FURY. (JUMP and SLIDE active, others placeholder).
+- Include sliders for sensitivity, button size, and opacity. Fullscreen on first tap. Orientation lock.
+
+6. BUDGETS & OPTIMIZATION:
+- Target 60 FPS (min 30 FPS on mid-range mobile).
+- Under 150k triangles, under 120 draw calls. Limit mobile resolution (max 1.5 dpr). 1K textures (2K on desktop HIGH).
+- Instanced rendering for repeated props (T-walls, sandbags, crates, barrels).
+- FPS and draw-call overlay under `?debug=1`.
+
+Write clean, modular TypeScript code in `src/` following the project folder layout (`src/core`, `src/input`, `src/world`, `src/player`, `src/ui`, `src/fx`, etc.). Deliver a fully playable first-person movement build on Kestrel Airbase. Build only Stage 1. Report when complete.

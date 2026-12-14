@@ -1,0 +1,163 @@
+STAGE 1 OF 4 — THE WORLD (المرحلة الأولى: العالم)
+
+You are building GUN DOWN, an original browser FPS, in four stages. This is stage 1.
+Build only what this stage lists, then stop and report.
+
+== GAME BIBLE (save this section as DESIGN.md in the project; later stages read it) ==
+Title: GUN DOWN
+Pitch: A fast first-person wave shooter. One operator holds a desert airbase against a
+private army of soldiers, war machines and aircraft. Kill fast and with variety to keep
+your HEAT rank up, pick a field upgrade after every wave, and bring down the SKYBREAKER.
+Platforms: desktop browsers (keyboard + mouse, gamepad) and phones/tablets in LANDSCAPE
+with touch. Mobile is a first-class target, not a port: every feature must be playable
+by touch.
+Quality benchmark: it must clearly beat "Iron Rift: Onslaught" (a browser wave FPS) in
+content, air combat and mobile play. That game is a benchmark only. Everything here must
+be original: do not reuse its name, map, enemy or boss names, wave names, upgrade names,
+HUD layout or colours, text or assets, and do not use real weapon or brand names.
+Look: grounded, realistic military hardware with PBR materials; a dusty high-desert
+airbase. The enemy force, soldiers and machines alike, wears matte charcoal armour with
+red visor and sensor lights.
+UI: steel white, cyan for friendly, signal red for brand and alerts, condensed bold type.
+Tone: no blood or gore. Hits show sparks, dust and armour fragments.
+Lighting arc: waves 1-3 late afternoon, 4-7 dusk, 8-9 night with searchlights and
+tracers, boss in a dust storm.
+Player: 100 health (restored by pickups only), 100 armour (regenerates after 4 s without
+damage). Sprint, jump, slide, crouch, aim down sights.
+Weapons: VX-9 Carbine (automatic rifle), Breaker-12 (shotgun), Skylance (lock-on
+anti-air launcher, from wave 4), frag grenades; unlockable Sparrow SMG and Longbow DMR.
+MANDATORY: every weapon is shown in first person held by the player's two gloved arms.
+A weapon floating on its own is never acceptable.
+Enemies:
+  infantry (human soldiers with a skeleton and animation clips):
+          TROOPER (rifle, fights from cover), RUSHER (shotgun, sprints in),
+          GUNNER (heavy armour, light machine gun, slow)
+  machines (animated in code, no skeletons):
+          PINWHEEL (fast rolling mine),
+          BULWARK (heavy hover tank, frontal shield, rear vent weak point),
+          LOBBER (mortar crawler with telegraphed shells)
+  air:    GNAT (swarm drone), VULTURE (ducted-fan gunship, strafing runs),
+          JAVELIN (strike jet, telegraphed bombing runs),
+          MULE (dropship that delivers infantry unless shot down)
+  boss:   SKYBREAKER (flying fortress: phase 1 engine pods, phase 2 turrets,
+          phase 3 exposed core)
+Every enemy has a weak point: the head on soldiers, a glowing vent or sensor on
+machines and aircraft. Hits there are critical (x2).
+Modes: ASSAULT = 10 waves, each one harder than the last; the 10th is the boss.
+ENDLESS = scaling waves.
+Three difficulties.
+HEAT rank: COLD x1.0, WARM x1.5, HOT x2.0, BLAZING x3.0, INFERNO x4.0, GUN DOWN x5.0.
+It rises with varied kills (critical, air, slide, airborne, multi, long-range,
+weapon-swap, explosive chain), decays after 3 s without scoring, and drops when hit.
+FURY: a meter filled by HEAT gains; when full, 8 s of +50% fire rate, no reloads and
+enemies slowed to 60%.
+Field upgrades: after each wave choose 1 of 3 cards from a pool of 14.
+Drops: enemies drop salvage (health, armour, ammo) that is pulled to the player at
+close range.
+Asset sources: Customuse makes every static model (environment, weapons, machines,
+aircraft, soldier bodies, the player's two arms). Blender (free, run headless from
+scripts) fits the arms to each weapon, splits the moving parts and authors the weapon
+animation clips. Higgsfield is used for one thing only: the skeleton plus animation
+clips for the soldiers. Nothing is generated on Customuse or Higgsfield until I have
+seen the list and the estimated cost and said yes.
+== END GAME BIBLE ==
+
+TECH (fixed for all stages)
+- Vite + TypeScript + three.js (WebGL2 renderer) and @dimforge/rapier3d-compat for
+  collision, the character controller and raycasts. No game engine and no UI framework:
+  HUD and menus are plain DOM/CSS over the canvas.
+- Project folder: gun-down/ in the current working directory. Source layout: src/core,
+  src/input, src/world, src/player, src/combat, src/enemies, src/director, src/ui,
+  src/audio, src/fx. Models as downloaded go in assets/raw, optimised files in
+  public/assets, scripts in tools/.
+- Fixed 60 Hz simulation step with render interpolation, pooled objects, no allocations
+  inside the frame loop.
+- One input action layer (move, look, fire, ads, jump, sprint, slide, reload, grenade,
+  fury, weapon1-3, swap, pause). Keyboard/mouse, touch and gamepad all write to it;
+  gameplay code never reads a device directly.
+- Quality tiers LOW / MEDIUM / HIGH, chosen automatically on first run, with dynamic
+  resolution scaling to hold the frame rate.
+- Debug hook: with ?debug=1 expose window.__gd with read access to game state and
+  methods to inject actions (press, hold, look), so the game can be play-tested by a
+  script without pointer lock.
+
+BUILD IN THIS STAGE
+1. World: Airbase KESTREL, about 120 x 90 m playable, bounded by berms and fencing.
+   Landmarks: a runway across the centre, two hangars with usable interiors, a control
+   tower with a reachable low roof, a fuel depot, a wrecked cargo plane you can run
+   through, sandbag bunkers, blast walls. Mark in data: 4 ground spawn gates on the
+   perimeter, 4 air approach lanes, 6 supply-drop points, and cover points (position
+   plus facing) for the soldiers of stage 2.
+   - Greybox first with primitives and get movement feeling right; only then dress it
+     with models. Gameplay collision is hand-authored primitive colliders, never the
+     generated meshes.
+   - Sightlines: no spot sees more than about 60% of the arena; open ground has cover
+     every 8-10 m; at least 3 elevated positions.
+2. Navigation: a 2D grid (0.5 m cells) baked from the colliders, with A* and a flow
+   field toward the player, ready for stage 2.
+3. Lighting and sky: one CC0 HDRI per lighting state from Poly Haven (afternoon, dusk,
+   night), ACES tone mapping, one shadow-casting sun/moon light, distance fog and
+   drifting dust particles. Provide setLightingState(name, seconds) that blends
+   between states.
+4. Surfaces: CC0 tileable PBR textures from Poly Haven (asphalt, concrete, sand,
+   corrugated metal), with runway markings as decals.
+5. Player: capsule controller with walk 5 m/s, sprint 7.5 m/s, jump, crouch, slide
+   (burst then decay, 1 s cooldown), coyote time, jump buffering, step-up over 0.35 m,
+   and head bob / landing dip that respect a "reduce camera motion" setting.
+6. Desktop controls: WASD, mouse look with pointer lock, Shift, Space, C/Ctrl, Esc.
+7. Touch controls (landscape only):
+   - Left 40% of the screen: a floating joystick that appears where the thumb lands;
+     pushing past 85% sprints.
+   - Right side: drag anywhere to look. Buttons: FIRE (large, lower right; dragging
+     while holding it keeps aiming), ADS, JUMP, SLIDE, RELOAD, SWAP, GRENADE, FURY.
+     In this stage only JUMP and SLIDE do something; the rest are placed and sized.
+   - Track every finger by pointerId. Set touch-action none and block pinch zoom,
+     pull-to-refresh, long-press menus and text selection.
+   - Respect safe-area insets. Buttons are at least 56 px with 12 px gaps. Add sliders
+     for look sensitivity and for button size and opacity.
+   - Portrait shows a "rotate your phone" overlay and pauses. On the first tap request
+     fullscreen and a landscape orientation lock where the browser allows it. Add a
+     web app manifest with display fullscreen and orientation landscape.
+8. Performance budgets on a mid-range phone: 30 fps minimum (60 target), under 150k
+   triangles and 120 draw calls on screen, device pixel ratio capped at 1.5, 1K
+   textures (2K on desktop HIGH). Instance repeated props. Show an FPS and draw-call
+   overlay in debug mode.
+9. Model pipeline: tools/optimize-models using gltf-transform: dedupe, weld, simplify
+   to the target triangle count, resize textures, Meshopt compression, WebP textures,
+   plus a LOD1 at about 35%. It must keep skeletons and animation clips intact for the
+   soldiers of stage 2. The game only loads optimised files.
+
+MODELS FOR THIS STAGE (Customuse, Game category, game-ready tier, 20K faces max, PBR)
+Add this style suffix to every prompt: "realistic military hardware, weathered painted
+metal and concrete, desert dust, PBR textures, single object, centred, neutral
+lighting, no people, no text, no logos".
+ 1. Aircraft hangar with an arched corrugated roof and a wide open front (Buildings)
+ 2. Airbase control tower with a glass cab and exterior stairs (Buildings)
+ 3. Wrecked military cargo plane fuselage, broken open and hollow (Vehicles)
+ 4. Military fuel tanker truck (Vehicles)
+ 5. Concrete T-wall blast barrier segment (Scenery)
+ 6. U-shaped sandbag bunker (Scenery)
+ 7. Stack of military supply crates under cargo netting (Scenery)
+ 8. Mobile radar dish on a trailer (Scenery)
+ 9. Cluster of red fuel barrels with a small generator (Scenery)
+Before generating anything, show me this list with the current estimated credit cost
+per model and the total, and wait for my approval. Generate one model first and check
+it in the game for scale and style, then do the rest. If a model comes out wrong, ask
+me before re-rolling. If a building has no usable interior, build its shell in code
+and use the model as exterior dressing. Record each model's source and prompt in
+CREDITS.md.
+
+OUT OF SCOPE NOW: weapons, enemies, HUD beyond the touch controls and debug overlay,
+menus, audio.
+
+DONE WHEN
+- npm run dev serves the game and npm run build produces a static dist/.
+- On desktop I can run, jump, slide and crouch around the whole airbase with no holes,
+  snags or places to get stuck.
+- In an 844x390 landscape phone viewport, and on a real phone through the LAN address
+  (npm run dev -- --host), I can do the same with two thumbs, and nothing overlaps or
+  sits under the notch.
+- All three lighting states blend correctly.
+- Frame rate and draw calls for LOW / MEDIUM / HIGH are measured and reported.
+Finish with a short report: what was built, measured performance, credits spent, known
+issues. Do not start stage 2.

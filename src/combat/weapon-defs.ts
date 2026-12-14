@@ -1,0 +1,88 @@
+// Data-driven weapon definitions. Every number that shapes how a gun feels lives here.
+
+export interface RecoilStep { pitch: number; yaw: number }
+
+export interface WeaponDef {
+  id: 'carbine' | 'shotgun';
+  name: string;
+  mode: 'auto' | 'pump';
+  damage: number;
+  pellets: number;
+  rpm: number;
+  magazine: number;
+  reserve: number;
+  /** auto weapons */
+  reloadTactical: number;
+  reloadEmpty: number;
+  /** pump weapons: shell-by-shell */
+  reloadStart: number;
+  reloadShell: number;
+  reloadEnd: number;
+  /** spread half-angles in radians */
+  spreadHip: number;
+  spreadAds: number;
+  bloomPerShot: number;
+  bloomMax: number;
+  bloomRecover: number; // rad/s
+  /** recoil kick per shot (radians), pattern repeats from patternLoop */
+  recoil: RecoilStep[];
+  patternLoop: number;
+  recoilRecover: number; // fraction recovered after the trigger is released
+  falloffStart: number;
+  falloffEnd: number;
+  falloffMin: number; // damage multiplier at and beyond falloffEnd
+  critMul: number;
+  range: number;
+  adsFov: number; // vertical FOV multiplier while aiming
+  adsTime: number;
+  drawTime: number;
+  holsterTime: number;
+  /** view model: camera-space position of the sight centre at the ADS pose */
+  tracerEvery: number;
+}
+
+const climb = (n: number): RecoilStep[] => Array.from({ length: n }, (_, i) => ({
+  pitch: 0.0105 + Math.min(i, 8) * 0.0006,
+  yaw: Math.sin(i * 1.7) * 0.0035 + (i > 10 ? 0.002 : 0),
+}));
+
+export const WEAPONS: Record<WeaponDef['id'], WeaponDef> = {
+  carbine: {
+    id: 'carbine', name: 'VX-9 CARBINE', mode: 'auto',
+    damage: 22, pellets: 1, rpm: 660, magazine: 30, reserve: 180,
+    reloadTactical: 1.9, reloadEmpty: 2.45, reloadStart: 0, reloadShell: 0, reloadEnd: 0,
+    spreadHip: 0.022, spreadAds: 0.003, bloomPerShot: 0.0035, bloomMax: 0.03, bloomRecover: 0.09,
+    recoil: climb(30), patternLoop: 12, recoilRecover: 0.55,
+    falloffStart: 40, falloffEnd: 80, falloffMin: 0.7, critMul: 2, range: 220,
+    adsFov: 0.78, adsTime: 0.18, drawTime: 0.42, holsterTime: 0.28, tracerEvery: 2,
+  },
+  shotgun: {
+    id: 'shotgun', name: 'BREAKER-12', mode: 'pump',
+    damage: 11, pellets: 9, rpm: 72, magazine: 7, reserve: 35,
+    reloadTactical: 0, reloadEmpty: 0, reloadStart: 0.32, reloadShell: 0.48, reloadEnd: 0.42,
+    spreadHip: 0.075, spreadAds: 0.055, bloomPerShot: 0, bloomMax: 0, bloomRecover: 1,
+    recoil: [{ pitch: 0.06, yaw: 0.006 }], patternLoop: 0, recoilRecover: 0.75,
+    falloffStart: 12, falloffEnd: 30, falloffMin: 0.15, critMul: 2, range: 60,
+    adsFov: 0.86, adsTime: 0.2, drawTime: 0.48, holsterTime: 0.3, tracerEvery: 3,
+  },
+};
+
+export const GRENADE = {
+  carried: 2,
+  max: 3,
+  fuse: 1.6,
+  radius: 6,
+  damage: 170,
+  throwSpeed: 17,
+  throwUp: 4.2,
+  cooldown: 0.9,
+};
+
+/** Damage multiplier at a distance (smooth falloff). */
+export function falloff(def: WeaponDef, dist: number): number {
+  if (dist <= def.falloffStart) return 1;
+  if (dist >= def.falloffEnd) return def.falloffMin;
+  const t = (dist - def.falloffStart) / (def.falloffEnd - def.falloffStart);
+  const s = t * t * (3 - 2 * t);
+  return 1 + (def.falloffMin - 1) * s;
+}

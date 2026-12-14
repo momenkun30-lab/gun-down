@@ -1,0 +1,72 @@
+# Builds the offline single-file game and the Android APK in the cloud on every push to main
+# (or by hand from the Actions tab). The APK is published as a GitHub Release, so it can be
+# downloaded straight to a phone from the repository's Releases page.
+name: Build GUN DOWN APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install
+        run: npm install --no-audit --no-fund
+
+      - name: Typecheck (report only)
+        run: npx tsc --noEmit
+        continue-on-error: true
+
+      - name: Single-file offline build
+        run: npm run build:single
+
+      - name: Android project (landscape, full screen, icons)
+        run: npm run android:prepare
+
+      - name: Gradle assembleDebug
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Collect
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk gun-down.apk
+          cp dist/index.html gun-down-offline.html
+          ls -la gun-down.apk gun-down-offline.html
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gun-down-${{ github.run_number }}
+          path: |
+            gun-down.apk
+            gun-down-offline.html
+
+      - name: Release (download on the phone)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: GUN DOWN APK build ${{ github.run_number }}
+          body: |
+            Install: open gun-down.apk on the phone (allow "install unknown apps" for your browser once).
+            gun-down-offline.html is the same game as one file that runs offline in a browser.
+          files: |
+            gun-down.apk
+            gun-down-offline.html

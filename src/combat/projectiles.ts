@@ -1,0 +1,176 @@
+// Thrown and fired projectiles: frag grenades (player and TROOPER), BULWARK rockets
+// (slow, dodgeable, can be shot down) and LOBBER mortar shells (ballistic, red landing circle
+// 1.2 s before impact). Pooled meshes; collision by short rapier ray segments each tick.
+import * as THREE from 'three';
+import { GROUP_PLAYER, GROUP_WORLD, type RayHit } from '../world/physics';
+import { GRENADE } from './weapon-defs';
+import { buildGrenadeMesh } from './vm-models';
+import type { CombatCtx } from './context';
+
+type Kind = 'grenade' | 'rocket' | 'shell';
+
+interface Proj {
+  kind: Kind; active: boolean; mesh: THREE.Object3D;
+  x: number; y: number; z: number; vx: number; vy: number; vz: number;
+  t: number; fuse: number; fromPlayer: boolean; hp: number;
+  marker: number; markerShownAt: number; tx: number; tz: number; flight: number;
+  homing: number; bounced: number;
+}
+
+export class Projectiles {
+  readonly root = new THREE.Group();
+  private list: Proj[] = [];
+  private hit: RayHit = { toi: 0, nx: 0, ny: 0, nz: 0, handle: 0 };
+  private q = new THREE.Quaternion(); private v = new THREE.Vector3(); private zAxis = new THREE.Vector3(0, 0, 1);
+
+  constructor(private ctx: CombatCtx) {
+    const rocketGeo = new THREE.CylinderGeometry(0.07, 0.09, 0.6, 8).rotateX(Math.PI / 2);
+    const rocketMat = new THREE.MeshStandardMaterial({ color: 0x2b2d2f, roughness: 0.5, metalness: 0.5, emissive: new THREE.Color(0xff3a1a), emissiveIntensity: 0.6 });
+    const shellGeo = new THREE.SphereGeometry(0.12, 8, 6).scale(1, 1, 1.6);
+    const shellMat = new THREE.MeshStandardMaterial({ color: 0x3a3a34, roughness: 0.6, metalness: 0.4 });
+    const make = (kind: Kind, n: number) => {
+      for (let i = 0; i < n; i++) {
+        const mesh = kind === 'grenade' ? buildGrenadeMesh() : new THREE.Mesh(kind === 'rocket' ? rocketGeo : shellGeo, kind === 'rocket' ? rocketMat : shellMat);
+        if (kind === 'grenade') mesh.scale.setScalar(1.4);
+        mesh.visible = false;
+        this.root.add(mesh);
+        this.list.push({ kind, active: false, mesh, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, t: 0, fuse: 0, fromPlayer: false, hp: 0, marker: -1, markerShownAt: 0, tx: 0, tz: 0, flight: 0, homing: 0, bounced: 0 });
+      }
+    };
+    make('grenade', 8); make('rocket', 10); make('shell', 6);
+  }
+
+  private take(kind: Kind): Proj | null {
+    return this.list.find(p => p.kind === kind && !p.active) ?? null;
+  }
+
+  throwGrenade(x: number, y: number, z: number, vx: number, vy: number, vz: number, fromPlayer: boolean, fuse = GRENADE.fuse): void {
+    const p = this.take('grenade');
+    if (!p) return;
+    Object.assign(p, { active: true, x, y, z, vx, vy, vz, t: 0, fuse, fromPlayer, bounced: 0, marker: -1 });
+    p.mesh.visible = true;
+    if (!fromPlayer) p.marker = this.ctx.fx.marker(x, z, GRENADE.radius * 0.85, fuse);
+  }
+
+  fireRocket(x: number, y: number, z: number, dx: number, dy: number, dz: number, speed = 13): void {
+    const p = this.take('rocket');
+    if (!p) return;
+    Object.assign(p, { active: true, x, y, z, vx: dx * speed, vy: dy * speed, vz: dz * speed, t: 0, fuse: 6, fromPlayer: false, hp: 1, homing: 0.6 });
+    p.mesh.visible = true;
+    this.ctx.audio.play('rocket', 'enemies', 0.8, 1, x, y, z);
+  }
+
+  /** Ballistic shell from (x,y,z) landing on (tx,tz) after `flight` seconds. */
+  lobShell(x: number, y: number, z: number, tx: number, tz: number, flight = 1.8): void {
+    const p = this.take('shell');
+    if (!p) return;
+    const g = 20;
+    Object.assign(p, {
+      active: true, x, y, z, t: 0, fuse: flight + 0.3, fromPlayer: false, tx, tz, flight, marker: -1, markerShownAt: flight - 1.2,
+      vx: (tx - x) / flight, vz: (tz - z) / flight, vy: (0 - y + 0.5 * g * flight * flight) / flight,
+    });
+    p.mesh.visible = true;
+  }
+
+  /** Bullets can shoot rockets down: returns distance along the ray or -1. */
+  rayRocket(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): number {
+    let best = -1;
+    for (const p of this.list) {
+      if (!p.active || p.kind !== 'rocket') continue;
+      const lx = p.x - ox, ly = p.y - oy, lz = p.z - oz;
+      const t = lx * dx + ly * dy + lz * dz;
+      if (t < 0 || t > max) continue;
+      const cx = ox + dx * t - p.x, cy = oy + dy * t - p.y, cz = oz + dz * t - p.z;
+      if (cx * cx + cy * cy + cz * cz < 0.5 * 0.5 && (best < 0 || t < best)) best = t;
+    }
+    return best;
+  }
+
+  /** Destroys the rocket nearest to a point (after rayRocket hit). */
+  shootRocketAt(x: number, y: number, z: number): void {
+    for (const p of this.list) {
+      if (p.active && p.kind === 'rocket' && Math.hypot(p.x - x, p.y - y, p.z - z) < 0.8) { this.detonate(p, true); return; }
+    }
+  }
+
+  update(dt: number): void {
+    const c = this.ctx;
+    const pl = c.player;
+    for (const p of this.list) {
+      if (!p.active) continue;
+      p.t += dt;
+      if (p.kind === 'grenade') {
+        p.vy -= 20 * dt;
+        this.moveWithBounce(p, dt);
+        p.mesh.rotation.x += dt * 8; p.mesh.rotation.z += dt * 5;
+        if (p.marker >= 0) c.fx.moveMarker(p.marker, p.x, p.z);
+        if (p.t >= p.fuse) this.detonate(p, false);
+      } else if (p.kind === 'rocket') {
+        // gentle homing toward the player's chest
+        const tx = pl.x - p.x, ty = pl.y + 1.2 - p.y, tz = pl.z - p.z;
+        const d = Math.hypot(tx, ty, tz) || 1;
+        const sp = Math.hypot(p.vx, p.vy, p.vz);
+        const k = p.homing * dt;
+        p.vx += (tx / d * sp - p.vx) * k; p.vy += (ty / d * sp - p.vy) * k; p.vz += (tz / d * sp - p.vz) * k;
+        if (this.segment(p, dt, GROUP_WORLD | GROUP_PLAYER) || p.t > p.fuse) this.detonate(p, false);
+        else if (Math.random() < 0.7) c.fx.impact(p.x, p.y, p.z, -p.vx / sp, -p.vy / sp, -p.vz / sp, 'energy', false);
+      } else {
+        p.vy -= 20 * dt;
+        if (p.marker < 0 && p.t >= p.markerShownAt) {
+          p.marker = c.fx.marker(p.tx, p.tz, 4, 1.2);
+          c.audio.play('incoming', 'enemies', 0.9, 1, p.tx, 1, p.tz);
+        }
+        if (this.segment(p, dt, GROUP_WORLD | GROUP_PLAYER) || p.t > p.fuse) this.detonate(p, false);
+      }
+      if (p.active) {
+        p.mesh.position.set(p.x, p.y, p.z);
+        if (p.kind !== 'grenade') {
+          this.v.set(p.vx, p.vy, p.vz).normalize();
+          this.q.setFromUnitVectors(this.zAxis, this.v);
+          p.mesh.quaternion.copy(this.q);
+        }
+      }
+    }
+  }
+
+  /** Moves along velocity; returns true on contact. */
+  private segment(p: Proj, dt: number, see: number): boolean {
+    const sp = Math.hypot(p.vx, p.vy, p.vz);
+    const len = sp * dt;
+    if (len <= 0) return false;
+    const hit = this.ctx.physics.rayHit(p.x, p.y, p.z, p.vx / sp, p.vy / sp, p.vz / sp, len + 0.15, see, this.hit);
+    if (hit) { p.x += (p.vx / sp) * this.hit.toi; p.y += (p.vy / sp) * this.hit.toi; p.z += (p.vz / sp) * this.hit.toi; return true; }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+    return p.y < 0;
+  }
+
+  private moveWithBounce(p: Proj, dt: number): void {
+    const sp = Math.hypot(p.vx, p.vy, p.vz);
+    if (sp < 0.05) return;
+    const len = sp * dt;
+    const dx = p.vx / sp, dy = p.vy / sp, dz = p.vz / sp;
+    if (this.ctx.physics.rayHit(p.x, p.y, p.z, dx, dy, dz, len + 0.08, GROUP_WORLD, this.hit)) {
+      const h = this.hit;
+      p.x += dx * Math.max(0, h.toi - 0.06); p.y += dy * Math.max(0, h.toi - 0.06); p.z += dz * Math.max(0, h.toi - 0.06);
+      const dot = p.vx * h.nx + p.vy * h.ny + p.vz * h.nz;
+      p.vx = (p.vx - 2 * dot * h.nx) * 0.42; p.vy = (p.vy - 2 * dot * h.ny) * 0.42; p.vz = (p.vz - 2 * dot * h.nz) * 0.42;
+      if (Math.abs(dot) > 2 && p.bounced < 4) { this.ctx.audio.play('grenade_bounce', 'world', 0.7, 1, p.x, p.y, p.z); p.bounced++; }
+    } else {
+      p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+    }
+    if (p.y < 0.08) { p.y = 0.08; if (p.vy < 0) { p.vy *= -0.35; p.vx *= 0.7; p.vz *= 0.7; } }
+  }
+
+  private detonate(p: Proj, shotDown: boolean): void {
+    p.active = false;
+    p.mesh.visible = false;
+    if (p.marker >= 0) { this.ctx.fx.endMarker(p.marker); p.marker = -1; }
+    if (p.kind === 'grenade') this.ctx.explode(p.x, p.y, p.z, GRENADE.radius, p.fromPlayer ? GRENADE.damage : 75, p.fromPlayer, 1);
+    else if (p.kind === 'rocket') this.ctx.explode(p.x, p.y, p.z, shotDown ? 2.2 : 3.2, shotDown ? 10 : 34, shotDown, 0.6);
+    else this.ctx.explode(p.x, Math.max(0.1, p.y), p.z, 4, 38, false, 0.85);
+  }
+
+  clear(): void {
+    for (const p of this.list) { if (p.active) { p.active = false; p.mesh.visible = false; if (p.marker >= 0) this.ctx.fx.endMarker(p.marker); p.marker = -1; } }
+  }
+}

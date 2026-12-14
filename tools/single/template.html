@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="format-detection" content="telephone=no">
+<title>GUN DOWN</title>
+<style>
+/*__CSS__*/
+#preload{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0b0d10;color:#e8edf2;z-index:50}
+#preload h1{margin:0;font:700 clamp(40px,9vw,64px)/1 'Oswald','Arial Narrow',Arial,sans-serif;letter-spacing:.04em}
+#preload h1 b{color:#ff2e3b}
+#preload .status{margin-top:14px;font:500 13px/1.4 'Arial Narrow',Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#9aa4ad;max-width:80vw}
+</style>
+</head>
+<body>
+<div id="preload"><div><h1>GUN <b>DOWN</b></h1><div class="status">Loading</div></div></div>
+<div id="app">
+  <canvas id="view" tabindex="0" aria-label="GUN DOWN game view"></canvas>
+  <div id="ui-root"></div>
+</div>
+<script>
+window.addEventListener('error', function (e) { var s = document.querySelector('#preload .status'); if (s) s.textContent = 'Error: ' + (e.message || 'script failed'); });
+</script>
+<!-- The whole game (engine, physics with its WebAssembly, code) is embedded below as base64 and
+     started from a blob URL: no network request is ever made, and no script text can break the HTML. -->
+<script id="gd-code" type="application/octet-stream">/*__JS_B64__*/</script>
+<script>
+(function () {
+  var b64 = document.getElementById('gd-code').textContent.trim();
+  var bin = atob(b64), bytes = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  var url = URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' }));
+  var s = document.createElement('script');
+  s.type = 'module'; s.src = url;
+  document.body.appendChild(s);
+})();
+</script>
+</body>
+</html>

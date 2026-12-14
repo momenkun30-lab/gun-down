@@ -1,0 +1,212 @@
+// Touch device: floating joystick (left 40%), drag-to-look (right side), action buttons.
+// Every finger is tracked by pointerId. Writes to the action layer only.
+import { type ActionLayer, Source } from './actions';
+import { layoutTouch, type Insets, type TouchLayout } from './touch-layout';
+import type { SettingsStore } from '../core/settings';
+
+const TOUCH_RAD = 0.004; // radians per CSS px at sensitivity 1
+const JOY_DEAD = 0.12;
+const SPRINT_AT = 0.85;
+// stage 2: everything but FURY (stage 3) is live
+const ACTIVE = new Set(['fire', 'ads', 'jump', 'slide', 'reload', 'swap', 'grenade', 'pause', 'settings']);
+
+type Finger =
+  | { kind: 'joy'; ox: number; oy: number }
+  | { kind: 'look'; lx: number; ly: number }
+  | { kind: 'button'; id: string; lx: number; ly: number; aims: boolean };
+
+export class TouchControls {
+  readonly root: HTMLDivElement;
+  private joyBase: HTMLDivElement;
+  private joyKnob: HTMLDivElement;
+  private joyHint: HTMLDivElement;
+  private buttons = new Map<string, HTMLButtonElement>();
+  private fingers = new Map<number, Finger>();
+  private joyId = -1;
+  private layout!: TouchLayout;
+  private insetProbe: HTMLDivElement;
+  enabled = false;
+  /** Non-action buttons (settings) route here. */
+  onSettings: () => void = () => {};
+  /** First touch of the session (used to request fullscreen + orientation lock). */
+  onFirstTouch: () => void = () => {};
+  private firstTouchDone = false;
+  private adsOn = false;
+  /** Drops the ADS toggle (after reloads, swaps, death). */
+  clearAds(): void { if (this.adsOn) { this.adsOn = false; this.layer.setButton(Source.Touch, 'ads', false); this.buttons.get('ads')?.classList.remove('toggled'); } }
+
+  constructor(private layer: ActionLayer, parent: HTMLElement, private settings: SettingsStore) {
+    this.root = document.createElement('div');
+    this.root.className = 'touch-layer';
+    this.root.setAttribute('aria-hidden', 'true');
+    this.joyHint = div('joy-hint');
+    this.joyBase = div('joy-base');
+    this.joyKnob = div('joy-knob');
+    this.joyBase.appendChild(this.joyKnob);
+    this.root.append(this.joyHint, this.joyBase);
+    this.insetProbe = div('inset-probe');
+    document.body.appendChild(this.insetProbe);
+    parent.appendChild(this.root);
+
+    this.root.addEventListener('pointerdown', this.down);
+    this.root.addEventListener('pointermove', this.move);
+    this.root.addEventListener('pointerup', this.up);
+    this.root.addEventListener('pointercancel', this.up);
+    this.root.addEventListener('lostpointercapture', this.up);
+    window.addEventListener('resize', () => this.relayout());
+    window.visualViewport?.addEventListener('resize', () => this.relayout());
+    settings.onChange(() => this.relayout());
+    this.relayout();
+  }
+
+  setEnabled(on: boolean): void {
+    this.enabled = on;
+    this.root.classList.toggle('on', on);
+    if (!on) this.releaseAll();
+    this.relayout();
+  }
+
+  insets(): Insets {
+    const cs = getComputedStyle(this.insetProbe);
+    return {
+      top: parseFloat(cs.paddingTop) || 0, right: parseFloat(cs.paddingRight) || 0,
+      bottom: parseFloat(cs.paddingBottom) || 0, left: parseFloat(cs.paddingLeft) || 0,
+    };
+  }
+
+  relayout(): void {
+    const w = window.innerWidth, h = window.innerHeight;
+    const s = this.settings.value;
+    this.layout = layoutTouch(w, h, this.insets(), s.buttonScale);
+    const seen = new Set<string>();
+    for (const b of this.layout.buttons) {
+      seen.add(b.id);
+      let el = this.buttons.get(b.id);
+      if (!el) {
+        el = document.createElement('button');
+        el.type = 'button';
+        el.className = `tbtn tb-${b.id}`;
+        el.dataset.id = b.id;
+        el.tabIndex = -1;
+        el.innerHTML = `<span>${b.label}</span>`;
+        this.root.appendChild(el);
+        this.buttons.set(b.id, el);
+      }
+      el.style.transform = `translate(${b.x}px, ${b.y}px)`;
+      el.style.width = el.style.height = `${b.size}px`;
+      // long labels (GRENADE, RELOAD) shrink to stay inside the circle
+      const fit = Math.min(1, 5.2 / Math.max(1, b.label.length));
+      el.style.fontSize = `${Math.round(b.size * (b.id === 'fire' ? 0.2 : 0.21) * fit)}px`;
+      el.classList.toggle('tb-pending', !ACTIVE.has(b.id));
+      el.classList.toggle('toggled', b.id === 'ads' && this.adsOn);
+    }
+    for (const [id, el] of this.buttons) if (!seen.has(id)) { el.remove(); this.buttons.delete(id); }
+    this.root.style.setProperty('--btn-opacity', String(s.buttonOpacity));
+    this.root.style.setProperty('--joy-r', `${this.layout.joystickRadius}px`);
+    this.root.style.setProperty('--left-zone', `${this.layout.leftZoneWidth}px`);
+    const ins = this.insets();
+    const r = this.layout.joystickRadius;
+    this.joyHint.style.transform = `translate(${ins.left + 40 + r}px, ${h - ins.bottom - 40 - r}px)`;
+  }
+
+  getLayout(): TouchLayout { return this.layout; }
+
+  private down = (e: PointerEvent) => {
+    if (!this.enabled || e.pointerType === 'mouse') return;
+    e.preventDefault();
+    if (!this.firstTouchDone) { this.firstTouchDone = true; this.onFirstTouch(); }
+    this.layer.lastSource = Source.Touch;
+    try { this.root.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    const target = (e.target as HTMLElement).closest('.tbtn') as HTMLElement | null;
+    if (target) {
+      const id = target.dataset.id!;
+      const def = this.layout.buttons.find(b => b.id === id);
+      target.classList.add('down');
+      if (id === 'settings') { this.onSettings(); this.fingers.set(e.pointerId, { kind: 'button', id, lx: e.clientX, ly: e.clientY, aims: false }); return; }
+      if (id === 'ads') {
+        // ADS is a toggle on touch
+        this.adsOn = !this.adsOn;
+        this.layer.setButton(Source.Touch, 'ads', this.adsOn);
+        target.classList.toggle('toggled', this.adsOn);
+      } else if (def?.action) this.layer.setButton(Source.Touch, def.action, true);
+      // FIRE (and ADS) keep aiming while the finger drags
+      this.fingers.set(e.pointerId, { kind: 'button', id, lx: e.clientX, ly: e.clientY, aims: id === 'fire' || id === 'ads' });
+      return;
+    }
+    const ins = this.insets();
+    if (e.clientX < this.layout.leftZoneWidth && this.joyId === -1) {
+      const r = this.layout.joystickRadius;
+      // keep the whole base on screen and clear of the notch
+      const ox = Math.max(ins.left + r + 8, Math.min(this.layout.leftZoneWidth - r, e.clientX));
+      const oy = Math.max(ins.top + r + 8, Math.min(window.innerHeight - ins.bottom - r - 8, e.clientY));
+      this.joyId = e.pointerId;
+      this.fingers.set(e.pointerId, { kind: 'joy', ox, oy });
+      this.joyBase.style.transform = `translate(${ox}px, ${oy}px)`;
+      this.joyBase.classList.add('on');
+      this.joyHint.classList.add('hide');
+      this.updateJoy(e.clientX, e.clientY, ox, oy);
+      return;
+    }
+    this.fingers.set(e.pointerId, { kind: 'look', lx: e.clientX, ly: e.clientY });
+  };
+
+  private move = (e: PointerEvent) => {
+    const f = this.fingers.get(e.pointerId);
+    if (!f) return;
+    e.preventDefault();
+    if (f.kind === 'joy') { this.updateJoy(e.clientX, e.clientY, f.ox, f.oy); return; }
+    if (f.kind === 'look' || (f.kind === 'button' && f.aims)) {
+      const dx = e.clientX - f.lx, dy = e.clientY - f.ly;
+      f.lx = e.clientX; f.ly = e.clientY;
+      const s = this.settings.value;
+      const k = TOUCH_RAD * s.touchSensitivity;
+      this.layer.addLook(-dx * k, -dy * k * (s.invertY ? -1 : 1), Source.Touch);
+    }
+  };
+
+  private up = (e: PointerEvent) => {
+    const f = this.fingers.get(e.pointerId);
+    if (!f) return;
+    this.fingers.delete(e.pointerId);
+    if (f.kind === 'joy') {
+      this.joyId = -1;
+      this.layer.setMove(Source.Touch, 0, 0);
+      this.layer.setButton(Source.Touch, 'sprint', false);
+      this.joyBase.classList.remove('on');
+      this.joyHint.classList.remove('hide');
+      this.joyKnob.style.transform = 'translate(-50%, -50%)';
+    } else if (f.kind === 'button') {
+      this.buttons.get(f.id)?.classList.remove('down');
+      const def = this.layout.buttons.find(b => b.id === f.id);
+      if (def?.action && f.id !== 'ads') this.layer.setButton(Source.Touch, def.action, false);
+    }
+  };
+
+  private updateJoy(x: number, y: number, ox: number, oy: number): void {
+    const r = this.layout.joystickRadius;
+    let dx = (x - ox) / r, dy = (y - oy) / r;
+    const m = Math.hypot(dx, dy);
+    if (m > 1) { dx /= m; dy /= m; }
+    const mag = Math.min(1, m);
+    this.joyKnob.style.transform = `translate(calc(-50% + ${dx * r}px), calc(-50% + ${dy * r}px))`;
+    if (mag < JOY_DEAD) { this.layer.setMove(Source.Touch, 0, 0); this.layer.setButton(Source.Touch, 'sprint', false); return; }
+    const scaled = (mag - JOY_DEAD) / (1 - JOY_DEAD) / mag;
+    this.layer.setMove(Source.Touch, dx * scaled, -dy * scaled);
+    const sprint = mag >= SPRINT_AT;
+    if (sprint !== this.layer.isDownFrom(Source.Touch, 'sprint')) this.layer.setButton(Source.Touch, 'sprint', sprint);
+    this.joyBase.classList.toggle('sprint', sprint);
+  }
+
+  releaseAll(): void {
+    for (const id of [...this.fingers.keys()]) this.up({ pointerId: id } as PointerEvent);
+    this.adsOn = false;
+    this.buttons.get('ads')?.classList.remove('toggled');
+    this.layer.releaseSource(Source.Touch);
+  }
+}
+
+function div(cls: string): HTMLDivElement {
+  const d = document.createElement('div');
+  d.className = cls;
+  return d;
+}

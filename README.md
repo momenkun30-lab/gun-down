@@ -1,2 +1,66 @@
-# gun-down
-.
+# GUN DOWN — Stage 1: The World
+
+Airbase KESTREL (120 × 90 m) with full first-person movement on desktop, gamepad and
+landscape touch. Design bible: [DESIGN.md](DESIGN.md). Briefs: `docs/stage-1-brief*.txt`.
+
+## Run
+
+```bash
+npm install
+npm run assets:fetch        # optional: CC0 Poly Haven HDRIs + textures (procedural fallback without them)
+npm run dev                 # http://localhost:5173
+npm run dev -- --host       # phone on the same Wi-Fi: open the LAN address it prints
+npm run build               # static site in dist/
+```
+
+URL flags: `?debug=1` (FPS/draw-call overlay, lighting buttons, `window.__gd`),
+`&bench=1` (8-viewpoint benchmark), `&tier=LOW|MEDIUM|HIGH`, `&light=afternoon|dusk|night`,
+`&touch=1` (force touch UI on desktop), `&dynres=0`.
+
+## Controls
+Desktop: WASD, mouse (pointer lock), Shift sprint, Space jump, C / Ctrl crouch (slide while sprinting), Esc pause.
+Gamepad: left stick move, right stick look, A jump, B crouch/slide, L3 sprint, Start pause.
+Touch (landscape): left 40% floating joystick (push past 85% to sprint), drag on the right to look,
+JUMP and SLIDE buttons; FIRE/ADS/RELOAD/SWAP/GRENADE/FURY are placed and sized for later stages.
+
+## Tests and tools
+| command | what it does |
+|---|---|
+| `npm run bake:layout` | rebuilds `src/world/kestrel-layout.json` from `kestrel-src.ts`, validates sightlines, cover spacing, snag gaps, connectivity, A* and flow field → `docs/layout-report.md` |
+| `npx tsx tools/render-map.ts` | top-down map → `docs/kestrel-map.svg` |
+| `npm run test:walk` | Playwright play-test via `window.__gd`: speeds, jump, crouch, slide, every landmark and elevated spot, snag sweep, 3-finger touch test |
+| `npm run perf -- --headed` | LOW/MEDIUM/HIGH benchmark on desktop and phone profiles → `docs/perf-report.md` (run `npm run build` first) |
+| `npm run assets:optimize` | gltf-transform pipeline for Customuse models in `assets/raw` (dedupe, weld, simplify, WebP, Meshopt, LOD1 at 35%; skeleton/clip check for skinned models) |
+
+## Debug hook (`?debug=1`)
+```js
+__gd.state()                  // player, input, lighting, tier, perf
+__gd.press('jump', 120); __gd.hold('sprint'); __gd.move(0, 1); __gd.look(0.1, 0)
+__gd.teleport(21, 3.6, -36.5); __gd.setLighting('night', 6); __gd.path(-58, 0, 0, 3)
+await __gd.bench()
+```
+
+## Layout
+`src/world/kestrel-src.ts` is the authoring source; the game loads only the baked JSON.
+Gameplay collision is hand-authored primitive colliders (`src/world/physics.ts`); render meshes never collide.
+
+## Stage 2 — combat (placeholder models)
+
+Open the game with `#debug` at the end of the address for the test range. The `debug ▾` button
+shows: spawn buttons for every enemy, `+test mix` (8 soldiers + 6 PINWHEEL + 1 BULWARK — the
+budget scene), `kill all`, `god`, `playtest 20` (auto-aims and fires until 20 kills, then reports
+console errors), and `grip:*` poses that freeze the hands for screenshots.
+
+Console: `__gd.spawn('trooper', 3)`, `__gd.testMix()`, `__gd.playtest(20)`, `__gd.combat()`,
+`__gd.grip('reload')`, `__gd.grip('off')`.
+
+## Android APK and offline single file
+
+- `npm run build:single` → `dist/index.html`: the whole game in one file (three.js, Rapier and
+  its WebAssembly, code, CSS). No network requests; runs from `file://` and inside the app.
+- `npm run android:prepare` → Capacitor Android project in `android/`: landscape-locked
+  (`sensorLandscape`), hardware-accelerated, immersive full screen, screen kept on, GUN DOWN icons.
+- `./build-apk.sh` → `gun-down.apk` (needs Node 20, JDK 17, Android SDK).
+- Without a computer: push this folder to a GitHub repository. `.github/workflows/android-apk.yml`
+  builds the APK in the cloud and publishes it on the repository's **Releases** page, ready to
+  download and install on the phone.

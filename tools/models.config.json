@@ -1,0 +1,14 @@
+{
+  "$comment": "One entry per model. `raw` is the file as downloaded from Customuse into assets/raw. `triangles` is the LOD0 budget; LOD1 is ~35% of it. Set skinned:true for soldiers (stage 2) so skeletons and clips are kept and never flattened or joined.",
+  "models": {
+    "hangar":            { "raw": "hangar.glb",            "triangles": 20000, "texture": 1024, "texture2k": true },
+    "control_tower":     { "raw": "control_tower.glb",     "triangles": 18000, "texture": 1024, "texture2k": true },
+    "cargo_plane_wreck": { "raw": "cargo_plane_wreck.glb", "triangles": 20000, "texture": 1024, "texture2k": true },
+    "fuel_tanker_truck": { "raw": "fuel_tanker_truck.glb", "triangles": 12000, "texture": 1024 },
+    "t_wall":            { "raw": "t_wall.glb",            "triangles": 600,   "texture": 512 },
+    "sandbag_bunker":    { "raw": "sandbag_bunker.glb",    "triangles": 4000,  "texture": 1024 },
+    "supply_crates":     { "raw": "supply_crates.glb",     "triangles": 3000,  "texture": 1024 },
+    "radar_trailer":     { "raw": "radar_trailer.glb",     "triangles": 10000, "texture": 1024 },
+    "fuel_barrels":      { "raw": "fuel_barrels.glb",      "triangles": 3000,  "texture": 1024 }
+  }
+}
