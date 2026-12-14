@@ -1,4 +1,5 @@
-// Boot / start / pause / rotate overlays. Plain DOM over the canvas.
+// Boot / start / pause / rotate overlays. Plain DOM over the canvas, text from i18n.
+import { applyI18n } from './i18n';
 
 export class Overlays {
   readonly boot: HTMLElement;
@@ -11,56 +12,64 @@ export class Overlays {
   onResume: () => void = () => {};
   onSettings: () => void = () => {};
 
+  onLanguage: () => void = () => {};
+
   constructor(root: HTMLElement) {
     this.boot = el(root, 'boot', `
       <div class="card">
         <div class="brand"><h1>GUN <b>DOWN</b></h1></div>
         <div class="tag">SD Genesis</div>
         <div class="progress"><i></i></div>
-        <div class="status">Loading</div>
+        <div class="status" data-i18n="boot.loading"></div>
       </div>`);
     this.bar = this.boot.querySelector('.progress > i')!;
     this.status = this.boot.querySelector('.status')!;
 
+    const langBtn = '<button class="btn ghost lang" data-act="lang" data-i18n="menu.langToggle"></button>';
     this.start = el(root, 'start', `
       <div class="card">
         <div class="brand"><h1>GUN <b>DOWN</b></h1></div>
-        <div class="sub">Airbase KESTREL &middot; Field test</div>
+        <div class="sub" data-i18n="brand.sub"></div>
         <div class="row">
-          <button class="btn primary" data-act="start"><span class="only-desktop">Click to deploy</span><span class="only-touch">Tap to deploy</span></button>
-          <button class="btn ghost" data-act="settings">Settings</button>
+          <button class="btn primary" data-act="start"><span class="only-desktop" data-i18n="start.deploy.desktop"></span><span class="only-touch" data-i18n="start.deploy.touch"></span></button>
+          <button class="btn ghost" data-act="settings" data-i18n="menu.settings"></button>
+          ${langBtn}
         </div>
         <div class="keys only-desktop">
-          <kbd>WASD</kbd><span>Move</span>
-          <kbd>Mouse</kbd><span>Look</span>
-          <kbd>Shift</kbd><span>Sprint</span>
-          <kbd>Space</kbd><span>Jump</span>
-          <kbd>C / Ctrl</kbd><span>Crouch &middot; while sprinting: slide</span>
-          <kbd>Esc</kbd><span>Pause</span>
+          <kbd>WASD</kbd><span data-i18n="keys.move"></span>
+          <kbd>Mouse</kbd><span data-i18n="keys.look"></span>
+          <kbd>LMB</kbd><span data-i18n="keys.fire"></span>
+          <kbd>RMB</kbd><span data-i18n="keys.ads"></span>
+          <kbd>R</kbd><span data-i18n="keys.reload"></span>
+          <kbd>G</kbd><span data-i18n="keys.grenade"></span>
+          <kbd>Q / 1 / 2</kbd><span data-i18n="keys.swap"></span>
+          <kbd>Shift</kbd><span data-i18n="keys.sprint"></span>
+          <kbd>Space</kbd><span data-i18n="keys.jump"></span>
+          <kbd>C / Ctrl</kbd><span data-i18n="keys.crouch"></span>
+          <kbd>Esc</kbd><span data-i18n="keys.pause"></span>
         </div>
         <div class="keys only-touch">
-          <kbd>Left thumb</kbd><span>Move &middot; push to the edge to sprint</span>
-          <kbd>Right thumb</kbd><span>Drag anywhere to look</span>
-          <kbd>JUMP</kbd><span>Jump</span>
-          <kbd>SLIDE</kbd><span>Crouch &middot; while sprinting: slide</span>
+          <kbd data-i18n="keys.leftThumb"></kbd><span data-i18n="keys.moveTouch"></span>
+          <kbd data-i18n="keys.rightThumb"></kbd><span data-i18n="keys.lookTouch"></span>
         </div>
       </div>`);
 
     this.pause = el(root, 'pause', `
       <div class="card">
-        <div class="brand"><h1>PAUSED</h1></div>
-        <div class="sub">Airbase KESTREL</div>
+        <div class="brand"><h1 data-i18n="pause.title"></h1></div>
+        <div class="sub" data-i18n="brand.sub"></div>
         <div class="row">
-          <button class="btn primary" data-act="resume">Resume</button>
-          <button class="btn ghost" data-act="settings">Settings</button>
+          <button class="btn primary" data-act="resume" data-i18n="menu.resume"></button>
+          <button class="btn ghost" data-act="settings" data-i18n="menu.settings"></button>
+          ${langBtn}
         </div>
       </div>`);
 
     this.rotate = el(root, 'rotate', `
       <div class="card">
         <div class="phone" aria-hidden="true"></div>
-        <div class="brand" style="justify-content:center"><h1 style="font-size:32px">ROTATE YOUR PHONE</h1></div>
-        <div class="tag">GUN DOWN plays in landscape</div>
+        <div class="brand" style="justify-content:center"><h1 style="font-size:32px" data-i18n="rotate.title"></h1></div>
+        <div class="tag" data-i18n="rotate.sub"></div>
       </div>`);
 
     for (const o of [this.start, this.pause]) {
@@ -69,9 +78,11 @@ export class Overlays {
         if (act === 'start') this.onStart();
         else if (act === 'resume') this.onResume();
         else if (act === 'settings') this.onSettings();
+        else if (act === 'lang') this.onLanguage();
         else if (o === this.start && !(e.target as HTMLElement).closest('.card')) this.onStart();
       });
     }
+    for (const o of [this.boot, this.start, this.pause, this.rotate]) applyI18n(o);
     this.hide(this.start); this.hide(this.pause); this.hide(this.rotate);
   }
 

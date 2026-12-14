@@ -231,3 +231,38 @@ body.touch .hud-ammo .nades { justify-content: flex-start; }
 #debug-tools.collapsed > :not(.dbg-toggle) { display: none; }
 #debug-tools button.on { background: rgba(47, 216, 255, 0.4); }
 #error-banner { display: none; position: absolute; left: 8px; right: 8px; bottom: calc(var(--sab) + 8px); z-index: 60; background: rgba(120, 10, 18, 0.92); color: #fff; font: 12px/1.4 ui-monospace, monospace; padding: 8px 10px; border: 1px solid #ff2e3b; word-break: break-word; }
+
+/* ------------------------------------------------------------ death screen (top layer) */
+#death { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(40, 4, 8, 0.62); z-index: 45; pointer-events: auto; touch-action: manipulation; }
+#death.on { display: flex; }
+#death .card { text-align: center; width: min(440px, 90%); }
+#death .death-title { color: #ffb3b8; font-weight: 700; font-size: 18px; letter-spacing: .06em; margin: 6px 0 4px; }
+#death .death-kills { color: var(--steel-dim); margin-bottom: 16px; letter-spacing: .1em; }
+#death .death-kills b { color: var(--steel); font-size: 20px; }
+.btn.big { min-height: 56px; min-width: 240px; font-size: 18px; }
+
+/* ------------------------------------------------------------ HUD additions */
+.hud-reload span { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); white-space: nowrap; font: 600 11px var(--font); letter-spacing: .14em; color: var(--cyan); text-shadow: 0 1px 2px #000; }
+.hud-alert { left: 50%; top: 30%; transform: translate(-50%, -50%) scale(0.9); font: 700 22px var(--font); letter-spacing: .08em; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,.85); opacity: 0; transition: opacity .12s, transform .12s; white-space: nowrap; }
+.hud-alert.on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+.hud-alert.danger { color: #ff4d57; font-size: 26px; animation: alertpulse .35s ease-in-out infinite alternate; }
+@keyframes alertpulse { to { transform: translate(-50%, -50%) scale(1.07); } }
+.hud-ammo .alabel { font: 600 10px var(--font); letter-spacing: .2em; color: var(--steel-dim); }
+.hud-ammo .nrow { display: flex; gap: 6px; align-items: center; justify-content: flex-end; margin-top: 4px; }
+body.touch .hud-ammo .nrow { justify-content: flex-start; }
+.hud-ammo .nlabel { font: 600 10px var(--font); letter-spacing: .12em; color: var(--steel-dim); }
+.hud-ammo .nrow .nades { margin-top: 0; }
+
+/* ------------------------------------------------------------ Arabic (right-to-left) */
+:root { --font-ar: 'Cairo', 'Tajawal', 'Noto Kufi Arabic', 'Noto Sans Arabic', 'Segoe UI', Tahoma, sans-serif; }
+body.rtl { --font: var(--font-ar); }
+body.rtl .card, body.rtl .hud-alert, body.rtl .hud-kills, body.rtl .hud .bar em, body.rtl .hud-ammo, body.rtl .tbtn span, body.rtl #death { font-family: var(--font-ar); }
+body.rtl .card { text-align: right; }
+body.rtl #death .card, body.rtl #rotate .card { text-align: center; }
+body.rtl .card h2, body.rtl .card .sub, body.rtl .card .btn, body.rtl .card label, body.rtl .card .group-title, body.rtl .hud-alert, body.rtl #death .death-title { font-weight: 700; letter-spacing: 0; }
+body.rtl .hud .bar em, body.rtl .hud-ammo .alabel, body.rtl .hud-ammo .nlabel, body.rtl .hud-kills, body.rtl .hud-reload span { letter-spacing: 0; font-weight: 700; }
+/* the brand name stays Latin */
+.brand h1 { font-family: 'Oswald', 'Arial Narrow', Arial, sans-serif; direction: ltr; }
+body.rtl .card .brand { justify-content: flex-end; }
+body.rtl #death .brand { justify-content: center; }
+body.rtl .keys { direction: rtl; }

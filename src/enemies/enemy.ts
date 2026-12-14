@@ -1,6 +1,7 @@
 // Shared enemy base: hitboxes on a kinematic rapier body (body + separate weak-point
 // colliders), perception (line of sight + hearing), navigation on the stage 1 grid, separation,
 // damage routing with crits, death and clean-up.
+import type { AimPoints } from '../combat/aim-assist';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { GROUP_ENEMY, GROUP_WORLD, groups } from '../world/physics';
@@ -77,10 +78,14 @@ export abstract class Enemy implements Damageable {
     return c;
   }
 
+  private sbT = { x: 0, y: 0, z: 0 };
+  private sbR = { x: 0, y: 0, z: 0, w: 1 };
   protected syncBody(): void {
-    this.body.setNextKinematicTranslation({ x: this.x, y: this.y, z: this.z });
+    this.sbT.x = this.x; this.sbT.y = this.y; this.sbT.z = this.z;
+    this.body.setNextKinematicTranslation(this.sbT);
     const h = this.heading / 2;
-    this.body.setNextKinematicRotation({ x: 0, y: Math.sin(h), z: 0, w: Math.cos(h) });
+    this.sbR.y = Math.sin(h); this.sbR.w = Math.cos(h);
+    this.body.setNextKinematicRotation(this.sbR);
   }
 
   /** Line-of-sight / hearing, 4x per second. */
@@ -231,7 +236,7 @@ export abstract class Enemy implements Damageable {
   /** Animation / visuals; `far` = beyond 30 m (half-rate animation). */
   abstract render(dt: number, far: boolean, frame: number): void;
   /** Aim-assist targets: centre mass and weak point (world). */
-  abstract aimPoints(out: { x: number; y: number; z: number; weak: boolean }[]): void;
+  abstract aimPoints(out: AimPoints): void;
 
   /** Removes hitboxes (on death) — the body no longer blocks shots or the player. */
   protected dropColliders(): void {

@@ -77,6 +77,11 @@ export class Player {
   private cc: RAPIER.KinematicCharacterController;
   private move = new Float32Array(2);
   private desired = { x: 0, y: 0, z: 0 };
+  private tv = { x: 0, y: 0, z: 0 };
+  /** Grounded with a short grace period: the controller's grounded flag flickers along walls. */
+  get groundedStable(): boolean { return this.grounded || this.airTime < 0.12; }
+  /** On the ground and not jumping: small height changes may be eased by the camera. */
+  get onGroundNotJumping(): boolean { return this.grounded || (this.airTime < 0.12 && this.vy <= 0.5); }
 
   constructor(private phys: Physics, private input: ActionLayer, private settings: SettingsStore, spawn: { x: number; y: number; z: number }, yaw: number) {
     const { R, world } = phys;
@@ -93,6 +98,9 @@ export class Player {
     this.cc.setMinSlopeSlideAngle((55 * Math.PI) / 180);
     this.cc.setSlideEnabled(true);
     this.cc.setApplyImpulsesToDynamicBodies(false);
+    // keep sliding along walls and round pillars smooth (no normal flip-flop at contact)
+    const ccx = this.cc as unknown as { setNormalNudgeFactor?: (v: number) => void };
+    ccx.setNormalNudgeFactor?.(1e-4);
     this.teleport(spawn.x, spawn.y, spawn.z, yaw);
   }
 
@@ -251,7 +259,8 @@ export class Player {
     const wasGrounded = this.grounded;
     this.grounded = this.cc.computedGrounded();
     this.x += m.x; this.y += m.y; this.z += m.z;
-    this.body.setTranslation({ x: this.x, y: this.y + STAND_CENTER, z: this.z }, true);
+    this.tv.x = this.x; this.tv.y = this.y + STAND_CENTER; this.tv.z = this.z;
+    this.body.setNextKinematicTranslation(this.tv);
 
     // velocity follows what actually happened (no speed piling into walls)
     if (dt > 0) {

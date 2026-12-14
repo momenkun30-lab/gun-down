@@ -1,5 +1,6 @@
 // Spawns, updates and cleans up enemies; owns the flow field refresh, cover claims, live caps
 // (soldiers: LOW 6 / MEDIUM 8 / HIGH 12), hearing, and the test-range spawner.
+import type { AimPoints } from '../combat/aim-assist';
 import type { CombatCtx } from '../combat/context';
 import { Enemy, type EnemyHost, type EnemyType } from '../enemies/enemy';
 import { Soldier } from '../enemies/soldier';
@@ -27,8 +28,8 @@ export class EnemyManager implements EnemyHost {
   releaseCover(who: Enemy): void { const i = this.coverOf.get(who); if (i !== undefined) { this.covers.delete(i); this.coverOf.delete(who); } }
   coverTaken(idx: number, who: Enemy): boolean { const c = this.covers.get(idx); return !!c && c !== who && c.alive; }
 
-  get soldiersAlive(): number { return this.enemies.filter(e => e.alive && (e.type === 'trooper' || e.type === 'rusher' || e.type === 'gunner')).length; }
-  get alive(): number { return this.enemies.filter(e => e.alive).length; }
+  get soldiersAlive(): number { let n = 0; for (const e of this.enemies) if (e.alive && (e.type === 'trooper' || e.type === 'rusher' || e.type === 'gunner')) n++; return n; }
+  get alive(): number { let n = 0; for (const e of this.enemies) if (e.alive) n++; return n; }
 
   /** Test range: spawns `count` enemies of a type at a spawn gate (soldier caps apply). */
   spawn(type: EnemyType, count: number, gateId?: string): number {
@@ -101,8 +102,8 @@ export class EnemyManager implements EnemyHost {
 
   clear(): void { for (const e of this.enemies) { this.releaseCover(e); e.dispose(); } this.enemies.length = 0; this.ctx.tokens.clear(); }
 
-  aimPoints(out: { x: number; y: number; z: number; weak: boolean }[]): void {
-    out.length = 0;
+  aimPoints(out: AimPoints): void {
+    out.reset();
     for (const e of this.enemies) if (e.alive) e.aimPoints(out);
   }
 }

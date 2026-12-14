@@ -16,6 +16,7 @@ export class CameraRig {
   /** 0..1 camera shake from explosions and heavy shots (already scaled by settings). */
   shake = 0;
   /** Directional jolt from a blast: springs that throw the view away from the blast and settle. */
+  private smoothY = NaN;
   private jy = 0; private jyv = 0; private jp = 0; private jpv = 0; private jr = 0; private jrv = 0;
   /**
    * Shoves the view away from a blast. `side` is -1 (blast on the left) .. 1 (on the right),
@@ -47,7 +48,7 @@ export class CameraRig {
 
     // head bob scales with ground speed
     const speed = Math.hypot(p.vx, p.vz);
-    const targetAmp = !calm && p.grounded && !p.sliding ? Math.min(1, speed / PLAYER.sprint) : 0;
+    const targetAmp = !calm && p.groundedStable && !p.sliding ? Math.min(1, speed / PLAYER.sprint) : 0;
     this.bobAmp += (targetAmp - this.bobAmp) * Math.min(1, dt * 8);
     this.bobPhase += dt * (5.2 + speed * 0.9);
     const bobY = Math.sin(this.bobPhase * 2) * 0.032 * this.bobAmp;
@@ -64,7 +65,11 @@ export class CameraRig {
     const z = p.pz + (p.z - p.pz) * alpha;
     const eye = p.prevEye + (p.eye - p.prevEye) * alpha;
     const cy = Math.cos(p.yaw), sy = Math.sin(p.yaw);
-    this.camera.position.set(x + cy * bobX, y + eye + bobY + this.dip, z - sy * bobX);
+    // small vertical changes while on the ground (steps, the controller's skin correction against
+    // walls) are eased out; jumps and falls are followed exactly
+    if (Number.isNaN(this.smoothY) || !p.onGroundNotJumping || Math.abs(y - this.smoothY) > 0.45) this.smoothY = y;
+    else this.smoothY += (y - this.smoothY) * (1 - Math.exp(-dt * 22));
+    this.camera.position.set(x + cy * bobX, this.smoothY + eye + bobY + this.dip, z - sy * bobX);
     const sh = this.shake * this.shake;
     const tt = performance.now() * 0.001;
     const shx = sh ? (Math.sin(tt * 47) + Math.sin(tt * 83)) * 0.012 * sh : 0;

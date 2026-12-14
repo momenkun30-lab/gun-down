@@ -4,6 +4,7 @@
 //              weak point: glowing rear reactor vents (x3). Turns slowly, so flank it or frag it.
 //   LOBBER   — six-wheeled mortar carrier; stays back, lobs shells with a red landing circle.
 // Shapes follow the reference sheets: matte charcoal plates, red sensors, orange-glowing vents.
+import type { AimPoints } from '../combat/aim-assist';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { LoopHandle } from '../audio/audio';
@@ -127,7 +128,7 @@ export class Pinwheel extends Enemy {
     setFlash(this.mat, this.flash > 0 ? 0.4 : 0);
   }
 
-  aimPoints(out: { x: number; y: number; z: number; weak: boolean }[]): void { out.push({ x: this.x, y: 0.5, z: this.z, weak: false }); }
+  aimPoints(out: AimPoints): void { out.add(this.x, 0.5, this.z, false); }
   get finished(): boolean { return !this.alive && this.deadTime > 0.5; }
   dispose(): void { this.whine?.stop(); super.dispose(); }
 }
@@ -265,9 +266,9 @@ export class Bulwark extends Enemy {
     (this.shieldMat.map as THREE.Texture).offset.y = (performance.now() * 0.0001) % 1;
   }
 
-  aimPoints(out: { x: number; y: number; z: number; weak: boolean }[]): void {
-    out.push({ x: this.x, y: 1.3, z: this.z, weak: false });
-    out.push({ x: this.x - Math.sin(this.heading) * 1.45, y: 1.15, z: this.z - Math.cos(this.heading) * 1.45, weak: true });
+  aimPoints(out: AimPoints): void {
+    out.add(this.x, 1.3, this.z, false);
+    out.add(this.x - Math.sin(this.heading) * 1.45, 1.15, this.z - Math.cos(this.heading) * 1.45, true);
   }
   get finished(): boolean { return !this.alive && this.deadTime > 0.5; }
   dispose(): void { this.hum?.stop(); super.dispose(); }
@@ -390,9 +391,9 @@ export class Lobber extends Enemy {
     setFlash(this.mat, this.flash > 0 ? 0.3 : 0);
   }
 
-  aimPoints(out: { x: number; y: number; z: number; weak: boolean }[]): void {
-    out.push({ x: this.x, y: 1.1, z: this.z, weak: false });
-    out.push({ x: this.x + Math.sin(this.heading) * 1.62, y: 1.08, z: this.z + Math.cos(this.heading) * 1.62, weak: true });
+  aimPoints(out: AimPoints): void {
+    out.add(this.x, 1.1, this.z, false);
+    out.add(this.x + Math.sin(this.heading) * 1.62, 1.08, this.z + Math.cos(this.heading) * 1.62, true);
   }
   get finished(): boolean { return !this.alive && this.deadTime > 0.5; }
 }

@@ -6,8 +6,21 @@ import { GROUP_WORLD } from '../world/physics';
 
 export interface AimPointLite { x: number; y: number; z: number; weak: boolean }
 
+/** Reused list of aim points: refilled every frame without allocating. */
+export class AimPoints {
+  readonly items: AimPointLite[] = [];
+  count = 0;
+  reset(): void { this.count = 0; }
+  add(x: number, y: number, z: number, weak: boolean): void {
+    let p = this.items[this.count];
+    if (!p) { p = { x: 0, y: 0, z: 0, weak: false }; this.items.push(p); }
+    p.x = x; p.y = y; p.z = z; p.weak = weak;
+    this.count++;
+  }
+}
+
 export class AimAssist {
-  readonly points: AimPointLite[] = [];
+  readonly points = new AimPoints();
   /** 0..1 strength of the current lock (for the HUD). */
   closeness = 0;
   private losT = 0;
@@ -23,13 +36,13 @@ export class AimAssist {
   apply(p: Player, assistedYaw: number, assistedPitch: number, dt: number, enabled: boolean, ads: boolean): void {
     let slow = 1;
     this.closeness = 0;
-    if (enabled && this.points.length) {
+    if (enabled && this.points.count) {
       const eyeX = p.x, eyeY = p.y + p.eye, eyeZ = p.z;
       const cp = Math.cos(p.pitch);
       const fx = -Math.sin(p.yaw) * cp, fy = Math.sin(p.pitch), fz = -Math.cos(p.yaw) * cp;
       let best = 0, bi = -1, bx = 0, by = 0, bz = 0;
-      for (let i = 0; i < this.points.length; i++) {
-        const t = this.points[i];
+      for (let i = 0; i < this.points.count; i++) {
+        const t = this.points.items[i];
         const dx = t.x - eyeX, dy = t.y - eyeY, dz = t.z - eyeZ;
         const d = Math.hypot(dx, dy, dz);
         if (d < 1.5 || d > 70) continue;

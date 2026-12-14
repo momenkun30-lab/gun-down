@@ -22,6 +22,7 @@ import { Player } from './player/player';
 import { CameraRig } from './player/camera-rig';
 import { Overlays } from './ui/overlays';
 import { Hud } from './ui/hud';
+import { detectLang, getLang, onLangChange, setLang, t } from './ui/i18n';
 import { AudioMixer } from './audio/audio';
 import { Effects } from './fx/effects';
 import { AttackTokens, Feel, HitRegistry, PlayerHealth, type CombatCtx } from './combat/context';
@@ -50,15 +51,16 @@ blockBrowserGestures();
 async function boot(): Promise<void> {
   const canvas = document.getElementById('view') as HTMLCanvasElement;
   const uiRoot = document.getElementById('ui-root')!;
+  const settings = new SettingsStore();
+  setLang(detectLang(settings.value.lang));
   const overlays = new Overlays(uiRoot);
   document.getElementById('preload')?.remove();
-  const settings = new SettingsStore();
   const touchMode = FORCE_TOUCH || isTouchDevice();
   document.body.classList.toggle('touch', touchMode);
 
   const { tier: tierName } = chooseTier(params);
   const tier = tierSpec(tierName, touchMode);
-  overlays.progress(0.1, 'Starting renderer');
+  overlays.progress(0.1, t('boot.engine'));
 
   // ---------------------------------------------------------------- renderer
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: tier.antialias, powerPreference: 'high-performance', stencil: false });
@@ -85,11 +87,11 @@ async function boot(): Promise<void> {
   applySize();
 
   // ---------------------------------------------------------------- world
-  overlays.progress(0.25, 'Loading assets');
+  overlays.progress(0.25, t('boot.loading'));
   const manifest = await loadManifest();
-  overlays.progress(0.4, 'Building physics');
+  overlays.progress(0.4, t('boot.physics'));
   const physics = await createPhysics(layout);
-  overlays.progress(0.55, 'Building Airbase KESTREL');
+  overlays.progress(0.55, t('boot.world'));
   const surfaces = new Surfaces(manifest, tier, renderer.capabilities.getMaxAnisotropy());
   const shadows = tier.shadowMapSize > 0;
   const world = new WorldView(layout, surfaces, shadows);
@@ -105,7 +107,7 @@ async function boot(): Promise<void> {
   scene.add(dust.points);
 
   // ---------------------------------------------------------------- player + input
-  overlays.progress(0.7, 'Arming controls');
+  overlays.progress(0.7, t('boot.weapons'));
   const input = new ActionLayer();
   const player = new Player(physics, input, settings, layout.playerSpawn.pos, layout.playerSpawn.yaw);
   const rig = new CameraRig(camera, player, settings);
@@ -135,11 +137,11 @@ async function boot(): Promise<void> {
   window.addEventListener('unhandledrejection', e => showError(e.reason));
 
   // ---------------------------------------------------------------- combat
-  overlays.progress(0.82, 'Loading weapons and hostiles');
+  overlays.progress(0.82, t('boot.weapons'));
   const audio = new AudioMixer(tier.tier === 'HIGH');
   const fx = new Effects(shadows);
   scene.add(fx.root);
-  fx.onCasingLand = (x, y, z) => audio.play('casing', 'weapons', 0.25, 1, x, y, z);
+  // shell casings land silently: nothing plays alongside a shot but the shot itself
   const hud = new Hud(uiRoot);
   const feel = new Feel(settings);
   const targets = new Set<Damageable>();
@@ -156,11 +158,11 @@ async function boot(): Promise<void> {
       audio.play('hurt', 'ui', Math.min(1, 0.4 + amount / 30));
       feel.vibrate(Math.min(120, 30 + amount * 3), 0.5);
       feel.addShake(Math.min(0.5, amount / 60));
-      if (broke) { hud.flashArmourBreak(); audio.play('armour_break', 'ui', 0.8); }
+      if (broke) { hud.flashArmourBreak(); hud.alert('alert.armour'); audio.play('armour_break', 'ui', 0.8); }
     },
     onDeath() {
       player.frozen = true;
-      hud.setDead(true);
+      hud.setDead(true, enemies.kills);
       touch.releaseAll();
       if (document.pointerLockElement) document.exitPointerLock();
       feel.vibrate(300, 1);
@@ -181,10 +183,11 @@ async function boot(): Promise<void> {
   skirmish.enabled = !DEBUG;
   ctx.noise = (x, z, r) => enemies.noise(x, z, r);
   ctx.onKill = (_t, _crit, kind) => {
-    audio.play('kill', 'ui', 0.7);
+    audio.play('kill', 'ui', 0.4);
     feel.stop(55);
     feel.vibrate(35, 0.6);
     if (kind === 'explosion') hud.hit('kill');
+    hud.alert('alert.kill');
   };
   const eyeRay = new THREE.Vector3();
   const sunV = new THREE.Vector3();
@@ -225,9 +228,8 @@ async function boot(): Promise<void> {
   const arsenal = new Arsenal(ctx, vm, input, proj, {
     hitMarker(kind) {
       hud.hit(kind);
-      if (kind === 'hit') audio.play('hit', 'ui', 0.35);
-      if (kind === 'crit') audio.play('crit', 'ui', 0.5);
       if (kind === 'kill') { enemies.checkDeaths(); }
+      if (kind === 'crit' && performance.now() - lastCritAlert > 1200) { lastCritAlert = performance.now(); hud.alert('alert.crit'); }
     },
     ammo() { const a = arsenal.ammo[arsenal.current]; hud.setAmmo(WEAPONS[arsenal.current].name, a.mag, a.reserve, arsenal.grenades); },
   });
@@ -242,23 +244,50 @@ async function boot(): Promise<void> {
   const explosiveProps = new ExplosiveProps(ctx, world);
   const assist = new AimAssist(physics);
   let adsBlend = 0;
+  let lastCritAlert = 0;
   let heartbeat = 0;
   let hudT = 0;
+  proj.onDanger = () => { hud.alert('alert.grenade', true); feel.vibrate(60, 0.4); };
 
-  const restart = () => {
-    health.reset();
-    enemies.clear();
-    skirmish.reset();
-    proj.clear();
+  /** New game: everything back to the first moment of a fresh run. */
+  const resetGame = () => {
+    health.reset();                 // 100 health, 100 armour, alive
+    enemies.clear();                // every enemy, body and attack token
+    enemies.kills = 0;
+    skirmish.reset();               // enemy waves start over
+    proj.clear();                   // grenades, rockets, shells
     pickups.clear();
+    fx.clear();                     // decals, scorches, tracers, casings, particles, markers
+    feel.hitStop = 0; feel.shake = 0;
+    input.releaseSource(Source.Touch); input.releaseSource(Source.KeyboardMouse); input.releaseSource(Source.Gamepad);
+    input.consumeEdges();
     player.teleport(layout.playerSpawn.pos.x, layout.playerSpawn.pos.y, layout.playerSpawn.pos.z, layout.playerSpawn.yaw);
     player.pitch = 0;
     player.frozen = false;
-    arsenal.reset();
+    arsenal.reset();                // full magazines and reserves, grenades
     touch.clearAds();
     hud.setDead(false);
+    hud.setKills(0, 0, true);
+    adsBlend = 0; heartbeat = 0;
+    started = true;
+    setPaused(false);               // the 60 Hz simulation runs again
+    overlays.hide(overlays.pause);
     if (!touchMode && !DEBUG) kbm.requestLock();
+    canvas.focus();
   };
+  const restart = resetGame;
+
+  // language: Arabic / English, switchable from the start and pause screens and in settings
+  const switchLang = (l: 'ar' | 'en') => { if (l !== getLang()) setLang(l); };
+  onLangChange(l => {
+    settings.update({ lang: l });
+    touch.relayout();
+    hud.refreshText();
+    panel.showLang(l);
+  });
+  overlays.onLanguage = () => switchLang(getLang() === 'ar' ? 'en' : 'ar');
+  panel.onLang = switchLang;
+  panel.showLang(getLang());
   hud.onRestart = restart;
   // audio may only start from a user gesture
   const unlockAudio = () => audio.unlock();
@@ -379,7 +408,7 @@ async function boot(): Promise<void> {
       dust.update(loop.frameCount / 60, camPos, env.params.dustColor, env.params.dustOpacity);
       vm.update(frameDt, {
         lookYaw: lookScratch[0] + lookScratch[2], lookPitch: lookScratch[1] + lookScratch[3],
-        speed: Math.hypot(player.vx, player.vz), grounded: player.grounded, sprinting: player.sprinting,
+        speed: Math.hypot(player.vx, player.vz), grounded: player.groundedStable, sprinting: player.sprinting,
         ads: arsenal.ads, adsTime: WEAPONS[arsenal.current].adsTime, crouched: player.crouched,
       });
       try {
@@ -423,12 +452,12 @@ async function boot(): Promise<void> {
     installDebug({
       renderer, input, player, env, nav, layout, tier, perf,
       isPaused: () => paused, setPaused, startGame, simTime: () => loop.simTime,
-      combat: { enemies, health, arsenal, vm, physics, restart, skirmish },
+      combat: { enemies, health, arsenal, vm, physics, restart, skirmish, camera, audio: audio as unknown as { play: (...a: never[]) => void } },
     }, uiRoot);
     dynres.enabled = params.get('dynres') !== '0';
   }
 
-  overlays.progress(1, 'Ready');
+  overlays.progress(1, t('boot.ready'));
   overlays.hide(overlays.boot);
   if (DEBUG && params.get('autostart') !== '0' && !touchMode) startGame();
   else overlays.show(overlays.start);

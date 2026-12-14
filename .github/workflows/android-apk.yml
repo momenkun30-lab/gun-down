@@ -14,7 +14,7 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -46,8 +46,17 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
+      - name: Runtime test in Chrome (real engine and physics)
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          npx playwright install --with-deps chromium
+          node tools/ci-test.mjs
+
       - name: Collect
         run: |
+          mkdir -p test-out
+          test -f test-out/test-report.md || echo "The runtime test did not produce a report." > test-out/test-report.md
           cp android/app/build/outputs/apk/debug/app-debug.apk gun-down.apk
           cp dist/index.html gun-down-offline.html
           ls -la gun-down.apk gun-down-offline.html
@@ -58,15 +67,16 @@ jobs:
           path: |
             gun-down.apk
             gun-down-offline.html
+            test-out/
 
       - name: Release (download on the phone)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-${{ github.run_number }}
           name: GUN DOWN APK build ${{ github.run_number }}
-          body: |
-            Install: open gun-down.apk on the phone (allow "install unknown apps" for your browser once).
-            gun-down-offline.html is the same game as one file that runs offline in a browser.
+          body_path: test-out/test-report.md
           files: |
             gun-down.apk
             gun-down-offline.html
+            test-out/test-report.md
+            test-out/*.png

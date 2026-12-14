@@ -187,7 +187,8 @@ export class Arsenal {
     this.recoilPitch += kp; this.recoilYaw += ky;
     this.shotIndex = this.sinceShot < 0.25 ? this.shotIndex + 1 : 0;
     this.vm.kick(def.mode === 'pump' ? 0.11 : 0.045, def.mode === 'pump' ? 0.07 : 0.025);
-    this.ctx.audio.play(this.current === 'carbine' ? 'carbine' : 'shotgun', 'weapons', 0.9);
+    // per-shot variation (pitch +-4% inside play(), level here) so rapid fire sounds natural
+    this.ctx.audio.play(this.current === 'carbine' ? 'carbine' : 'shotgun', 'weapons', 0.82 + Math.random() * 0.12, 0.98 + Math.random() * 0.04);
     this.ctx.fx.pulse(muzzle.x, muzzle.y, muzzle.z, def.mode === 'pump' ? 10 : 6, 0.05);
     this.ctx.feel.addShake(def.mode === 'pump' ? 0.25 : 0.06);
     if (def.mode === 'pump') this.ctx.feel.vibrate(40, 0.7);

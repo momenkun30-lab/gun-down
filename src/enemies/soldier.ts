@@ -3,6 +3,7 @@
 // long suppressing bursts announced by a sweeping laser, helmet takes 3 crits before it breaks).
 // Animation: AnimationMixer state machine with cross-fades + a clamped spine aim offset so a
 // soldier visibly points at what he shoots. Beyond 30 m the rig animates at half rate.
+import type { AimPoints } from '../combat/aim-assist';
 import * as THREE from 'three';
 import type { CoverPoint } from '../world/layout-types';
 import type { DamageKind, HitPart, ImpactSurface } from '../combat/types';
@@ -43,6 +44,7 @@ export class Soldier extends Enemy {
   private height: number;
   private aimYaw = 0; private aimPitch = 0;
   private knock = { x: 0, z: 0 };
+  private headT = { x: 0, y: 0, z: 0.02 };
   private laserSweep = 0;
   private halfAcc = 0;
   private tmpQ = new THREE.Quaternion(); private tmpQ2 = new THREE.Quaternion(); private tmpE = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -123,7 +125,7 @@ export class Soldier extends Enemy {
     const engaged = this.ai !== 'toCover' && this.ai !== 'rush' || this.dist < 12;
     this.aimYaw += ((engaged ? THREE.MathUtils.clamp(yaw, -0.9, 0.9) : 0) - this.aimYaw) * Math.min(1, dt * 6);
     this.aimPitch += ((engaged ? THREE.MathUtils.clamp(pitch, -0.6, 0.6) : 0) - this.aimPitch) * Math.min(1, dt * 6);
-    this.headCol?.setTranslationWrtParent({ x: 0, y: this.aimHeight - 0.17, z: 0.02 });
+    if (this.headCol) { this.headT.y = this.aimHeight - 0.17; this.headCol.setTranslationWrtParent(this.headT); }
     this.syncBody();
   }
 
@@ -178,8 +180,8 @@ export class Soldier extends Enemy {
         this.faceTo(this.x + cp.fx, this.z + cp.fz, 5, dt);
         this.moveAnim(false);
         // the player flanked this cover: find another
-        const toP = { x: c.player.x - cp.x, z: c.player.z - cp.z };
-        const dp = (toP.x * cp.fx + toP.z * cp.fz) / (Math.hypot(toP.x, toP.z) || 1);
+        const tpx = c.player.x - cp.x, tpz = c.player.z - cp.z;
+        const dp = (tpx * cp.fx + tpz * cp.fz) / (Math.hypot(tpx, tpz) || 1);
         if (dp < 0.1 || this.dist < 5) { this.set('approach'); this.host.releaseCover(this); break; }
         if (this.cd <= 0) this.tryAttack('aimUp');
         if (!this.sees && this.grenadeCd <= 0 && this.dist > 8 && this.dist < 26 && c.time - this.lastSeen > 2.5 && c.time - this.lastSeen < 12) this.throwGrenade();
@@ -478,9 +480,9 @@ export class Soldier extends Enemy {
     }
   }
 
-  aimPoints(out: { x: number; y: number; z: number; weak: boolean }[]): void {
-    out.push({ x: this.x, y: this.y + this.aimHeight * 0.62, z: this.z, weak: false });
-    out.push({ x: this.x, y: this.y + this.aimHeight - 0.17, z: this.z, weak: true });
+  aimPoints(out: AimPoints): void {
+    out.add(this.x, this.y + this.aimHeight * 0.62, this.z, false);
+    out.add(this.x, this.y + this.aimHeight - 0.17, this.z, true);
   }
 
   get finished(): boolean { return !this.alive && this.deadTime > 7.1; }

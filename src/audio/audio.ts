@@ -11,7 +11,7 @@ export type SoundName =
   | 'whine' | 'rocket' | 'mortar' | 'incoming' | 'laser' | 'shield_hit' | 'beep' | 'helmet_ping'
   | 'grenade_blast' | 'spoon';
 
-const SR = 22050;
+const SR = 44100; // full bandwidth: the crack of a shot lives above 8 kHz
 
 export interface LoopHandle { setPos(x: number, y: number, z: number): void; setRate(r: number): void; setVolume(v: number): void; stop(): void }
 
@@ -186,13 +186,31 @@ function mix(len: number, ...parts: [Float32Array, number, number?][]): Float32A
 }
 const click = (f: number, sec = 0.04) => highpass(noise(sec, sec / 4), f);
 
-function gunshot(body: number, crack: number, tail: number, lp: number): Float32Array {
-  return mix(tail + 0.1,
-    [highpass(noise(0.08, 0.012), 1800), crack],
-    [tone(0.25, 120, 45, 0.06), body],
-    [lowpass(noise(tail, tail / 3), lp), 0.6],
+/**
+ * Realistic gunshot, all from shaped noise (no oscillators, so no synthetic "hum"):
+ *   crack  - supersonic high-pressure transient, 1-4 ms, bright
+ *   blast  - muzzle blast, broadband, 20-40 ms
+ *   thump  - low-end ballistic thump (two-pole low-passed noise), 50-90 ms
+ *   tail   - open-desert reflection: an early slap off the hangars and a soft diffuse decay
+ */
+function gunshot(o: { crack: number; blast: number; blastDecay: number; thump: number; thumpDecay: number; thumpHz: number; tail: number; tailLen: number; slap: number; bright: number }): Float32Array {
+  const len = 0.12 + o.tailLen;
+  const crack = highpass(noise(0.012, 0.0016, 0.00015), 2600 * o.bright);
+  const blast = lowpass(noise(0.12, o.blastDecay, 0.0004), t => (5200 * o.bright) * Math.exp(-t * 28) + 700);
+  const thump = lowpass(lowpass(noise(0.25, o.thumpDecay, 0.0015), o.thumpHz), o.thumpHz);
+  const tail = lowpass(noise(o.tailLen, o.tailLen / 4.2, 0.03), t => 1600 * Math.exp(-t * 3) + 260);
+  // early reflection: a darker copy of the blast ~70 ms later
+  const slap = lowpass(lowpass(noise(0.1, o.blastDecay * 1.6, 0.002), 1400), 1400);
+  return mix(len,
+    [crack, o.crack],
+    [blast, o.blast, 0.0005],
+    [thump, o.thump, 0.001],
+    [tail, o.tail, 0.02],
+    [slap, o.slap, 0.072],
   );
 }
+const CARBINE = { crack: 1.0, blast: 0.9, blastDecay: 0.014, thump: 2.6, thumpDecay: 0.03, thumpHz: 140, tail: 0.22, tailLen: 0.55, slap: 0.22, bright: 1 };
+const SHOTGUN = { crack: 0.8, blast: 1.1, blastDecay: 0.024, thump: 3.4, thumpDecay: 0.05, thumpHz: 110, tail: 0.3, tailLen: 0.8, slap: 0.3, bright: 0.85 };
 
 /**
  * Grenade detonation, 2.5 s, following the blueprint envelope:
@@ -259,11 +277,11 @@ function grenadeBlast(): Float32Array {
 const SYNTH: Record<SoundName, () => Float32Array> = {
   grenade_blast: grenadeBlast,
   spoon: () => mix(0.3, [tone(0.22, 4100, 3700, 0.05), 0.5], [tone(0.18, 6300, 6000, 0.03), 0.25], [click(2500, 0.02), 0.8]),
-  carbine: () => gunshot(0.9, 1.0, 0.35, 2600),
-  shotgun: () => mix(0.75, [highpass(noise(0.1, 0.02), 900), 1], [tone(0.35, 90, 38, 0.1), 1.2], [lowpass(noise(0.65, 0.2), 1400), 0.9]),
-  enemy_rifle: () => lowpass(gunshot(0.6, 0.6, 0.3, 1800), 3200),
-  lmg: () => lowpass(gunshot(0.8, 0.7, 0.22, 2000), 3600),
-  enemy_shotgun: () => lowpass(mix(0.6, [noise(0.1, 0.025), 1], [tone(0.3, 80, 40, 0.09), 1], [lowpass(noise(0.5, 0.16), 1100), 0.8]), 2600),
+  carbine: () => gunshot(CARBINE),
+  shotgun: () => gunshot(SHOTGUN),
+  enemy_rifle: () => lowpass(gunshot({ ...CARBINE, crack: 0.6, bright: 0.8 }), 3600),
+  lmg: () => lowpass(gunshot({ ...CARBINE, thump: 3, thumpHz: 120, tailLen: 0.4, bright: 0.85 }), 4000),
+  enemy_shotgun: () => lowpass(gunshot({ ...SHOTGUN, crack: 0.5, bright: 0.7 }), 3000),
   mag_out: () => mix(0.12, [click(2500, 0.03), 1], [click(1200, 0.05), 0.6, 0.04]),
   mag_in: () => mix(0.14, [click(1800, 0.04), 1], [tone(0.05, 900, 600, 0.01), 0.5, 0.02]),
   bolt: () => mix(0.22, [click(2200, 0.05), 0.9], [click(3000, 0.04), 1, 0.12]),

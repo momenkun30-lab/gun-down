@@ -62,6 +62,13 @@ class ParticleSystem {
     this.live = this.cap;
   }
 
+  clear(): void {
+    this.life.fill(0); this.alpha.fill(0);
+    for (let i = 0; i < this.cap; i++) this.pos[i * 3 + 1] = -9999;
+    const g = this.points.geometry;
+    g.attributes.position.needsUpdate = true; g.attributes.aAlpha.needsUpdate = true;
+  }
+
   update(dt: number): void {
     if (this.live === 0) return;
     let any = false;
@@ -153,6 +160,13 @@ class PuffSystem {
     this.rot[i] = Math.random() * Math.PI * 2; this.spin[i] = (Math.random() - 0.5) * 1.6;
     this.size[i] = s0; this.alpha[i] = 0;
     this.live = true;
+  }
+
+  clear(): void {
+    this.life.fill(0); this.alpha.fill(0);
+    for (let i = 0; i < this.cap; i++) this.pos[i * 3 + 1] = -9999;
+    const g = this.points.geometry;
+    g.attributes.position.needsUpdate = true; g.attributes.aAlpha.needsUpdate = true;
   }
 
   update(dt: number): void {
@@ -305,6 +319,21 @@ export class Effects {
       this.lasers.push({ mesh, seen: false });
     }
     this.root.add(this.tracerMesh, this.decals, this.scorches, this.casingMesh, this.debrisMesh, this.flash);
+  }
+
+  /** New game: removes every decal, scorch, tracer, casing, particle and pending blast. */
+  clear(): void {
+    this.add.clear(); this.alpha.clear(); this.fire.clear(); this.smoke.clear();
+    for (const b of this.booms) b.active = false;
+    for (const sh of this.shocks) { sh.active = false; sh.dome.visible = sh.ring.visible = false; }
+    for (let i = 0; i < this.tracers.length; i++) { this.tracers[i].active = false; this.hide(this.tracerMesh, i); }
+    for (let i = 0; i < 160; i++) this.hide(this.decals, i);
+    for (let i = 0; i < 24; i++) this.hide(this.scorches, i);
+    for (let i = 0; i < this.casings.length; i++) { this.casings[i].active = false; this.hide(this.casingMesh, i); }
+    for (let i = 0; i < this.debris.length; i++) { this.debris[i].active = false; this.hide(this.debrisMesh, i); }
+    for (let i = 0; i < this.markers.length; i++) this.endMarker(i);
+    this.flashLife = 0; this.flash.intensity = 0;
+    this.decalCursor = 0; this.scorchCursor = 0;
   }
 
   setViewport(height: number, fov: number): void { this.add.setScale(height, fov); this.alpha.setScale(height, fov); this.fire.setScale(height, fov); this.smoke.setScale(height, fov); }

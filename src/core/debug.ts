@@ -14,8 +14,9 @@ import type { Arsenal } from '../combat/arsenal';
 import type { ViewModel } from '../combat/viewmodel';
 import type { Physics } from '../world/physics';
 import { GROUP_WORLD } from '../world/physics';
+import { AimPoints, type AimPointLite } from '../combat/aim-assist';
 
-export interface CombatDebug { enemies: EnemyManager; health: PlayerHealth; arsenal: Arsenal; vm: ViewModel; physics: Physics; restart: () => void; skirmish: { enabled: boolean } }
+export interface CombatDebug { enemies: EnemyManager; health: PlayerHealth; arsenal: Arsenal; vm: ViewModel; physics: Physics; restart: () => void; skirmish: { enabled: boolean }; camera: THREE.Camera; audio: { play: (...a: never[]) => void } }
 
 export interface PerfSample { fps: number; frameMs: number; drawCalls: number; triangles: number; pixelRatio: number; renderScale: number; width: number; height: number }
 
@@ -81,6 +82,9 @@ export function installDebug(ctx: DebugContext, uiRoot: HTMLElement): void {
     if (t.dataset.grip) api.grip(t.dataset.grip as GripPose);
   });
   const cb = ctx.combat;
+  const soundLog: string[] = [];
+  const origPlay = cb.audio.play.bind(cb.audio) as (...a: unknown[]) => void;
+  (cb.audio as unknown as { play: (...a: unknown[]) => void }).play = (...a: unknown[]) => { soundLog.push(String(a[0])); if (soundLog.length > 500) soundLog.shift(); origPlay(...a); };
   const errors: string[] = [];
   window.addEventListener('error', e => errors.push(String(e.message)));
   window.addEventListener('unhandledrejection', e => errors.push(String(e.reason)));
@@ -168,6 +172,40 @@ export function installDebug(ctx: DebugContext, uiRoot: HTMLElement): void {
       return { health: cb.health.health, armour: cb.health.armour, dead: cb.health.dead, weapon: a.current, ammo: a.ammo, grenades: a.grenades, state: a.state, alive: cb.enemies.alive, kills: cb.enemies.kills, errors: errors.slice() };
     },
     errors() { return errors.slice(); },
+    /** Kills the player (death screen test). */
+    die() { cb.health.god = false; cb.health.damage(99999, ctx.player.x + 1, ctx.player.z); },
+    /** Every sound played since the last call (names), for audio isolation tests. */
+    takeSounds() { const s = soundLog.slice(); soundLog.length = 0; return s; },
+    /** Thin posts in the layout (pillar collision tests). */
+    pillars() {
+      return ctx.layout.colliders.filter(c => c.kind === 'box' && c.h.x < 0.4 && c.h.z < 0.4 && c.h.y > 1).map(c => ({ id: c.id, x: c.c.x, z: c.c.z, hx: (c as { h: { x: number } }).h.x }));
+    },
+    /** Camera and weapon positions this frame. */
+    view() {
+      const r = cb.vm.current?.root;
+      return { cx: cb.camera.position.x, cy: cb.camera.position.y, cz: cb.camera.position.z, vx: r?.position.x ?? 0, vy: r?.position.y ?? 0, vz: r?.position.z ?? 0, rx: r?.rotation.x ?? 0, ry: r?.rotation.y ?? 0 };
+    },
+    /**
+     * Walks with the given move axes for `ms`, sampling camera and weapon every rendered frame.
+     * Used to measure jitter against walls and pillars.
+     */
+    async walkSample(x: number, z: number, yaw: number, mx: number, my: number, ms = 2000) {
+      ctx.player.teleport(x, 0.05, z, yaw); ctx.player.pitch = 0;
+      await wait(400);
+      ctx.input.setMove(Source.Debug, mx, my);
+      const samples: number[][] = [];
+      const t0 = performance.now();
+      await new Promise<void>(res => {
+        const f = () => {
+          const v = api.view();
+          samples.push([performance.now() - t0, v.cx, v.cy, v.cz, v.vx, v.vy, v.vz, ctx.player.x, ctx.player.z]);
+          if (performance.now() - t0 < ms) requestAnimationFrame(f); else res();
+        };
+        requestAnimationFrame(f);
+      });
+      ctx.input.setMove(Source.Debug, 0, 0);
+      return samples;
+    },
     /**
      * Freezes the view model at a moment of a clip so the hands can be checked against the weapon
      * (screenshots at FOV 60-110 and 4:3-21:9). 'off' resumes normal play.
@@ -225,6 +263,7 @@ export function installDebug(ctx: DebugContext, uiRoot: HTMLElement): void {
       let lastKill = performance.now();
       let prevKills = 0;
       const aimDir = { yaw: 0, pitch: 0 };
+      const pts = new AimPoints();
       return new Promise(res => {
         const step = () => {
           const kills = cb.enemies.kills - startKills;
@@ -238,12 +277,12 @@ export function installDebug(ctx: DebugContext, uiRoot: HTMLElement): void {
           if (cb.health.dead) cb.restart();
           if (cb.enemies.alive < 3) { cb.enemies.spawn(types[ti++ % types.length], 1, gateId); }
           // aim at the nearest enemy with a clear line
-          const pts: { x: number; y: number; z: number; weak: boolean }[] = [];
           cb.enemies.aimPoints(pts);
           const p = ctx.player;
           const ey = p.y + p.eye;
-          let best: (typeof pts)[number] | null = null, bd = Infinity;
-          for (const q of pts) {
+          let best: AimPointLite | null = null, bd = Infinity;
+          for (let qi = 0; qi < pts.count; qi++) {
+            const q = pts.items[qi];
             const dx = q.x - p.x, dy = q.y - ey, dz = q.z - p.z, d = Math.hypot(dx, dy, dz);
             if (d > 60 || d > bd) continue;
             if (cb.physics.rayDistance(p.x, ey, p.z, dx / d, dy / d, dz / d, d - 0.5, p.body, GROUP_WORLD) >= 0) continue;

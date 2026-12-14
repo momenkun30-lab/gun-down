@@ -22,6 +22,8 @@ export class Projectiles {
   private list: Proj[] = [];
   private hit: RayHit = { toi: 0, nx: 0, ny: 0, nz: 0, handle: 0 };
   private q = new THREE.Quaternion(); private v = new THREE.Vector3(); private zAxis = new THREE.Vector3(0, 0, 1);
+  /** An enemy grenade is close to the player (called once per grenade). */
+  onDanger: () => void = () => {};
 
   constructor(private ctx: CombatCtx) {
     const rocketGeo = new THREE.CylinderGeometry(0.07, 0.09, 0.6, 8).rotateX(Math.PI / 2);
@@ -47,7 +49,7 @@ export class Projectiles {
   throwGrenade(x: number, y: number, z: number, vx: number, vy: number, vz: number, fromPlayer: boolean, fuse = GRENADE.fuse): void {
     const p = this.take('grenade');
     if (!p) return;
-    Object.assign(p, { active: true, x, y, z, vx, vy, vz, t: 0, fuse, fromPlayer, bounced: 0, marker: -1 });
+    Object.assign(p, { active: true, x, y, z, vx, vy, vz, t: 0, fuse, fromPlayer, bounced: 0, marker: -1, hp: 0 });
     p.mesh.visible = true;
     if (!fromPlayer) p.marker = this.ctx.fx.marker(x, z, GRENADE.radius * 0.85, fuse);
   }
@@ -104,6 +106,7 @@ export class Projectiles {
         this.moveWithBounce(p, dt);
         p.mesh.rotation.x += dt * 8; p.mesh.rotation.z += dt * 5;
         if (p.marker >= 0) c.fx.moveMarker(p.marker, p.x, p.z);
+        if (!p.fromPlayer && p.hp !== -1 && Math.hypot(p.x - pl.x, p.z - pl.z) < GRENADE.radius + 1.5) { p.hp = -1; this.onDanger(); }
         if (p.t >= p.fuse) this.detonate(p, false);
       } else if (p.kind === 'rocket') {
         // gentle homing toward the player's chest

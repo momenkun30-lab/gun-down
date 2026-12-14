@@ -31,12 +31,21 @@ export interface ViewModelSlot {
 const HIP = new THREE.Vector3(0.105, -0.118, -0.27);
 const VM_FOV = 54;
 
+/**
+ * Damped spring, integrated in fixed 1/240 s sub-steps so a long frame (a phone hitch) can never
+ * make it overshoot or oscillate: the weapon stays steady whatever the frame rate.
+ */
 class Spring {
   x = 0; v = 0;
   constructor(public k = 160, public d = 18) {}
   step(target: number, dt: number): number {
-    this.v += (-(this.x - target) * this.k - this.v * this.d) * dt;
-    this.x += this.v * dt;
+    let t = Math.min(dt, 0.1);
+    while (t > 1e-6) {
+      const h = Math.min(t, 1 / 240);
+      this.v += (-(this.x - target) * this.k - this.v * this.d) * h;
+      this.x += this.v * h;
+      t -= h;
+    }
     return this.x;
   }
 }
@@ -65,6 +74,10 @@ export class ViewModel {
   private boltRest = new THREE.Vector3();
   private tmp = new THREE.Vector3();
   private q = new THREE.Quaternion(); private e = new THREE.Euler();
+  // smoothed inputs: raw controller speed / grounded / look deltas flicker frame to frame (worst when
+  // sliding along a wall or pillar), which made the weapon jitter
+  private sSpeed = 0; private sGround = 1; private sYawVel = 0; private sPitchVel = 0;
+  private plays: (Playing | null)[] = [null, null];
   /** Freeze the clip time for screenshots (grip check). */
   freezeAt: number | null = null;
   calm = false;
@@ -172,7 +185,8 @@ export class ViewModel {
       s.mixer.update(0);
     }
     else s.mixer.update(dt);
-    for (const p of [this.playing, this.overlay]) {
+    this.plays[0] = this.playing; this.plays[1] = this.overlay;
+    for (const p of this.plays) {
       if (!p || p.done) continue;
       const t = p.action.time;
       for (const ev of p.events) {
@@ -195,10 +209,18 @@ export class ViewModel {
     this.ads += ((input.ads ? 1 : 0) - this.ads) * Math.min(1, dt / Math.max(0.05, input.adsTime) * 2.2);
     this.sprint += ((input.sprinting && !input.ads ? 1 : 0) - this.sprint) * Math.min(1, dt * 8);
     const a = this.ads, free = 1 - a * 0.85;
-    const swayX = THREE.MathUtils.clamp(input.lookYaw * 2.2, -0.04, 0.04) * free * calm;
-    const swayY = THREE.MathUtils.clamp(-input.lookPitch * 2.2, -0.04, 0.04) * free * calm;
-    const moving = input.grounded ? Math.min(1, input.speed / 7.5) : 0;
-    this.bobPhase += dt * (5 + input.speed * 0.95);
+    // low-pass the inputs (about 0.1 s): steady motion, no frame-to-frame flicker
+    const lp = 1 - Math.exp(-Math.min(dt, 0.1) * 10);
+    const lpLook = 1 - Math.exp(-Math.min(dt, 0.1) * 16);
+    const idt = dt > 1e-4 ? 1 / dt : 0;
+    this.sSpeed += (input.speed - this.sSpeed) * lp;
+    this.sGround += ((input.grounded ? 1 : 0) - this.sGround) * lp;
+    this.sYawVel += (input.lookYaw * idt - this.sYawVel) * lpLook;
+    this.sPitchVel += (input.lookPitch * idt - this.sPitchVel) * lpLook;
+    const swayX = THREE.MathUtils.clamp(this.sYawVel * 0.036, -0.04, 0.04) * free * calm;
+    const swayY = THREE.MathUtils.clamp(-this.sPitchVel * 0.036, -0.04, 0.04) * free * calm;
+    const moving = this.sGround * Math.min(1, this.sSpeed / 7.5);
+    this.bobPhase += dt * (5 + this.sSpeed * 0.95);
     const bobX = Math.cos(this.bobPhase) * 0.009 * moving * free * calm;
     const bobY = -Math.abs(Math.sin(this.bobPhase)) * 0.008 * moving * free * calm;
 
