@@ -1,0 +1,26 @@
+// Tactical SVG icons for the touch buttons (no words on action buttons). Steel white strokes on
+// dark glass; the FIRE button is signal red, ADS turns cyan while toggled, FURY pulses when full.
+export const ICONS: Record<string, string> = {
+  // triple-bullet ballistic icon
+  fire: `<g fill="currentColor"><path d="M17 40V22c0-6 3-10 5-12 2 2 5 6 5 12v18z"/><path d="M29 42V18c0-6 3-10 5-12 2 2 5 6 5 12v24z"/><path d="M41 40V22c0-6 3-10 5-12 2 2 5 6 5 12v18z"/></g><path d="M15 46h38" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/>`,
+  // precision reticle
+  ads: `<g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><circle cx="34" cy="30" r="16"/><path d="M34 6v12M34 42v12M10 30h12M46 30h12"/></g><circle cx="34" cy="30" r="3" fill="currentColor"/>`,
+  // double chevron over a boot: jump
+  jump: `<g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M22 22l12-11 12 11"/><path d="M22 32l12-11 12 11"/></g><path d="M24 42h9l3 4h10v6H22z" fill="currentColor"/>`,
+  // low sliding soldier: head, leaning body, extended legs, speed lines
+  slide: `<circle cx="44" cy="18" r="5" fill="currentColor"/><g fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"><path d="M41 24L30 36l-14 6"/><path d="M30 36l10 8h10"/><path d="M38 28l8 6"/></g><g stroke="currentColor" stroke-width="2.5" stroke-linecap="round" opacity=".6"><path d="M6 32h8M4 40h7M8 48h10"/></g>`,
+  // magazine with circular reload arrows
+  reload: `<rect x="28" y="20" width="12" height="22" rx="2" fill="currentColor" transform="rotate(8 34 31)"/><g fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"><path d="M52 26a19 19 0 0 0-33-7"/><path d="M16 36a19 19 0 0 0 33 7"/></g><path d="M15 12l3 9 9-3z" fill="currentColor"/><path d="M53 50l-3-9-9 3z" fill="currentColor"/>`,
+  // two opposing swap arrows
+  swap: `<g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22h40M42 12l10 10-10 10"/><path d="M56 42H16M26 32L16 42l10 10"/></g>`,
+  // M67 frag grenade: body, fuze, spoon, ring
+  grenade: `<ellipse cx="32" cy="38" rx="13" ry="15" fill="currentColor"/><rect x="27" y="17" width="10" height="7" rx="1.5" fill="currentColor"/><path d="M37 20l8 5-3 18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="22" cy="18" r="5" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M22 34h20M22 42h20" stroke="#0b0d10" stroke-width="2" opacity=".5"/>`,
+  // flaming skull with an overdrive bolt
+  fury: `<path d="M34 6c3 6 9 6 9 14 3-3 4-6 4-9 6 6 9 13 7 21H14c-2-8 1-15 7-21 0 3 1 6 4 9 0-8 6-8 9-14z" fill="currentColor" opacity=".55"/><path d="M34 22c-10 0-16 7-16 15 0 5 3 9 6 11v6h20v-6c3-2 6-6 6-11 0-8-6-15-16-15z" fill="currentColor"/><circle cx="27" cy="37" r="4" fill="#0b0d10"/><circle cx="41" cy="37" r="4" fill="#0b0d10"/><path d="M36 43l-4 5h4l-2 4" fill="none" stroke="#0b0d10" stroke-width="2"/>`,
+  pause: `<g fill="currentColor"><rect x="22" y="16" width="8" height="32" rx="2"/><rect x="38" y="16" width="8" height="32" rx="2"/></g>`,
+  settings: `<g fill="none" stroke="currentColor" stroke-width="4"><circle cx="34" cy="32" r="8"/><path d="M34 10v7M34 47v7M12 32h7M49 32h7M18 16l5 5M45 43l5 5M18 48l5-5M45 21l5-5" stroke-linecap="round"/></g>`,
+};
+
+export function iconSvg(id: string): string {
+  return `<svg viewBox="0 0 68 64" aria-hidden="true">${ICONS[id] ?? ''}</svg>`;
+}

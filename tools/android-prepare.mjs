@@ -17,8 +17,10 @@ const manifestPath = resolve(root, 'android/app/src/main/AndroidManifest.xml');
 let m = readFileSync(manifestPath, 'utf8');
 if (!m.includes('android:hardwareAccelerated')) m = m.replace('<application', '<application\n        android:hardwareAccelerated="true"');
 if (!m.includes('android:screenOrientation')) m = m.replace(/<activity(\s)/, '<activity\n            android:screenOrientation="sensorLandscape"$1');
+// camera for scanning the co-op QR code (Capacitor's web chrome client asks at runtime)
+if (!m.includes('android.permission.CAMERA')) m = m.replace('<application', '<uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <application');
 writeFileSync(manifestPath, m);
-console.log('patched AndroidManifest.xml (sensorLandscape, hardwareAccelerated)');
+console.log('patched AndroidManifest.xml (sensorLandscape, hardwareAccelerated, CAMERA)');
 
 // --- immersive full-screen activity
 const actDir = resolve(root, 'android/app/src/main/java/com/sdgenesis/gundown');

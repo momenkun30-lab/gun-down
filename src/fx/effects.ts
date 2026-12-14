@@ -207,7 +207,7 @@ interface Shock { active: boolean; t: number; dome: THREE.Mesh; ring: THREE.Mesh
 interface Tracer { active: boolean; sx: number; sy: number; sz: number; dx: number; dy: number; dz: number; len: number; t: number; speed: number; age: number }
 /** A tracer streak is TRACER_LEN metres long and gone within TRACER_LIFE seconds. */
 const TRACER_LEN = 4;
-const TRACER_LIFE = 0.08;
+const TRACER_LIFE = 0.06;
 /** Decals sit this far off the surface (plus polygon offset) so they never z-fight. */
 const DECAL_OFFSET = 0.015;
 interface Body { active: boolean; x: number; y: number; z: number; vx: number; vy: number; vz: number; rx: number; ry: number; rz: number; wx: number; wy: number; wz: number; life: number; floor: number; scale: number; sound: boolean }
@@ -236,6 +236,7 @@ export class Effects {
   private flashPeak = 0;
   private markers: Marker[] = [];
   private lasers: { mesh: THREE.Mesh; seen: boolean }[] = [];
+  private lines: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; t: number; dur: number; active: boolean }[] = [];
   private m = new THREE.Matrix4(); private q = new THREE.Quaternion(); private e = new THREE.Euler();
   private v = new THREE.Vector3(); private s = new THREE.Vector3(); private z = new THREE.Vector3(0, 0, 1); private n = new THREE.Vector3();
   /** Called when a casing hits the floor (sound). */
@@ -318,6 +319,15 @@ export class Effects {
       this.root.add(mesh);
       this.lasers.push({ mesh, seen: false });
     }
+    // ground telegraphs: strafing lines, bombing corridors, cannon rakes (red, pulsing faster as they close)
+    const lineGeo = new THREE.PlaneGeometry(1, 1); lineGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 10; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: 0xff2e3b, transparent: true, opacity: 0, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
+      const mesh = new THREE.Mesh(lineGeo, mat);
+      mesh.visible = false; mesh.renderOrder = 4; mesh.frustumCulled = false;
+      this.root.add(mesh);
+      this.lines.push({ mesh, mat, t: 0, dur: 1, active: false });
+    }
     this.root.add(this.tracerMesh, this.decals, this.scorches, this.casingMesh, this.debrisMesh, this.flash);
   }
 
@@ -332,6 +342,7 @@ export class Effects {
     for (let i = 0; i < this.casings.length; i++) { this.casings[i].active = false; this.hide(this.casingMesh, i); }
     for (let i = 0; i < this.debris.length; i++) { this.debris[i].active = false; this.hide(this.debrisMesh, i); }
     for (let i = 0; i < this.markers.length; i++) this.endMarker(i);
+    for (let i = 0; i < this.lines.length; i++) this.endTelegraph(i);
     this.flashLife = 0; this.flash.intensity = 0;
     this.decalCursor = 0; this.scorchCursor = 0;
   }
@@ -546,6 +557,33 @@ export class Effects {
   moveMarker(i: number, x: number, z: number): void { const mk = this.markers[i]; if (mk?.active) mk.mesh.position.set(x, 0.05, z); }
   endMarker(i: number): void { const mk = this.markers[i]; if (mk) { mk.active = false; mk.mesh.visible = false; } }
 
+  /** Red ground telegraph from (x1,z1) to (x2,z2), `width` metres wide, for `dur` seconds. */
+  telegraph(x1: number, z1: number, x2: number, z2: number, width: number, dur: number): number {
+    let i = this.lines.findIndex(l => !l.active);
+    if (i < 0) i = 0;
+    const l = this.lines[i];
+    const len = Math.hypot(x2 - x1, z2 - z1);
+    l.active = true; l.t = 0; l.dur = dur;
+    l.mesh.visible = true;
+    l.mesh.position.set((x1 + x2) / 2, 0.07, (z1 + z2) / 2);
+    l.mesh.rotation.set(0, Math.atan2(x2 - x1, z2 - z1), 0);
+    l.mesh.scale.set(width, 1, len);
+    return i;
+  }
+  endTelegraph(i: number): void { const l = this.lines[i]; if (l) { l.active = false; l.mesh.visible = false; } }
+
+  /** Dark smoke puff (burning aircraft trails, wrecks). */
+  smokePuff(x: number, y: number, z: number, size: number): void {
+    const g = 0.08 + Math.random() * 0.05;
+    this.smoke.emit(x, y, z, (Math.random() - 0.5) * 0.6, 0.6 + Math.random() * 0.6, (Math.random() - 0.5) * 0.6, 1.4 + Math.random() * 0.8, size, size * 3.2, g * 1.6, g * 1.3, g * 1.1, g, g, g, 0.8, -0.3, 0.8, 0.1);
+  }
+  /** Fire puff (burning engines). */
+  firePuff(x: number, y: number, z: number, size: number): void {
+    this.fire.emit(x, y, z, (Math.random() - 0.5), 0.5 + Math.random(), (Math.random() - 0.5), 0.25 + Math.random() * 0.2, size, size * 2, 2.2, 1.0, 0.25, 0.9, 0.25, 0.04, 0.6, -2, 2, 0.05);
+  }
+  /** Spark burst at a point (hits on aircraft). */
+  sparks(x: number, y: number, z: number, n = 10): void { this.impact(x, y, z, 0, 1, 0, 'metal', false); void n; }
+
   /** Draw an aim laser for this frame (call every frame while it should show). */
   laser(slot: number, sx: number, sy: number, sz: number, ex: number, ey: number, ez: number, strength: number): void {
     const l = this.lasers[slot % this.lasers.length];
@@ -599,6 +637,13 @@ export class Effects {
       if (mk.t > mk.dur + 0.15) this.endMarker(this.markers.indexOf(mk));
     }
     for (const l of this.lasers) { if (!l.seen) l.mesh.visible = false; l.seen = false; }
+    for (const l of this.lines) {
+      if (!l.active) continue;
+      l.t += dt;
+      const k = Math.min(1, l.t / l.dur);
+      l.mat.opacity = (0.32 + 0.3 * Math.sin(l.t * (8 + k * 26))) * Math.min(1, l.t * 8);
+      if (l.t > l.dur) { l.active = false; l.mesh.visible = false; }
+    }
   }
 
   private stepBodies(list: Body[], mesh: THREE.InstancedMesh, dt: number, casing: boolean): void {

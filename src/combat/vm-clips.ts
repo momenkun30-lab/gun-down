@@ -250,3 +250,30 @@ export function fragClips(root: THREE.Object3D, info: FragRigInfo): Record<strin
     ], [{ t: 0.46, name: 'grenade_pin' }, { t: 0.66, name: 'spoon' }, { t: 0.93, name: 'release' }]),
   };
 }
+
+// ------------------------------------------------------------------ SKYLANCE
+
+/** Draw / holster, and the reload: the left hand drops away, comes back with a missile, slides it
+ *  into the rear of the tube ("missile_in"), then returns to the fore-grip. */
+export function skylanceClips(root: THREE.Object3D, reload: number, draw: number, holster: number): Record<string, ClipDef> {
+  const w = find(root, 'weapon'), arm = find(root, 'arm_l');
+  const handK: Key[] = [
+    { t: 0.22, p: [0.02, -0.12, 0.12], r: [0.5, 0, 0.3], e: 'in' },
+    { t: 0.55, p: [0.06, -0.36, 0.4], r: [0.9, 0, 0.5], e: 'in' },               // off-screen: grab a missile
+    { t: 0.95, p: [0.035, 0.03, 0.78], r: [0.1, 0, 0.1], e: 'out' },              // missile lined up behind the tube
+    { t: 1.35, p: [0.035, 0.03, 0.5], r: [0.1, 0, 0.1], e: 'io' },                 // push it home
+    { t: 1.45, p: [0.035, 0.01, 0.54], r: [0.15, 0, 0.12], e: 'out' },
+    { t: 1.8, p: [0.01, -0.05, 0.1], r: [0.2, 0, 0.1], e: 'io' },
+    { t: reload, p: [0, 0, 0], r: [0, 0, 0], e: 'back' },
+  ];
+  const wK: Key[] = [
+    { t: 0.3, p: [-0.02, -0.06, -0.26], r: [0.18, -0.85, 0.2], e: 'io' },        // off the shoulder, breech swung into view
+    { t: 1.4, p: [-0.02, -0.06, -0.27], r: [0.2, -0.87, 0.21], e: 'io' },
+    { t: 1.46, p: [-0.02, -0.05, -0.29], r: [0.16, -0.85, 0.19], e: 'out' },      // seat jolt
+    { t: reload, p: [0, 0, 0], r: [0, 0, 0], e: 'settle' },
+  ];
+  const rl = clip('reload_tactical', reload, [...bake(arm, handK, reload), ...bake(w, wK, reload), vis('missile', [[0, false], [0.55, true], [1.38, false]])],
+    [{ t: 0.5, name: 'mag_out' }, { t: 1.38, name: 'mag_in' }]);
+  const re = clip('reload_empty', reload, rl.clip.tracks.map(t => t.clone()), rl.events);
+  return { ...drawHolster(root, draw, holster), reload_tactical: rl, reload_empty: re };
+}

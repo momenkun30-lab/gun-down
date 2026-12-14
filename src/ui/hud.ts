@@ -1,4 +1,4 @@
-import { applyI18n, t } from './i18n';
+import { applyI18n, t, type I18nKey } from './i18n';
 
 // Combat HUD (plain DOM): crosshair with live spread, hit markers (normal / critical / kill /
 // blocked), health and armour, ammo and grenades, reload bar, directional damage indicators,
@@ -19,6 +19,7 @@ export class Hud {
   private alertEl!: HTMLElement;
   private alertT = 0;
   private alertKey = '';
+  private alertDanger = false;
   private lastRestart = 0;
   private lastKills = -1; private lastAlive = -1;
   private markerTimer = 0;
@@ -141,15 +142,16 @@ export class Hud {
     this.kills.textContent = n || alive ? `${t('hud.kills')} ${n} · ${t('hud.hostiles')} ${alive}` : '';
   }
   /** Short centre-screen callout ("CRITICAL HIT!", "ENEMY DOWN", "GRENADE! MOVE!"). */
-  alert(key: 'alert.crit' | 'alert.kill' | 'alert.grenade' | 'alert.armour', danger = false): void {
+  alert(key: I18nKey, danger = false): void {
     // a danger warning is never replaced by a lesser callout while it shows
-    if (this.alertT > 0 && this.alertKey === 'alert.grenade' && key !== 'alert.grenade') return;
+    if (this.alertT > 0 && this.alertDanger && !danger) return;
+    this.alertDanger = danger;
     this.alertKey = key;
     this.alertEl.textContent = t(key);
     this.alertEl.className = `hud-alert on ${danger ? 'danger' : ''}`;
     this.alertT = danger ? 1.6 : 0.9;
   }
-  refreshText(): void { applyI18n(this.el); applyI18n(this.death); this.setKills(this.lastKills, this.lastAlive, true); if (this.alertT > 0) this.alertEl.textContent = t(this.alertKey as 'alert.kill'); }
+  refreshText(): void { applyI18n(this.el); applyI18n(this.death); this.setKills(this.lastKills, this.lastAlive, true); if (this.alertT > 0) this.alertEl.textContent = t(this.alertKey as I18nKey); }
   setVisible(v: boolean): void { this.el.style.display = v ? '' : 'none'; }
 
   update(dt: number): void {

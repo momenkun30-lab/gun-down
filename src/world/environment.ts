@@ -9,6 +9,7 @@ import { assetUrl } from '../core/assets';
 import type { TierSpec } from '../core/quality';
 import type { Searchlight } from './world-view';
 
+const STORM_FOG = new THREE.Color(0xb08a55);
 export type LightingName = 'afternoon' | 'dusk' | 'night';
 export const LIGHTING_STATES: LightingName[] = ['afternoon', 'dusk', 'night'];
 
@@ -253,12 +254,20 @@ export class Environment {
     if (this.blendDur === 0) { this.update(0, null); }
   }
 
+  /** Unit vector toward the sun (read-only). */
+  get sunDirection(): THREE.Vector3 { return this.sunDir; }
+
   get lightingState(): { current: LightingName; target: LightingName; t: number } {
     return { current: this.current, target: this.target, t: this.blendT };
   }
 
+  /** 0..1 dust storm, eased toward stormTarget. */
+  storm = 0;
+  stormTarget = 0;
+
   update(dt: number, focus: THREE.Vector3 | null): void {
     this.time += dt;
+    this.storm += (this.stormTarget - this.storm) * Math.min(1, dt * 0.6);
     if (this.blendT < 1) {
       this.blendT = Math.min(1, this.blendT + (this.blendDur > 0 ? dt / this.blendDur : 1));
     }
@@ -285,8 +294,11 @@ export class Environment {
     this.hemi.color.copy(p.hemiSky); this.hemi.groundColor.copy(p.hemiGround);
     this.hemi.intensity = p.hemiIntensity;
     this.scene.environmentIntensity = p.envIntensity;
-    this.fog.color.copy(p.fogColor);
-    this.fog.density = p.fogDensity;
+    // dust storm (boss phase 3): thick ochre fog, dimmer sun, dust everywhere
+    const st = this.storm;
+    this.fog.color.copy(p.fogColor).lerp(STORM_FOG, st * 0.7);
+    this.fog.density = p.fogDensity * (1 + st * 2.6);
+    this.sun.intensity = p.sunIntensity * (1 - st * 0.45);
     this.renderer.toneMappingExposure = p.exposure;
     const u = this.skyMat.uniforms;
     (u.uZenith.value as THREE.Color).copy(p.zenith);

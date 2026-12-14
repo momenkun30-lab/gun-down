@@ -51,3 +51,22 @@ will use.
 |---|---|---|
 | Customuse | 0 | 0 |
 | Higgsfield | 0 | 0 |
+
+## Stage 3 — waves, air units, boss, co-op
+
+### Code
+| Use | Library | Source | License |
+|---|---|---|---|
+| QR code generation (co-op room code) | Nayuki QR Code generator (TypeScript), `src/vendor/qrcodegen.ts` | https://www.nayuki.io/page/qr-code-generator-library | MIT |
+| QR code scanning fallback (when the browser has no BarcodeDetector) | jsQR, `src/vendor/jsQR.cjs` | https://github.com/cozmo/jsQR | Apache-2.0 |
+
+### Sounds, models, intro
+All new sounds (rotors, jets, siren, lock tone, missile, stingers, FURY, wave and boss cues, intro hum),
+the SD GENESIS intro (emblem, matrix particles), the aircraft (GNAT, VULTURE, JAVELIN, MULE),
+the SKYBREAKER boss, the Skylance launcher and the improved soldiers are original code-built work.
+GLB replacements plug in through `src/world/AssetRegistry.ts`.
+
+| Service | Items generated | Credits spent |
+|---|---|---|
+| Customuse | 0 | 0 |
+| Higgsfield | 0 | 0 |

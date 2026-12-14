@@ -1,4 +1,4 @@
-# GUN DOWN — Stage 1: The World
+# GUN DOWN — Stage 3: Skybreaker
 
 Airbase KESTREL (120 × 90 m) with full first-person movement on desktop, gamepad and
 landscape touch. Design bible: [DESIGN.md](DESIGN.md). Briefs: `docs/stage-1-brief*.txt`.
@@ -64,3 +64,31 @@ Console: `__gd.spawn('trooper', 3)`, `__gd.testMix()`, `__gd.playtest(20)`, `__g
 - Without a computer: push this folder to a GitHub repository. `.github/workflows/android-apk.yml`
   builds the APK in the cloud and publishes it on the repository's **Releases** page, ready to
   download and install on the phone.
+
+
+## Stage 3 — Skybreaker
+Brief: `docs/stage-3-brief.txt`.
+
+- **Boot:** skippable SD GENESIS intro → main menu (Play Solo, Wi-Fi co-op, difficulty Easy/Medium/Hard,
+  30/60 FPS cap, Arabic/English).
+- **ASSAULT:** 10 waves (`src/game/director.ts`), last 3 enemies marked after 10 s, +25 HP and a grenade
+  restock between waves, lighting changes, SKYBREAKER boss in wave 10 (`src/enemies/boss.ts`) with three
+  phases and a slow-motion crash finale.
+- **Air units** (`src/enemies/air.ts`): GNAT swarm, VULTURE gunship (two nacelle weak points, 1 s strafe
+  telegraph), JAVELIN bombing runs (red corridor + siren), MULE dropship (unloads infantry).
+  Off-screen arrows and outlines keep them readable.
+- **Skylance** (key 3 / SWAP): unlocks from the wave 4 supply crate. 0.8 s lock with tone and diamond,
+  homing missile, 5 m blast, 1 + 6 missiles. Auto-locks under ADS on phones.
+- **HEAT** (6 tiers, x1 → x5), **FURY** (F key or the pulsing icon: 8 s of +50% fire rate,
+  bottomless magazine, enemies at 60% speed), **14 upgrade cards** (keys 1–3 or tap), **results screen**.
+- **Co-op** (2 players, same Wi-Fi or hotspot): one phone taps *Host*, the other *Join*; each scans
+  the other's QR code (WebRTC, no internet and no server). Host-authoritative: the host simulates the
+  enemies, the guest sees synced puppets. Friendly fire off. A downed player is revived by holding
+  RELOAD next to them for 3 s.
+- **Touch:** text-free SVG icon buttons in a thumb arc around FIRE (size and opacity sliders in settings).
+- **Models:** `src/world/AssetRegistry.ts` lists every model, the code that builds it and an optional
+  GLB path that replaces it.
+
+Debug (`?debug=1&autostart=0`): `__gd.mission()`, `wave(n)`, `director()`, `heat()`, `fillFury()`,
+`pickCard(i)`, `boss()`, `hurtBoss()`, `unlockSkylance()`, `lockState()`, `aimAtAir()`, `end(win)`, `menu()`,
+`coopHost()` / `coopJoin(offer)` / `coopAccept(answer)` / `coopState()`.

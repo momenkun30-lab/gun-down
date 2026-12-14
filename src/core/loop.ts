@@ -24,6 +24,11 @@ export class GameLoop {
   paused = false;
   simTime = 0;
   frameCount = 0;
+  /** Frame-rate cap (30 or 60): frames are skipped so render cadence never exceeds it. */
+  maxFps = 60;
+  /** Global slow motion (1 = normal); the fixed step stays 1/60 s, time just accrues slower. */
+  timeScale = 1;
+  private lastRender = -1;
 
   constructor(private hooks: LoopHooks) {}
 
@@ -42,13 +47,16 @@ export class GameLoop {
   private frame = (t: number) => {
     if (!this.running) return;
     this.raf = requestAnimationFrame(this.frame);
+    // 30 FPS cap: skip display frames that come sooner than 1/30 s (with a little slack for vsync jitter)
+    if (this.maxFps < 60 && this.lastRender >= 0 && t - this.lastRender < 1000 / this.maxFps - 4) return;
+    this.lastRender = t;
     const dt = this.last < 0 ? SIM_DT : Math.min(0.25, (t - this.last) / 1000);
     this.last = t;
     this.frameCount++;
     this.hooks.frameStart(dt);
     let ticks = 0;
     if (!this.paused) {
-      this.acc += dt;
+      this.acc += dt * this.timeScale;
       while (this.acc >= SIM_DT && ticks < MAX_STEPS) {
         this.hooks.tick(SIM_DT, ticks === 0);
         this.acc -= SIM_DT;

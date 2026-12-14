@@ -3,11 +3,12 @@
 // 1.2 s before impact). Pooled meshes; collision by short rapier ray segments each tick.
 import * as THREE from 'three';
 import { GROUP_PLAYER, GROUP_WORLD, type RayHit } from '../world/physics';
-import { GRENADE } from './weapon-defs';
+import { GRENADE, SKYLANCE } from './weapon-defs';
+import { GROUP_ENEMY } from '../world/physics';
 import { buildGrenadeMesh } from './vm-models';
 import type { CombatCtx } from './context';
 
-type Kind = 'grenade' | 'rocket' | 'shell';
+type Kind = 'grenade' | 'rocket' | 'shell' | 'missile';
 
 interface Proj {
   kind: Kind; active: boolean; mesh: THREE.Object3D;
@@ -15,7 +16,12 @@ interface Proj {
   t: number; fuse: number; fromPlayer: boolean; hp: number;
   marker: number; markerShownAt: number; tx: number; tz: number; flight: number;
   homing: number; bounced: number;
+  /** Skylance: the locked aircraft (or null = straight shot). */
+  lock: Lockable | null;
 }
+
+/** Something a Skylance missile can home on. */
+export interface Lockable { readonly alive: boolean; readonly x: number; readonly y: number; readonly z: number; lockHit: boolean }
 
 export class Projectiles {
   readonly root = new THREE.Group();
@@ -32,14 +38,16 @@ export class Projectiles {
     const shellMat = new THREE.MeshStandardMaterial({ color: 0x3a3a34, roughness: 0.6, metalness: 0.4 });
     const make = (kind: Kind, n: number) => {
       for (let i = 0; i < n; i++) {
-        const mesh = kind === 'grenade' ? buildGrenadeMesh() : new THREE.Mesh(kind === 'rocket' ? rocketGeo : shellGeo, kind === 'rocket' ? rocketMat : shellMat);
+        const mesh = kind === 'grenade' ? buildGrenadeMesh() : kind === 'missile' ? new THREE.Mesh(missileGeo, missileMat) : new THREE.Mesh(kind === 'rocket' ? rocketGeo : shellGeo, kind === 'rocket' ? rocketMat : shellMat);
         if (kind === 'grenade') mesh.scale.setScalar(1.4);
         mesh.visible = false;
         this.root.add(mesh);
-        this.list.push({ kind, active: false, mesh, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, t: 0, fuse: 0, fromPlayer: false, hp: 0, marker: -1, markerShownAt: 0, tx: 0, tz: 0, flight: 0, homing: 0, bounced: 0 });
+        this.list.push({ kind, active: false, mesh, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, t: 0, fuse: 0, fromPlayer: false, hp: 0, marker: -1, markerShownAt: 0, tx: 0, tz: 0, flight: 0, homing: 0, bounced: 0, lock: null });
       }
     };
-    make('grenade', 8); make('rocket', 10); make('shell', 6);
+    const missileGeo = new THREE.CylinderGeometry(0.05, 0.05, 0.55, 10).rotateX(Math.PI / 2);
+    const missileMat = new THREE.MeshStandardMaterial({ color: 0x5b6146, roughness: 0.5, metalness: 0.4, emissive: new THREE.Color(0xff6a20), emissiveIntensity: 0.4 });
+    make('grenade', 8); make('rocket', 10); make('shell', 26); make('missile', 6);
   }
 
   private take(kind: Kind): Proj | null {
@@ -52,6 +60,15 @@ export class Projectiles {
     Object.assign(p, { active: true, x, y, z, vx, vy, vz, t: 0, fuse, fromPlayer, bounced: 0, marker: -1, hp: 0 });
     p.mesh.visible = true;
     if (!fromPlayer) p.marker = this.ctx.fx.marker(x, z, GRENADE.radius * 0.85, fuse);
+  }
+
+  /** Skylance missile from the player: homes on `lock` if given, else flies straight. */
+  fireMissile(x: number, y: number, z: number, dx: number, dy: number, dz: number, lock: Lockable | null): void {
+    const p = this.take('missile');
+    if (!p) return;
+    const s = SKYLANCE.speed * 0.55;
+    Object.assign(p, { active: true, x, y, z, vx: dx * s, vy: dy * s, vz: dz * s, t: 0, fuse: 5, fromPlayer: true, hp: 1, homing: 0, lock });
+    p.mesh.visible = true;
   }
 
   fireRocket(x: number, y: number, z: number, dx: number, dy: number, dz: number, speed = 13): void {
@@ -108,9 +125,13 @@ export class Projectiles {
         if (p.marker >= 0) c.fx.moveMarker(p.marker, p.x, p.z);
         if (!p.fromPlayer && p.hp !== -1 && Math.hypot(p.x - pl.x, p.z - pl.z) < GRENADE.radius + 1.5) { p.hp = -1; this.onDanger(); }
         if (p.t >= p.fuse) this.detonate(p, false);
+      } else if (p.kind === 'missile') {
+        this.updateMissile(p, dt);
       } else if (p.kind === 'rocket') {
-        // gentle homing toward the player's chest
-        const tx = pl.x - p.x, ty = pl.y + 1.2 - p.y, tz = pl.z - p.z;
+        // gentle homing toward the nearest player's chest
+        let tgt = c.players[0], bd = Infinity;
+        for (const t of c.players) { if (t.dead) continue; const d = Math.hypot(t.x - p.x, t.z - p.z); if (d < bd) { bd = d; tgt = t; } }
+        const tx = tgt.x - p.x, ty = tgt.y + 1.2 - p.y, tz = tgt.z - p.z;
         const d = Math.hypot(tx, ty, tz) || 1;
         const sp = Math.hypot(p.vx, p.vy, p.vz);
         const k = p.homing * dt;
@@ -134,6 +155,49 @@ export class Projectiles {
         }
       }
     }
+  }
+
+  private updateMissile(p: Proj, dt: number): void {
+    const c = this.ctx;
+    // boost to full speed, then steer toward the lock (if it is still flying)
+    let sp = Math.hypot(p.vx, p.vy, p.vz);
+    sp = Math.min(SKYLANCE.speed, sp + dt * 60);
+    let dx = p.vx / sp, dy = p.vy / sp, dz = p.vz / sp;
+    const L = p.lock;
+    if (L && L.alive) {
+      const tx = L.x - p.x, ty = L.y - p.y, tz = L.z - p.z, td = Math.hypot(tx, ty, tz) || 1;
+      const k = Math.min(1, SKYLANCE.turnRate * dt);
+      dx += (tx / td - dx) * k; dy += (ty / td - dy) * k; dz += (tz / td - dz) * k;
+      const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
+      if (td < 2.4) { this.detonateMissile(p, L); return; }
+    }
+    p.vx = dx * sp; p.vy = dy * sp; p.vz = dz * sp;
+    if (Math.random() < 0.8) c.fx.smokePuff(p.x - dx * 0.4, p.y - dy * 0.4, p.z - dz * 0.4, 0.18);
+    c.fx.firePuff(p.x - dx * 0.35, p.y - dy * 0.35, p.z - dz * 0.35, 0.12);
+    const len = sp * dt;
+    if (c.physics.rayHit(p.x, p.y, p.z, dx, dy, dz, len + 0.2, GROUP_WORLD | GROUP_ENEMY, this.hit, c.player.body)) {
+      p.x += dx * this.hit.toi; p.y += dy * this.hit.toi; p.z += dz * this.hit.toi;
+      const t = c.hits.get(this.hit.handle);
+      if (t && t.target.alive && !c.visualOnly) {
+        // direct hit: full warhead on the part that was struck, then the blast
+        if (L && (t.target as unknown) === L) L.lockHit = true;
+        const r = t.target.damage(SKYLANCE.blastDamage * 1.4, t.part, 'explosion', dx, dy, dz, true);
+        if (r.killed) c.onKill(t.target, r.crit, 'explosion');
+        if (L) L.lockHit = false;
+      }
+      this.detonateMissile(p, null);
+      return;
+    }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+    if (p.y < 0 || p.t > p.fuse) this.detonateMissile(p, null);
+  }
+
+  private detonateMissile(p: Proj, proximity: Lockable | null): void {
+    const c = this.ctx;
+    p.active = false; p.mesh.visible = false;
+    if (proximity) proximity.lockHit = true;
+    c.explode(p.x, p.y, p.z, SKYLANCE.blastRadius * c.mods.explosionRadius, SKYLANCE.blastDamage * c.mods.explosionDamage * (proximity ? 1.5 : 1), true, 1.1);
+    if (proximity) proximity.lockHit = false;
   }
 
   /** Moves along velocity; returns true on contact. */

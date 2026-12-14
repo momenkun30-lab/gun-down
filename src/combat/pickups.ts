@@ -3,23 +3,39 @@
 import * as THREE from 'three';
 import type { CombatCtx } from './context';
 
-type Kind = 'health' | 'armour' | 'ammo';
+type Kind = 'health' | 'armour' | 'ammo' | 'skylance';
 interface Drop { kind: Kind; active: boolean; mesh: THREE.Mesh; x: number; y: number; z: number; vx: number; vz: number; t: number; pull: number }
 
-const COLORS: Record<Kind, THREE.Color> = { health: new THREE.Color(0.3, 2.4, 0.6), armour: new THREE.Color(0.2, 1.8, 2.6), ammo: new THREE.Color(2.2, 2.2, 2.0) };
+const COLORS: Record<Kind, THREE.Color> = { health: new THREE.Color(0.3, 2.4, 0.6), armour: new THREE.Color(0.2, 1.8, 2.6), ammo: new THREE.Color(2.2, 2.2, 2.0), skylance: new THREE.Color(2.6, 1.6, 0.3) };
 
 export class Pickups {
   readonly root = new THREE.Group();
   private drops: Drop[] = [];
   onPickup: (kind: Kind) => void = () => {};
+  /** MAGNET raises the pull range; FIELD MEDIC makes med packs stronger. */
+  magnetRange = 4;
+  healMul = 1;
+  /** Wave 4 supply drop: a crate with a light beam that holds the Skylance. */
+  private crate: THREE.Group;
+  private crateOn = false;
+  private crateT = 0;
 
   constructor(private ctx: CombatCtx, private ammoFraction: () => number) {
-    const geos: Record<Kind, THREE.BufferGeometry> = {
+    const geos: Record<Exclude<Kind, 'skylance'>, THREE.BufferGeometry> = {
       health: new THREE.BoxGeometry(0.32, 0.22, 0.32),
       armour: new THREE.OctahedronGeometry(0.22),
       ammo: new THREE.BoxGeometry(0.36, 0.18, 0.22),
     };
-    for (const kind of ['health', 'armour', 'ammo'] as Kind[]) {
+    // supply crate: olive case with a tall amber beacon beam
+    this.crate = new THREE.Group();
+    const box = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.5, 0.6), new THREE.MeshStandardMaterial({ color: 0x4d5338, roughness: 0.7, metalness: 0.3, emissive: COLORS.skylance, emissiveIntensity: 0.15 }));
+    box.position.y = 0.25;
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 40, 12, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(2, 1.2, 0.2), transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    beam.position.y = 20;
+    this.crate.add(box, beam);
+    this.crate.visible = false;
+    this.root.add(this.crate);
+    for (const kind of ['health', 'armour', 'ammo'] as const) {
       const mat = new THREE.MeshStandardMaterial({ color: 0x202224, emissive: COLORS[kind], emissiveIntensity: 1, roughness: 0.4, metalness: 0.4 });
       for (let i = 0; i < 6; i++) {
         const mesh = new THREE.Mesh(geos[kind], mat);
@@ -46,14 +62,28 @@ export class Pickups {
     }
   }
 
+  /** Drops the Skylance crate at (x, z). */
+  dropCrate(x: number, z: number): void { this.crate.position.set(x, 0, z); this.crate.visible = true; this.crateOn = true; this.crateT = 0; }
+  get crateActive(): boolean { return this.crateOn; }
+  get cratePos(): { x: number; z: number } { return { x: this.crate.position.x, z: this.crate.position.z }; }
+
   update(dt: number): void {
     const p = this.ctx.player;
+    if (this.crateOn) {
+      this.crateT += dt;
+      this.crate.children[0].rotation.y = Math.sin(this.crateT) * 0.1;
+      if (Math.hypot(p.x - this.crate.position.x, p.z - this.crate.position.z) < 1.6 && !this.ctx.health.dead) {
+        this.crateOn = false; this.crate.visible = false;
+        this.ctx.audio.play('pickup', 'ui', 1, 0.6);
+        this.onPickup('skylance');
+      }
+    }
     for (const d of this.drops) {
       if (!d.active) continue;
       d.t += dt;
       const dx = p.x - d.x, dy = p.y + 0.9 - d.y, dz = p.z - d.z;
       const dist = Math.hypot(dx, dy, dz);
-      if (dist < 4 && !this.ctx.health.dead) {
+      if (dist < this.magnetRange && !this.ctx.health.dead) {
         d.pull = Math.min(18, d.pull + dt * 30);
         d.x += (dx / dist) * d.pull * dt; d.y += (dy / dist) * d.pull * dt; d.z += (dz / dist) * d.pull * dt;
       } else {
@@ -72,11 +102,11 @@ export class Pickups {
   private collect(d: Drop): void {
     d.active = false; d.mesh.visible = false;
     const h = this.ctx.health;
-    if (d.kind === 'health') h.heal(30, 0);
+    if (d.kind === 'health') h.heal(30 * this.healMul, 0);
     if (d.kind === 'armour') h.heal(0, 40);
     this.ctx.audio.play('pickup', 'ui', 0.7, d.kind === 'health' ? 1 : d.kind === 'armour' ? 1.2 : 0.85);
     this.onPickup(d.kind);
   }
 
-  clear(): void { for (const d of this.drops) { d.active = false; d.mesh.visible = false; } }
+  clear(): void { for (const d of this.drops) { d.active = false; d.mesh.visible = false; } this.crateOn = false; this.crate.visible = false; this.magnetRange = 4; this.healMul = 1; }
 }

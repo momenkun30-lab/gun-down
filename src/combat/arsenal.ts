@@ -8,7 +8,8 @@ import { GROUP_ENEMY, GROUP_WORLD, type RayHit } from '../world/physics';
 import type { CombatCtx } from './context';
 import type { Projectiles } from './projectiles';
 import type { ViewModel, WeaponId } from './viewmodel';
-import { falloff, GRENADE, WEAPONS, type WeaponDef } from './weapon-defs';
+import { falloff, GRENADE, SKYLANCE, WEAPONS, type WeaponDef } from './weapon-defs';
+import type { Lockable } from './projectiles';
 import type { ImpactSurface } from './types';
 
 type State = 'drawing' | 'ready' | 'reloading' | 'holstering' | 'throwing';
@@ -29,8 +30,30 @@ export class Arsenal {
   ammo: Record<WeaponId, { mag: number; reserve: number }> = {
     carbine: { mag: WEAPONS.carbine.magazine, reserve: WEAPONS.carbine.reserve },
     shotgun: { mag: WEAPONS.shotgun.magazine, reserve: WEAPONS.shotgun.reserve },
+    skylance: { mag: WEAPONS.skylance.magazine, reserve: WEAPONS.skylance.reserve },
   };
   grenades = GRENADE.carried;
+  /** Grenade capacity (FRAG BELT raises it). */
+  grenadeMax = GRENADE.max;
+  /** Waves 1: no grenades yet (they unlock on wave 2). */
+  grenadesLocked = false;
+  /** Skylance arrives in the wave 4 supply drop. */
+  skylanceUnlocked = false;
+  /** DEADEYE tightens spread. */
+  spreadMul = 1;
+  /** Reserve ammo multiplier (BANDOLIER). */
+  reserveMul = 1;
+  // ---- Skylance lock-on
+  /** Aircraft the launcher can lock on to. */
+  lockables: () => Iterable<Lockable & { air: boolean }> = () => [];
+  lockTarget: (Lockable & { air: boolean }) | null = null;
+  lockProgress = 0;
+  locked = false;
+  lockTime = SKYLANCE.lockTime;
+  private lockBeepT = 0;
+  private lockTone: { stop(): void } | null = null;
+  /** Stats */
+  shotsFired = 0; shotsHit = 0; critHits = 0;
   ads = false;
   private cooldown = 0;
   private bloom = 0;
@@ -58,7 +81,15 @@ export class Arsenal {
   reset(): void {
     this.ammo.carbine = { mag: WEAPONS.carbine.magazine, reserve: WEAPONS.carbine.reserve };
     this.ammo.shotgun = { mag: WEAPONS.shotgun.magazine, reserve: WEAPONS.shotgun.reserve };
+    this.ammo.skylance = { mag: WEAPONS.skylance.magazine, reserve: WEAPONS.skylance.reserve };
     this.grenades = GRENADE.carried;
+    this.grenadeMax = GRENADE.max;
+    this.reserveMul = 1;
+    this.spreadMul = 1;
+    this.skylanceUnlocked = false;
+    this.lockTime = SKYLANCE.lockTime;
+    this.clearLock();
+    this.shotsFired = 0; this.shotsHit = 0; this.critHits = 0;
     this.current = 'carbine';
     this.state = 'drawing';
     this.vm.equip('carbine', () => { this.state = 'ready'; });
@@ -91,11 +122,16 @@ export class Arsenal {
     let want: WeaponId | null = null;
     if (inp.wasPressed('weapon1')) want = 'carbine';
     if (inp.wasPressed('weapon2')) want = 'shotgun';
-    if (inp.wasPressed('swap')) want = this.current === 'carbine' ? 'shotgun' : 'carbine';
+    if (inp.wasPressed('weapon3') && this.skylanceUnlocked) want = 'skylance';
+    if (inp.wasPressed('swap')) {
+      const order: WeaponId[] = this.skylanceUnlocked ? ['carbine', 'shotgun', 'skylance'] : ['carbine', 'shotgun'];
+      want = order[(order.indexOf(this.current) + 1) % order.length];
+    }
     if (want && want !== this.current && this.state !== 'holstering' && this.state !== 'throwing') this.swapTo(want);
 
     // aim direction
     this.aim(yaw, pitch);
+    if (this.current === 'skylance') this.updateLock(dt, eyeX, eyeY, eyeZ); else if (this.lockTarget) this.clearLock();
 
     // auto-fire on target (touch / gamepad, opt-in)
     const assisted = inp.lastSource === Source.Touch || inp.lastSource === Source.Gamepad;
@@ -111,7 +147,7 @@ export class Arsenal {
     this.fireHeldPrev = fireHeld;
 
     // grenade
-    if (inp.wasPressed('grenade') && this.grenades > 0 && this.state === 'ready' && this.grenadeCd <= 0) this.throwGrenade();
+    if (inp.wasPressed('grenade') && !this.grenadesLocked && this.grenades > 0 && this.state === 'ready' && this.grenadeCd <= 0) this.throwGrenade();
 
     // reload
     const a = this.ammo[this.current];
@@ -128,8 +164,71 @@ export class Arsenal {
       if (a.reserve > 0) this.startReload();
       return;
     }
-    this.fire(eyeX, eyeY, eyeZ, yaw, pitch);
+    if (def.mode === 'launcher') this.fireMissile(eyeX, eyeY, eyeZ);
+    else this.fire(eyeX, eyeY, eyeZ, yaw, pitch);
     if (a.mag === 0 && a.reserve > 0) this.cooldown = Math.max(this.cooldown, 0.18); // brief beat, then auto-reload
+  }
+
+  /**
+   * Skylance lock: the nearest aircraft inside the lock cone. Holding it there for lockTime
+   * seconds locks (beeps while locking, steady tone when locked). Touch / gamepad players get a
+   * wider cone while aiming down sights, so holding ADS near an aircraft locks automatically.
+   */
+  private updateLock(dt: number, ex: number, ey: number, ez: number): void {
+    const assisted = this.input.lastSource === Source.Touch || this.input.lastSource === Source.Gamepad;
+    const cone = assisted && this.ads ? SKYLANCE.lockConeAssist : SKYLANCE.lockCone * (this.ads ? 1.4 : 1);
+    let best: (Lockable & { air: boolean }) | null = null, bestA = cone;
+    for (const e of this.lockables()) {
+      if (!e.alive || !e.air) continue;
+      const dx = e.x - ex, dy = e.y - ey, dz = e.z - ez, d = Math.hypot(dx, dy, dz);
+      if (d > SKYLANCE.lockRange || d < 3) continue;
+      const ang = Math.acos(Math.min(1, (dx * this.dir.x + dy * this.dir.y + dz * this.dir.z) / d));
+      if (ang < bestA) { bestA = ang; best = e; }
+    }
+    if (best !== this.lockTarget) { this.lockTarget = best; this.lockProgress = 0; if (this.locked) { this.locked = false; this.lockTone?.stop(); this.lockTone = null; } }
+    if (!best) return;
+    if (!this.locked) {
+      this.lockProgress = Math.min(1, this.lockProgress + dt / this.lockTime);
+      this.lockBeepT -= dt;
+      if (this.lockBeepT <= 0) { this.lockBeepT = 0.16; this.ctx.audio.play('lock_beep', 'ui', 0.5); }
+      if (this.lockProgress >= 1) { this.locked = true; this.lockTone = this.ctx.audio.loop('lock_tone', 'ui', 0.25); }
+    }
+  }
+
+  private clearLock(): void {
+    this.lockTarget = null; this.lockProgress = 0; this.locked = false;
+    this.lockTone?.stop(); this.lockTone = null;
+  }
+
+  /** Unlocked from the wave 4 supply drop: full load, switch to it. */
+  unlockSkylance(): void {
+    this.skylanceUnlocked = true;
+    this.ammo.skylance = { mag: WEAPONS.skylance.magazine, reserve: Math.round(WEAPONS.skylance.reserve * this.reserveMul) };
+    if (this.state === 'ready' && this.current !== 'skylance') this.swapTo('skylance');
+    this.events.ammo();
+  }
+
+  private fireMissile(ex: number, ey: number, ez: number): void {
+    const a = this.ammo[this.current];
+    if (!this.ctx.mods.infiniteMag) a.mag--;
+    this.cooldown = 60 / this.def.rpm / this.ctx.mods.fireRate;
+    this.sinceShot = 0;
+    this.shotsFired++;
+    const m = this.vm.muzzleWorld(this.ctx.camera, this.tmp2);
+    const lock = this.locked ? this.lockTarget : null;
+    // the missile starts at the muzzle but flies along the line of sight
+    this.ctx.proj.fireMissile(m.x + this.dir.x * 0.4, m.y + this.dir.y * 0.4, m.z + this.dir.z * 0.4, this.dir.x, this.dir.y, this.dir.z, lock);
+    void ex; void ey; void ez;
+    this.ctx.audio.play('missile', 'weapons', 1);
+    this.ctx.fx.pulse(m.x, m.y, m.z, 12, 0.08);
+    this.ctx.fx.smokePuff(m.x, m.y, m.z, 0.5);
+    this.vm.kick(0.12, 0.09);
+    this.ctx.feel.addShake(0.3);
+    this.ctx.feel.vibrate(50, 0.8);
+    const pl = this.ctx.player;
+    pl.pitch += 0.035; this.recoilPitch += 0.035;
+    this.clearLock();
+    this.events.ammo();
   }
 
   /** Auto-reload when the magazine runs dry (called after the cooldown). */
@@ -148,14 +247,15 @@ export class Arsenal {
   private fire(ex: number, ey: number, ez: number, _yaw: number, _pitch: number): void {
     const def = this.def;
     const a = this.ammo[this.current];
-    a.mag--;
-    this.cooldown = 60 / def.rpm;
+    if (!this.ctx.mods.infiniteMag) a.mag--;
+    this.cooldown = 60 / def.rpm / this.ctx.mods.fireRate;
     this.sinceShot = 0;
+    this.shotsFired++;
     const pl = this.ctx.player;
     const moving = Math.hypot(pl.vx, pl.vz) > 1 ? 1.35 : 1;
     const air = pl.grounded ? 1 : 1.8;
     const crouch = pl.crouched ? 0.8 : 1;
-    const spread = ((this.ads ? def.spreadAds : def.spreadHip) + this.bloom) * moving * air * crouch;
+    const spread = ((this.ads ? def.spreadAds : def.spreadHip) + this.bloom) * moving * air * crouch * this.spreadMul;
     this.bloom = Math.min(def.bloomMax, this.bloom + def.bloomPerShot);
     // muzzle and tracer origin (world)
     const muzzle = this.vm.muzzleWorld(this.ctx.camera, this.tmp2);
@@ -174,6 +274,8 @@ export class Arsenal {
       else if (res === 'hit') anyHit = true;
       else if (res === 'block') blocked = true;
     }
+    if (anyHit) this.shotsHit++;
+    if (anyCrit) this.critHits++;
     if (killed) this.events.hitMarker('kill');
     else if (anyCrit) this.events.hitMarker('crit');
     else if (anyHit) this.events.hitMarker('hit');
@@ -243,9 +345,9 @@ export class Arsenal {
     if (a.reserve <= 0 || a.mag >= def.magazine) return;
     this.state = 'reloading';
     this.reloadT = 0;
-    if (def.mode === 'auto') {
+    if (def.mode === 'auto' || def.mode === 'launcher') {
       const empty = a.mag === 0;
-      this.reloadDur = empty ? def.reloadEmpty : def.reloadTactical;
+      this.reloadDur = (empty ? def.reloadEmpty : def.reloadTactical) / this.ctx.mods.reloadSpeed;
       this.vm.play(empty ? 'reload_empty' : 'reload_tactical', {
         duration: this.reloadDur,
         onEvent: e => {
@@ -264,9 +366,9 @@ export class Arsenal {
     } else {
       this.stopReload = false;
       const shells = Math.min(def.magazine - a.mag, a.reserve);
-      this.reloadDur = def.reloadStart + shells * def.reloadShell + def.reloadEnd;
+      this.reloadDur = (def.reloadStart + shells * def.reloadShell + def.reloadEnd) / this.ctx.mods.reloadSpeed;
       const wasEmpty = a.mag === 0;
-      this.vm.play('reload_start', { duration: def.reloadStart, onEnd: () => this.nextShell(wasEmpty) });
+      this.vm.play('reload_start', { duration: def.reloadStart / this.ctx.mods.reloadSpeed, onEnd: () => this.nextShell(wasEmpty) });
     }
   }
 
@@ -288,7 +390,7 @@ export class Arsenal {
       return;
     }
     this.vm.play('reload_shell', {
-      duration: def.reloadShell,
+      duration: def.reloadShell / this.ctx.mods.reloadSpeed,
       onEvent: e => {
         if (e === 'shell_in' && a.reserve > 0 && a.mag < def.magazine) {
           a.mag++; a.reserve--;
@@ -381,9 +483,23 @@ export class Arsenal {
   }
 
   addAmmo(): void {
-    this.ammo.carbine.reserve = Math.min(WEAPONS.carbine.reserve * 1.5, this.ammo.carbine.reserve + WEAPONS.carbine.magazine);
-    this.ammo.shotgun.reserve = Math.min(WEAPONS.shotgun.reserve * 1.5, this.ammo.shotgun.reserve + 6);
-    this.grenades = Math.min(GRENADE.max, this.grenades + 1);
+    const m = this.reserveMul;
+    this.ammo.carbine.reserve = Math.min(Math.round(WEAPONS.carbine.reserve * 1.5 * m), this.ammo.carbine.reserve + WEAPONS.carbine.magazine);
+    this.ammo.shotgun.reserve = Math.min(Math.round(WEAPONS.shotgun.reserve * 1.5 * m), this.ammo.shotgun.reserve + 6);
+    if (this.skylanceUnlocked) this.ammo.skylance.reserve = Math.min(Math.round(WEAPONS.skylance.reserve * m), this.ammo.skylance.reserve + 1);
+    if (!this.grenadesLocked) this.grenades = Math.min(this.grenadeMax, this.grenades + 1);
+    this.events.ammo();
+  }
+
+  /** Between waves: grenades back to the carried amount (or more with FRAG BELT). */
+  restockGrenades(extra = 0): void { this.grenades = Math.max(this.grenades, Math.min(this.grenadeMax, GRENADE.carried + extra)); this.events.ammo(); }
+
+  /** BANDOLIER: bigger reserves, refilled now. */
+  applyBandolier(): void {
+    this.reserveMul = 1.5;
+    this.ammo.carbine.reserve = Math.round(WEAPONS.carbine.reserve * 1.5);
+    this.ammo.shotgun.reserve = Math.round(WEAPONS.shotgun.reserve * 1.5);
+    if (this.skylanceUnlocked) this.ammo.skylance.reserve = Math.round(WEAPONS.skylance.reserve * 1.5);
     this.events.ammo();
   }
 
@@ -395,5 +511,5 @@ export class Arsenal {
   }
 
   get fireBlocksSprint(): boolean { return this.sinceShot < 0.35 || this.ads; }
-  get spreadNow(): number { return ((this.ads ? this.def.spreadAds : this.def.spreadHip) + this.bloom); }
+  get spreadNow(): number { return ((this.ads ? this.def.spreadAds : this.def.spreadHip) + this.bloom) * this.spreadMul; }
 }

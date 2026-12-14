@@ -15,7 +15,7 @@ import { setFlash, setTell, withGlow } from './soldier-rig';
 const DARK = 0x2a2c2f, PLATE = 0x34373a, MECH = 0x46494c, TYRE = 0x1b1b1c;
 
 /** Merged, vertex-coloured geometry with a glow attribute. */
-class Kit {
+export class Kit {
   parts: THREE.BufferGeometry[] = [];
   add(g: THREE.BufferGeometry, color: number, glow = 0, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0): this {
     const geo = (g.index ? g.toNonIndexed() : g);
@@ -35,7 +35,7 @@ class Kit {
 }
 
 const baseMachineMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.55 });
-function machineMat(strength = 3.5): THREE.MeshStandardMaterial { return withGlow(baseMachineMat.clone() as THREE.MeshStandardMaterial, strength); }
+export function machineMat(strength = 3.5): THREE.MeshStandardMaterial { return withGlow(baseMachineMat.clone() as THREE.MeshStandardMaterial, strength); }
 
 let pinwheelGeo: THREE.BufferGeometry | null = null;
 let bulwarkGeo: THREE.BufferGeometry | null = null;
@@ -87,7 +87,7 @@ export class Pinwheel extends Enemy {
   update(dt: number): void {
     this.flash = Math.max(0, this.flash - dt);
     if (!this.alive) { this.deadTime += dt; return; }
-    const c = this.host.ctx, p = c.player;
+    const p = this.tgt;
     this.perceive(dt, 0.6);
     const f = this.scratch;
     let dx = p.x - this.x, dz = p.z - this.z;
@@ -97,7 +97,7 @@ export class Pinwheel extends Enemy {
     this.faceTo(this.x + this.vx, this.z + this.vz, 6, dt);
     this.roll += Math.hypot(this.vx, this.vz) * dt / 0.5;
     this.armed = THREE.MathUtils.clamp(1 - (this.dist - 2) / 16, 0, 1);
-    if (this.dist < 1.8 && !c.health.dead) this.detonate(false);
+    if (this.dist < 1.8 && !this.tgt.dead) this.detonate(false);
     this.syncBody();
     if (this.whine) { this.whine.setPos(this.x, 0.5, this.z); this.whine.setRate(0.7 + this.armed * 1.5); this.whine.setVolume(0.15 + this.armed * 0.6); }
   }
@@ -202,7 +202,7 @@ export class Bulwark extends Enemy {
     this.flash = Math.max(0, this.flash - dt);
     this.shieldHit = Math.max(0, this.shieldHit - dt * 3);
     if (!this.alive) { this.deadTime += dt; return; }
-    const c = this.host.ctx, p = c.player;
+    const c = this.host.ctx, p = this.tgt;
     this.perceive(dt, 1.6);
     this.cd -= dt;
     this.bob += dt;
@@ -338,7 +338,7 @@ export class Lobber extends Enemy {
   update(dt: number): void {
     this.flash = Math.max(0, this.flash - dt);
     if (!this.alive) { this.deadTime += dt; return; }
-    const c = this.host.ctx, p = c.player;
+    const c = this.host.ctx, p = this.tgt;
     this.perceive(dt, 1.4);
     this.cd -= dt;
     // keep 30–45 m away; back off if the player closes in

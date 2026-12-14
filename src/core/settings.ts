@@ -24,6 +24,9 @@ export interface Settings {
   autoFire: boolean;
   /** Vertical field of view in degrees (horizontal is capped at 106° on wide screens). */
   fov: number;
+  difficulty: 'easy' | 'medium' | 'hard';
+  /** Frame-rate cap: 30 or 60 frames per second. */
+  fpsCap: 30 | 60;
 }
 
 const KEY = 'gd.settings.v1';
@@ -41,6 +44,8 @@ export const DEFAULT_SETTINGS: Settings = {
   aimAssist: true,
   autoFire: false,
   fov: 68,
+  difficulty: 'medium',
+  fpsCap: 60,
 };
 
 type Listener = (s: Settings) => void;
@@ -82,6 +87,8 @@ function sanitize(p: Partial<Settings>): Partial<Settings> {
   if ('buttonScale' in p) out.buttonScale = clamp(p.buttonScale, 0.8, 1.4, 1);
   if ('buttonOpacity' in p) out.buttonOpacity = clamp(p.buttonOpacity, 0.25, 1, 0.7);
   if ('reduceCameraMotion' in p) out.reduceCameraMotion = !!p.reduceCameraMotion;
+  if ('difficulty' in p) out.difficulty = p.difficulty === 'easy' || p.difficulty === 'hard' ? p.difficulty : 'medium';
+  if ('fpsCap' in p) out.fpsCap = p.fpsCap === 30 ? 30 : 60;
   if ('lang' in p) out.lang = p.lang === 'ar' || p.lang === 'en' ? p.lang : null;
   if ('crouchToggle' in p) out.crouchToggle = p.crouchToggle === null ? null : !!p.crouchToggle;
   if ('aimAssist' in p) out.aimAssist = !!p.aimAssist;

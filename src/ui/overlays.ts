@@ -13,6 +13,7 @@ export class Overlays {
   onSettings: () => void = () => {};
 
   onLanguage: () => void = () => {};
+  onMainMenu: () => void = () => {};
 
   constructor(root: HTMLElement) {
     this.boot = el(root, 'boot', `
@@ -61,6 +62,7 @@ export class Overlays {
         <div class="row">
           <button class="btn primary" data-act="resume" data-i18n="menu.resume"></button>
           <button class="btn ghost" data-act="settings" data-i18n="menu.settings"></button>
+          <button class="btn ghost" data-act="mainmenu" data-i18n="menu.mainMenu"></button>
           ${langBtn}
         </div>
       </div>`);
@@ -79,6 +81,7 @@ export class Overlays {
         else if (act === 'resume') this.onResume();
         else if (act === 'settings') this.onSettings();
         else if (act === 'lang') this.onLanguage();
+        else if (act === 'mainmenu') this.onMainMenu();
         else if (o === this.start && !(e.target as HTMLElement).closest('.card')) this.onStart();
       });
     }

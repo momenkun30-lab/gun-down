@@ -4,11 +4,12 @@
 // fixed field of view, so the forearms always run off the bottom of the screen whatever the
 // world FOV (60–110) or aspect ratio (4:3–21:9).
 import * as THREE from 'three';
-import { buildCarbine, buildFragRig, buildMuzzleFlash, buildShotgun, INDEX_TIP, ringInHandR } from './vm-models';
-import { carbineClips, type ClipDef, type ClipEvent, fragClips, shotgunClips } from './vm-clips';
+import { swapWhenReady } from '../world/AssetRegistry';
+import { buildCarbine, buildFragRig, buildMuzzleFlash, buildShotgun, buildSkylance, INDEX_TIP, ringInHandR } from './vm-models';
+import { carbineClips, type ClipDef, type ClipEvent, fragClips, shotgunClips, skylanceClips } from './vm-clips';
 import { WEAPONS } from './weapon-defs';
 
-export type WeaponId = 'carbine' | 'shotgun';
+export type WeaponId = 'carbine' | 'shotgun' | 'skylance';
 /** View-model slots: the two weapons and the grenade-throw hands. */
 export type SlotId = WeaponId | 'frag';
 
@@ -26,6 +27,8 @@ export interface ViewModelSlot {
   flash: THREE.Group;
   /** Root position that puts the sight on the camera axis. */
   adsPos: THREE.Vector3;
+  /** Hip position of this slot (the launcher sits lower and further out than the rifles). */
+  hip: THREE.Vector3;
 }
 
 const HIP = new THREE.Vector3(0.105, -0.118, -0.27);
@@ -91,11 +94,13 @@ export class ViewModel {
     ] as const) {
       this.slots.set(id, this.makeSlot(id, build(), clips));
     }
+    this.slots.set('skylance', this.makeSlot('skylance', buildSkylance(), r => skylanceClips(r, WEAPONS.skylance.reloadTactical, WEAPONS.skylance.drawTime, WEAPONS.skylance.holsterTime), new THREE.Vector3(0.17, -0.2, -0.4)));
     this.slots.set('frag', this.makeSlot('frag', buildFragRig(HIP), r => fragClips(r, { ring: ringInHandR(), indexTip: INDEX_TIP })));
   }
 
   /** Builds a slot from any root with the named nodes and a clip map (code-built today, GLB later). */
-  makeSlot(id: SlotId, root: THREE.Object3D, clipFactory: (r: THREE.Object3D) => Record<string, ClipDef>): ViewModelSlot {
+  makeSlot(id: SlotId, root: THREE.Object3D, clipFactory: (r: THREE.Object3D) => Record<string, ClipDef>, hip: THREE.Vector3 = HIP): ViewModelSlot {
+    if (id === 'carbine' || id === 'shotgun' || id === 'skylance') swapWhenReady(id, root); // GLB replacement if registered
     const get = (n: string) => root.getObjectByName(n) ?? null;
     const muzzle = get('muzzle')!, sight = get('sight')!, ejection = get('ejection')!, weapon = get('weapon')!;
     const flash = buildMuzzleFlash();
@@ -106,7 +111,7 @@ export class ViewModel {
     // ADS: put the sight 0.16 m in front of the eye, on the axis
     const sightInRoot = sight.getWorldPosition(new THREE.Vector3()).sub(root.getWorldPosition(new THREE.Vector3()));
     const adsPos = new THREE.Vector3(0, 0, -0.16).sub(sightInRoot);
-    const slot: ViewModelSlot = { id, root, clips: clipFactory(root), mixer: new THREE.AnimationMixer(root), weapon, muzzle, sight, ejection, bolt: get('bolt'), flash, adsPos };
+    const slot: ViewModelSlot = { id, root, clips: clipFactory(root), mixer: new THREE.AnimationMixer(root), weapon, muzzle, sight, ejection, bolt: get('bolt'), flash, adsPos, hip };
     return slot;
   }
 
@@ -224,9 +229,10 @@ export class ViewModel {
     const bobX = Math.cos(this.bobPhase) * 0.009 * moving * free * calm;
     const bobY = -Math.abs(Math.sin(this.bobPhase)) * 0.008 * moving * free * calm;
 
-    const tx = HIP.x + (s.adsPos.x - HIP.x) * a + swayX + bobX + this.sprint * 0.03 + (input.crouched ? -0.008 : 0);
-    const ty = HIP.y + (s.adsPos.y - HIP.y) * a + swayY + bobY - this.sprint * 0.05;
-    const tz = HIP.z + (s.adsPos.z - HIP.z) * a + this.sprint * 0.03;
+    const H = s.hip;
+    const tx = H.x + (s.adsPos.x - H.x) * a + swayX + bobX + this.sprint * 0.03 + (input.crouched ? -0.008 : 0);
+    const ty = H.y + (s.adsPos.y - H.y) * a + swayY + bobY - this.sprint * 0.05;
+    const tz = H.z + (s.adsPos.z - H.z) * a + this.sprint * 0.03;
     const px = this.px.step(tx, dt), py = this.py.step(ty, dt), pz = this.pz.step(tz, dt);
     const rx = this.rx.step(-this.sprint * 0.35 - swayY * 1.5, dt);
     const ry = this.ry.step(this.sprint * 0.55 + swayX * 2, dt);

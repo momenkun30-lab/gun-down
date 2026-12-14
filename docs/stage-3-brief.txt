@@ -1,0 +1,86 @@
+MASTER UNIFIED BUILD PROMPT — "GUN DOWN" (STAGE 3 + ALL POLISH, CO-OP, ICONIC TOUCH UI & BUG FIXES)
+
+You are an expert 3D Game Developer, Technical Artist, Graphics/Physics Programmer (Three.js + Rapier3D), and UI/UX Designer. Read DESIGN.md and the existing codebase first, keeping the core architecture, input action layer, and performance budgets.
+
+Execute and integrate ALL of the following systems, visual upgrades, bug fixes, and Stage 3 features into one unified, bug-free, production-ready build:
+
+---
+
+### 1. CINEMATIC STUDIO INTRO (SD GENESIS), MAIN MENU & SETTINGS
+- **AAA Studio Intro:** On launch, play a sleek, skippable cinematic intro featuring **"SD GENESIS"** (matte black background, metallic gold & silver emblem typography, subtle glowing green digital matrix particles, and a deep cinematic bass hum) before transitioning smoothly to the Main Menu.
+- **Main Menu & Settings:**
+  * **Play Solo (لعب فردي)**
+  * **Local Wi-Fi / Hotspot Co-op (لعب جماعي عبر الواي فاي)**
+  * **Difficulty Selection (مستوى الصعوبة):** Easy (سهل - 0.75x enemy HP/damage), Medium (وسط - 1.0x standard), Hard (صعب - 1.35x enemy HP/damage & faster spawns).
+  * **Frame Rate Cap Selector (معدل الإطارات):** Explicit toggle between **30 FPS** and **60 FPS**, strictly enforcing the chosen simulation/render cadence.
+  * **Language Toggle:** Instant switching between **العربية (RTL)** and **English (LTR)** across all menus, alerts, upgrade cards, and results.
+
+---
+
+### 2. LOCAL WI-FI / HOTSPOT CO-OP MULTIPLAYER (ZERO-CHAT)
+- Build a fast, zero-chat **2-Player Local Wi-Fi / Hotspot Co-op mode** so two players on the same Wi-Fi router or phone hotspot can fight side-by-side against the waves:
+  * **Connection Flow:** Clean "Host Game (إنشاء غرفة)" and "Join Game (انضمام لغرفة)" UI via peer-to-peer WebRTC (local LAN/room-code handshake or local WebSocket fallback) — **no text or voice chat**.
+  * **Synced Combat:** Synchronize both players' 3D rigged character positions, rotations, equipped weapon viewmodels/animations, gunfire/grenades, downed/revive states, and shared enemy/boss state (Friendly Fire OFF).
+
+---
+
+### 3. TACTICAL SVG TOUCH BUTTONS (NO TEXT LABELS ON ACTION BUTTONS)
+- Replace ALL text words inside mobile touch-control buttons ("إطلاق", "تصويب", "قفز", "انزلاق", "تلقيم", "تبديل", "قنبلة", etc.) with crisp, high-contrast **AAA tactical SVG vector icons** styled like modern mobile shooters (steel white `#F1F5F9`, tactical cyan `#00E5FF`, signal red `#FF2A3C`, dark translucent glass circles `rgba(15, 20, 25, 0.55)`):
+  * **FIRE (Large, Lower-Right):** Bold triple-bullet ballistic icon (dragging while holding continues aiming).
+  * **ADS / Scope:** Precision sniper crosshair reticle icon (glows cyan when toggled active).
+  * **JUMP:** Dynamic upward-leaping soldier / chevron-boot icon.
+  * **SLIDE / CROUCH:** Low-profile sliding tactical soldier silhouette with a circular radial cooldown indicator.
+  * **RELOAD:** Magazine with circular reload arrows icon.
+  * **SWAP WEAPON:** Dual-weapon opposing swap arrows icon.
+  * **GRENADE:** M67 tactical frag grenade icon with a small numeric count badge (`2`).
+  * **FURY (when 100% charged):** Pulsing flaming skull / overdrive lightning emblem.
+- Arrange buttons ergonomically in a right-thumb arc around FIRE, respecting safe-area insets, `56px` minimum size, `12px` gaps, and working with the Button Size and Opacity sliders.
+
+---
+
+### 4. CRITICAL BUG FIXES & AUDIO/VISUAL POLISH
+- **Fix Weapon Jitter Near Pillars/Walls:** Ensure the first-person arms & weapon viewmodel has NO physics collider attached and updates tightly in the post-physics camera interpolation step (or dedicated depth-clear pass) so it never jitters, lags, or clips against nearby pillars and walls.
+- **Fix Bullet White Streak Artifact:** Ensure bullet tracers have a strict `0.06s` lifespan and are immediately recycled in the object pool; offset wall impact decals along the surface normal (`hitPoint + normal * 0.015`) with `polygonOffset: true` and `depthWrite: false` to eliminate white Z-fighting streaks.
+- **Fix Death Screen "New Game / Restart" Button:** Ensure the defeat overlay (`pointer-events: auto`, high `z-index`) properly unlocks pointer lock on desktop, accepts both click and touch events, and runs a clean `resetGame()` that restores health/armour/ammo, clears entities, and resumes the game loop cleanly.
+- **Pure Realistic Gunshot Audio Only:** Remove/mute any secondary artifact click/hum sound playing alongside gunshots; synthesize crisp, punchy, realistic ballistic gunfire (transient crack + low-end thump + desert tail with subtle pitch variation).
+- **Enhanced Realism & Modular Asset Registry:** Upgrade PBR materials, rim lighting, contact shadows, and atmospheric dust shafts, keeping all character/enemy/vehicle meshes registered in `src/world/AssetRegistry.ts` so external `.glb` models can be swapped in effortlessly.
+
+---
+
+### 5. AIR COMBAT LAYER & SKYLANCE LAUNCHER
+- **Airborne Enemies (Spline Lanes above Arena):**
+  * **GNAT:** 25 hp swarm drone (groups of 4–6); circles then dives to shoot; dies to one carbine burst.
+  * **VULTURE:** 900 hp ducted-fan gunship; telegraphs strafing lines on the ground 1 s ahead. Weak points: two fan nacelles (destroying one makes it spin and crash, damaging nearby enemies).
+  * **JAVELIN:** Strike jet; crosses on bombing runs with a 2 s red ground corridor and rising siren. Shooting it down with a locked Skylance awards a massive HEAT bonus.
+  * **MULE:** 700 hp VTOL dropship; hovers 4 s at drop points to unload infantry unless shot down mid-air.
+  * **Readability:** Thin aircraft outlines, off-screen HUD directional arrows, and audible/visual attack warnings.
+- **Skylance Anti-Air Launcher (Unlocks Wave 4 Supply Drop):**
+  * Hold crosshair on an aircraft for `0.8 s` to lock (audio tone + diamond indicator) and fire a homing missile; unlocked shots fly straight with a `5 m` blast radius (`1` loaded / `6` reserve). Auto-locks on mobile when ADS is held near an aircraft. Held by the player's two gloved arms with left-hand missile reload animation.
+
+---
+
+### 6. ASSAULT 10-WAVE DIRECTOR & SKYBREAKER BOSS
+Data-driven 10-wave progression (scaled by Difficulty; last 3 enemies marked on HUD after 10 s; +25 HP, grenade restock, and lighting transitions between waves):
+1. **FIRST CONTACT:** 6 TROOPER
+2. **ROLLING START:** 6 TROOPER, 4 PINWHEEL (grenades unlock)
+3. **EYES UP:** 5 TROOPER, 2 RUSHER, 8 GNAT
+4. **HEAVY WEATHER:** 1 BULWARK, 6 TROOPER, 3 RUSHER (Skylance drop)
+5. **GUNSHIP INBOUND:** 1 VULTURE, 6 TROOPER, 1 GUNNER, 6 GNAT
+6. **RAIN OF STEEL:** 2 LOBBER, 6 TROOPER, 3 RUSHER, 6 PINWHEEL
+7. **DROPZONE:** 2 MULE (each carries 4 TROOPER + 1 GUNNER), 8 GNAT
+8. **STRIKE PACKAGE:** 3 JAVELIN runs, 2 VULTURE, 6 TROOPER, 2 GUNNER
+9. **ALL IN:** 2 BULWARK, 2 LOBBER, 1 VULTURE, 1 MULE, 2 GUNNER, 4 RUSHER, 10 GNAT, 6 PINWHEEL
+10. **SKYBREAKER (3-Phase Flying Fortress Boss):**
+    - *Phase 1:* Four engine pods (weak points); telegraphed belly-cannon ground rakes + launches GNATs.
+    - *Phase 2:* Descends; rocket turrets fire salvos with landing circles + MULEs deploy infantry; destroying turrets exposes hull.
+    - *Phase 3:* Core exposed for `6 s` after sweeping beam attacks (player must break line of sight inside hangars/wreck); dust-storm lighting; scripted slow-motion runway crash finale.
+
+---
+
+### 7. HEAT RANK, FURY MODE, 14 FIELD UPGRADES & RESULTS
+- **HEAT Rank:** 6 tiers (`COLD x1.0` to `GUN DOWN x5.0`) with live bonus feed and tier audio stingers.
+- **FURY Mode:** Meter filled by HEAT gains; activate (`F` key or pulsing HUD icon when full) for `8 s` of `+50%` fire rate, infinite magazine, and `60%` enemy slow-motion.
+- **Field Upgrades:** Between waves, pause and present 3 cards (keys `1–3` or touch tap) from the 14-card pool (`RAPID MAG`, `HOLLOW POINTS`, `OVERPRESSURE`, `THERMITE`, `CERAMIC PLATES`, `FIELD MEDIC`, `MAGNET`, `BANDOLIER`, `FRAG BELT`, `SKY HUNTER`, `AFTERBURNER`, `FURY ENGINE`, `DEADEYE`, `SECOND WIND`).
+- **Results Screen:** Victory and defeat summaries (wave reached, kills, aircraft downed, accuracy, crit rate, best HEAT tier, time, score) with working Restart and Main Menu buttons.
+
+Build and verify all systems cleanly across desktop and mobile landscape viewports, ensure zero console errors, and report completion.

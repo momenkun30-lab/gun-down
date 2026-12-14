@@ -74,6 +74,9 @@ export class Player {
   frozen = false;
   /** Set by the weapons while firing / aiming: no sprinting. */
   noSprint = false;
+  /** AFTERBURNER: movement speed and slide recharge multipliers. */
+  speedMul = 1;
+  slideCooldownMul = 1;
   private cc: RAPIER.KinematicCharacterController;
   private move = new Float32Array(2);
   private desired = { x: 0, y: 0, z: 0 };
@@ -208,7 +211,7 @@ export class Player {
       const jumpOut = this.jumpBuffer > 0;
       if (this.slideSpeed < P.slideEnd || this.slideTime > P.slideMaxTime || !this.grounded || jumpOut) {
         this.sliding = false;
-        this.slideCooldown = P.slideCooldown;
+        this.slideCooldown = P.slideCooldown * this.slideCooldownMul;
       }
     }
 
@@ -216,7 +219,7 @@ export class Player {
       const wantCrouch = this.crouchLatched;
       if (wantCrouch !== this.crouched) this.setCrouched(wantCrouch); // fails silently without headroom
       this.sprinting = wantsSprint && !this.crouched && this.grounded;
-      const target = this.crouched ? P.crouch : (wantsSprint && !this.crouched) ? P.sprint : P.walk;
+      const target = (this.crouched ? P.crouch : (wantsSprint && !this.crouched) ? P.sprint : P.walk) * this.speedMul;
       const tx = wishX * target, tz = wishZ * target;
       if (this.grounded) {
         const accel = wishLen > 0.05 ? P.groundAccel : P.groundDecel;
@@ -239,7 +242,7 @@ export class Player {
     if (this.jumpBuffer > 0 && (this.grounded || this.coyote > 0)) {
       if (this.crouched && !this.sliding) this.setCrouched(false);
       if (!this.crouched || this.sliding) {
-        if (this.sliding) { this.sliding = false; this.slideCooldown = P.slideCooldown; this.setCrouched(false); }
+        if (this.sliding) { this.sliding = false; this.slideCooldown = P.slideCooldown * this.slideCooldownMul; this.setCrouched(false); }
         this.vy = P.jumpSpeed;
         this.jumpBuffer = 0; this.coyote = 0;
         this.grounded = false;

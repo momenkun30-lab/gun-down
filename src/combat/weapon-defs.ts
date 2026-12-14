@@ -3,9 +3,9 @@
 export interface RecoilStep { pitch: number; yaw: number }
 
 export interface WeaponDef {
-  id: 'carbine' | 'shotgun';
+  id: 'carbine' | 'shotgun' | 'skylance';
   name: string;
-  mode: 'auto' | 'pump';
+  mode: 'auto' | 'pump' | 'launcher';
   damage: number;
   pellets: number;
   rpm: number;
@@ -65,6 +65,29 @@ export const WEAPONS: Record<WeaponDef['id'], WeaponDef> = {
     falloffStart: 12, falloffEnd: 30, falloffMin: 0.15, critMul: 2, range: 60,
     adsFov: 0.86, adsTime: 0.2, drawTime: 0.48, holsterTime: 0.3, tracerEvery: 3,
   },
+  // anti-air launcher: lock on by holding the crosshair on an aircraft, then fire a homing missile
+  skylance: {
+    id: 'skylance', name: 'SKYLANCE AA', mode: 'launcher',
+    damage: 220, pellets: 1, rpm: 40, magazine: 1, reserve: 6,
+    reloadTactical: 2.1, reloadEmpty: 2.1, reloadStart: 0, reloadShell: 0, reloadEnd: 0,
+    spreadHip: 0.004, spreadAds: 0.001, bloomPerShot: 0, bloomMax: 0, bloomRecover: 1,
+    recoil: [{ pitch: 0.045, yaw: 0.004 }], patternLoop: 0, recoilRecover: 0.8,
+    falloffStart: 999, falloffEnd: 1000, falloffMin: 1, critMul: 1, range: 300,
+    adsFov: 0.6, adsTime: 0.26, drawTime: 0.6, holsterTime: 0.38, tracerEvery: 1,
+  },
+};
+
+export const SKYLANCE = {
+  /** Seconds the crosshair must stay on an aircraft to lock. */
+  lockTime: 0.8,
+  /** Lock cone half-angle (radians): mouse aim, and touch/gamepad while aiming down sights. */
+  lockCone: 0.06,
+  lockConeAssist: 0.2,
+  lockRange: 160,
+  blastRadius: 5,
+  blastDamage: 150,
+  speed: 55,
+  turnRate: 3.6,
 };
 
 export const GRENADE = {

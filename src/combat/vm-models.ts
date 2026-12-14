@@ -386,6 +386,55 @@ export function buildShotgun(): THREE.Group {
   return root;
 }
 
+// ------------------------------------------------------------------ SKYLANCE anti-air launcher
+
+/**
+ * Shoulder launcher: olive tube with a sand-coloured blast shroud, reflex sight on the left, pistol
+ * grip under the middle (right hand) and a fore-grip (left hand). The left hand carries the
+ * reload missile (node "missile", hidden until the reload clip shows it).
+ */
+export function buildSkylance(): THREE.Group {
+  const b = bucket();
+  const TUBE = 0x4d5338, SAND = 0x8a7856;
+  // the tube rides low on the right; its rear ends just behind the grip so it never fills the view
+  add(b, cylZ(0.055, 0.055, 0.86, 18), TUBE, 'soft', v(0, 0.095, -0.32));                // main tube
+  add(b, cylZ(0.066, 0.062, 0.13, 18), SAND, 'soft', v(0, 0.095, -0.78));                // front shroud
+  add(b, cylZ(0.064, 0.072, 0.1, 18), SAND, 'soft', v(0, 0.095, 0.13));                  // rear blast cone
+  for (const z of [-0.55, -0.2, 0.0]) add(b, cylZ(0.058, 0.058, 0.022, 18), C.black, 'hard', v(0, 0.095, z)); // bands
+  add(b, box(0.045, 0.05, 0.3, ), C.dark, 'hard', v(-0.06, 0.165, -0.12));             // sight rail (left)
+  add(b, box(0.05, 0.06, 0.07), C.black, 'hard', v(-0.065, 0.215, -0.18));              // reflex sight body
+  add(b, box(0.042, 0.045, 0.004), 0x2a6a70, 'hard', v(-0.065, 0.22, -0.215));          // lens
+  add(b, box(0.03, 0.035, 0.1), C.dark, 'hard', v(0, 0.03, -0.02));                     // grip mount
+  add(b, box(0.028, 0.095, 0.036), C.black, 'soft', v(0, -0.058, 0.012), [-0.36, 0, 0]); // pistol grip
+  add(b, box(0.006, 0.006, 0.055), C.gun, 'hard', v(0, -0.036, -0.045));
+  add(b, box(0.03, 0.09, 0.035), C.black, 'soft', v(0, 0.005, -0.31), [0.15, 0, 0]);    // fore-grip
+  const reticle = bucket();
+  add(reticle, new THREE.TorusGeometry(0.008, 0.0008, 3, 4), 0xffffff, 'glow', undefined, [0, 0, Math.PI / 4]); // diamond
+  add(reticle, new THREE.SphereGeometry(0.0012, 6, 4), 0xffffff, 'glow');
+  const ret = meshes(reticle, 'reticle');
+  ret.position.set(-0.065, 0.22, -0.22);
+  const body = meshes(b, 'weapon_mesh');
+  const weapon = new THREE.Group();
+  weapon.name = 'weapon';
+  weapon.add(body, ret);
+  weapon.add(marker('muzzle', 0, 0.095, -0.86), marker('sight', -0.065, 0.22, -0.24), marker('ejection', 0, 0.095, 0.2));
+  weapon.add(rightArm({ wrist: v(0.012, -0.112, 0.07), slant: -0.36 }));
+  const arm = leftArm(v(-0.035, -0.03, -0.31), 0.025, 0.085);
+  const mb = bucket();
+  add(mb, cylZ(0.045, 0.045, 0.5, 12), 0x5b6146, 'soft', v(0, 0, 0));
+  add(mb, new THREE.ConeGeometry(0.045, 0.12, 12).rotateX(-Math.PI / 2), 0x8a2a20, 'soft', v(0, 0, -0.31));
+  for (let i = 0; i < 4; i++) add(mb, box(0.004, 0.05, 0.07), C.dark, 'hard', v(Math.cos(i * Math.PI / 2) * 0.05, Math.sin(i * Math.PI / 2) * 0.05, 0.2));
+  const missile = meshes(mb, 'missile');
+  missile.name = 'missile'; missile.visible = false;
+  missile.position.set(0.035, 0.09, -0.12);
+  arm.add(missile);
+  weapon.add(arm);
+  const root = new THREE.Group();
+  root.name = 'vm_skylance';
+  root.add(weapon);
+  return root;
+}
+
 /** Muzzle flash: two crossed additive quads with a star texture. */
 export function buildMuzzleFlash(): THREE.Group {
   const c = document.createElement('canvas'); c.width = c.height = 64;

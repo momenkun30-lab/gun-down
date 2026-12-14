@@ -10,6 +10,8 @@ import type { NavGrid } from '../world/nav';
 import type { WorldLayout } from '../world/layout-types';
 import type { SettingsStore } from '../core/settings';
 import type { Damageable, HitPart, HitTarget } from './types';
+import type { Target } from './target';
+import type { DifficultySpec } from '../game/difficulty';
 import type { Projectiles } from './projectiles';
 
 export class HitRegistry {
@@ -38,33 +40,50 @@ export class AttackTokens {
 export interface HealthEvents {
   onDamage(amount: number, fromX: number, fromZ: number, armourBroke: boolean): void;
   onDeath(): void;
+  onSecondWind?(): void;
 }
 
 export class PlayerHealth {
   health = 100;
   armour = 100;
-  readonly maxHealth = 100;
+  maxHealth = 100;
   readonly maxArmour = 100;
   sinceHit = 99;
   dead = false;
+  /** Co-op: knocked down, waiting for a revive (counts as out of the fight). */
+  downed = false;
   god = false;
+  /** Field upgrades: armour soaks more, regen starts sooner. */
+  armourAbsorb = 0.75;
+  regenDelay = 4;
+  /** SECOND WIND: one free revive at 50 health. */
+  secondWind = false;
+  /** Incoming damage multiplier (difficulty is applied by the enemies). */
+  takenMul = 1;
+  /** Co-op: when set, death becomes "downed" and this is called instead of onDeath. */
+  onDown: (() => boolean) | null = null;
   constructor(private events: HealthEvents) {}
 
   damage(amount: number, fromX: number, fromZ: number): void {
-    if (this.dead || amount <= 0) return;
+    if (this.dead || this.downed || amount <= 0) return;
     if (this.god) amount *= 0;
+    amount *= this.takenMul;
     this.sinceHit = 0;
     let toHealth = amount;
     let broke = false;
     if (this.armour > 0) {
-      const absorb = Math.min(this.armour, amount * 0.75);
+      const absorb = Math.min(this.armour, amount * this.armourAbsorb);
       this.armour -= absorb;
       toHealth = amount - absorb;
       broke = this.armour <= 0;
     }
     this.health = Math.max(0, this.health - toHealth);
     this.events.onDamage(amount, fromX, fromZ, broke);
-    if (this.health <= 0 && !this.god) { this.dead = true; this.events.onDeath(); }
+    if (this.health <= 0 && !this.god) {
+      if (this.secondWind) { this.secondWind = false; this.health = 50; this.events.onSecondWind?.(); return; }
+      if (this.onDown && this.onDown()) { this.downed = true; return; }
+      this.dead = true; this.events.onDeath();
+    }
   }
 
   heal(h: number, a: number): void {
@@ -75,10 +94,15 @@ export class PlayerHealth {
   update(dt: number): void {
     if (this.dead) return;
     this.sinceHit += dt;
-    if (this.sinceHit > 4 && this.armour < this.maxArmour) this.armour = Math.min(this.maxArmour, this.armour + 28 * dt);
+    if (this.downed) return;
+    if (this.sinceHit > this.regenDelay && this.armour < this.maxArmour) this.armour = Math.min(this.maxArmour, this.armour + 28 * dt);
   }
 
-  reset(): void { this.health = 100; this.armour = 100; this.dead = false; this.sinceHit = 99; }
+  reset(): void {
+    this.health = this.maxHealth = 100; this.armour = 100; this.dead = false; this.downed = false; this.sinceHit = 99;
+    this.armourAbsorb = 0.75; this.regenDelay = 4; this.secondWind = false; this.takenMul = 1;
+  }
+  revive(h = 40): void { this.downed = false; this.dead = false; this.health = h; this.sinceHit = 0; }
 }
 
 export class Feel {
@@ -129,4 +153,30 @@ export interface CombatCtx {
   noise(x: number, z: number, radius: number): void;
   shadows: boolean;
   tierSoldierCap: number;
+  /** Enemy health / damage / spawn pacing multipliers. */
+  difficulty: DifficultySpec;
+  /** Players enemies can target (the local player; plus the co-op partner on the host). */
+  players: Target[];
+  /** Enemy simulation speed (FURY slows enemies to 0.4). */
+  enemyTimeScale: number;
+  /** Player damage multiplier (upgrades) and whether bullets set targets burning, etc. */
+  mods: PlayerMods;
+  /** Co-op client: a hit on a host-owned enemy, sent to the host. */
+  netHit?: (e: Damageable & { netId: number }, amount: number, part: HitPart, kind: string, dx: number, dy: number, dz: number) => void;
+  /** Co-op client: projectiles and explosions here are visual only (the host deals the damage). */
+  visualOnly: boolean;
+}
+
+/** Player-side combat modifiers set by field upgrades and FURY. */
+export interface PlayerMods {
+  damage: number;        // HOLLOW POINTS
+  critMul: number;       // DEADEYE
+  fireRate: number;      // RAPID MAG / FURY
+  reloadSpeed: number;   // RAPID MAG
+  explosionRadius: number; // OVERPRESSURE
+  explosionDamage: number;
+  thermite: boolean;     // THERMITE: hits burn
+  airDamage: number;     // SKY HUNTER
+  infiniteMag: boolean;  // FURY
+  magnetRange: number;   // MAGNET
 }

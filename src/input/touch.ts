@@ -2,6 +2,7 @@
 // Every finger is tracked by pointerId. Writes to the action layer only.
 import { type ActionLayer, Source } from './actions';
 import { t, type I18nKey } from '../ui/i18n';
+import { iconSvg } from './touch-icons';
 import { layoutTouch, type Insets, type TouchLayout } from './touch-layout';
 import type { SettingsStore } from '../core/settings';
 
@@ -13,7 +14,7 @@ const TOUCH_KEYS: Partial<Record<string, I18nKey>> = {
   swap: 'btn.swap', grenade: 'btn.grenade', fury: 'btn.fury',
 };
 // stage 2: everything but FURY (stage 3) is live
-const ACTIVE = new Set(['fire', 'ads', 'jump', 'slide', 'reload', 'swap', 'grenade', 'pause', 'settings']);
+const ACTIVE = new Set(['fire', 'ads', 'jump', 'slide', 'reload', 'swap', 'grenade', 'fury', 'pause', 'settings']);
 
 type Finger =
   | { kind: 'joy'; ox: number; oy: number }
@@ -93,19 +94,19 @@ export class TouchControls {
         el.className = `tbtn tb-${b.id}`;
         el.dataset.id = b.id;
         el.tabIndex = -1;
-        el.innerHTML = '<span></span>';
+        // icon only (no words); grenade gets a count badge, slide a cooldown ring
+        el.innerHTML = iconSvg(b.id)
+          + (b.id === 'grenade' ? '<b class="badge">2</b>' : '')
+          + (b.id === 'slide' ? '<svg class="cd" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46"/></svg>' : '');
         this.root.appendChild(el);
         this.buttons.set(b.id, el);
       }
       el.style.transform = `translate(${b.x}px, ${b.y}px)`;
       el.style.width = el.style.height = `${b.size}px`;
-      // label in the current language (relayout() runs again on a language change)
+      // accessible name in the current language (relayout() runs again on a language change)
       const label = TOUCH_KEYS[b.id] ? t(TOUCH_KEYS[b.id]!) : b.label;
-      const span = el.firstElementChild as HTMLElement;
-      if (span.textContent !== label) span.textContent = label;
-      // long labels (GRENADE, RELOAD) shrink to stay inside the circle
-      const fit = Math.min(1, 5.2 / Math.max(1, label.length));
-      el.style.fontSize = `${Math.round(b.size * (b.id === 'fire' ? 0.2 : 0.21) * fit)}px`;
+      el.setAttribute('aria-label', label);
+      el.style.fontSize = `${Math.round(b.size * 0.2)}px`;
       el.classList.toggle('tb-pending', !ACTIVE.has(b.id));
       el.classList.toggle('toggled', b.id === 'ads' && this.adsOn);
     }
@@ -119,6 +120,28 @@ export class TouchControls {
   }
 
   getLayout(): TouchLayout { return this.layout; }
+
+  /** Grenade count badge (hidden while grenades are locked). */
+  setGrenades(n: number, locked: boolean): void {
+    const el = this.buttons.get('grenade');
+    if (!el) return;
+    const badge = el.querySelector('.badge') as HTMLElement | null;
+    if (badge && badge.textContent !== String(n)) badge.textContent = String(n);
+    el.classList.toggle('tb-pending', locked || n === 0);
+  }
+  /** Slide recharge: 0 = ready, 1 = just used. */
+  setSlideCooldown(frac: number): void {
+    const el = this.buttons.get('slide');
+    if (!el) return;
+    const v = frac.toFixed(2);
+    if (el.style.getPropertyValue('--cd') !== v) el.style.setProperty('--cd', v);
+  }
+  setFury(ready: boolean, active: boolean): void {
+    const el = this.buttons.get('fury');
+    if (!el) return;
+    el.classList.toggle('ready', ready);
+    el.classList.toggle('active', active);
+  }
 
   private down = (e: PointerEvent) => {
     if (!this.enabled || e.pointerType === 'mouse') return;

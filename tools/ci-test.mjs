@@ -6,6 +6,8 @@
 //   4. audio isolation: what plays while holding fire at a wall
 //   5. scripted playtest (kills, errors)
 //   6. death -> "New game" with a mouse click (desktop) and with a finger tap (phone, touch layer on)
+//   7. stage 3: main menu, waves, air units + Skylance lock, FURY, upgrade cards, boss phases,
+//      results screen buttons, Arabic menu, and a two-page Wi-Fi co-op session
 import http from 'node:http';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -20,7 +22,7 @@ const results = {};
 const fail = (k, why) => { results[k] = `FAIL ${why}`; };
 const pass = (k, note = '') => { results[k] = `PASS ${note}`; };
 
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
+const browser = await chromium.launch({ args: ['--disable-features=WebRtcHideLocalIpsWithMdns', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 
 async function open(opts, hash = '#debug') {
   const ctx = await browser.newContext(opts);
@@ -136,6 +138,128 @@ log('phone after tap', JSON.stringify({ health: pAfter.health, dead: pAfter.dead
 topEl === 'death-button' && pAfter.health === 100 && !pAfter.dead && !pAfter.deathShown ? pass('restartTap') : fail('restartTap', `${topEl} ${JSON.stringify(pAfter)}`);
 await phone.page.screenshot({ path: `${OUT}/phone-after.png` });
 log(`phone errors: ${phone.errors.length}`, phone.errors.slice(0, 5).join(' | '));
+
+// -------------------------------------------------------------- stage 3
+const until = async (pg, fn, arg, ms = 15000, step = 250) => {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) { const v = await pg.evaluate(fn, arg); if (v) return v; await pg.waitForTimeout(step); }
+  return null;
+};
+const hidden = (pg, id) => pg.evaluate(i => document.getElementById(i)?.classList.contains('hidden') ?? true, id);
+log('## Stage 3: main menu');
+const s3 = await open({ viewport: { width: 1280, height: 720 } }, '?debug=1&autostart=0');
+await s3.page.waitForTimeout(800);
+await s3.page.screenshot({ path: `${OUT}/s3-menu-en.png` });
+const menuShown = !(await hidden(s3.page, 'menu'));
+await s3.page.click('#menu [data-act="solo"]');
+const wave1 = await until(s3.page, () => { const d = window.__gd.director(); return d.wave >= 1 && window.__gd.mode() === 'solo' ? d : null; });
+log('menu shown', menuShown, 'after Play Solo', JSON.stringify(wave1));
+menuShown && wave1 ? pass('menuSolo', JSON.stringify(wave1)) : fail('menuSolo', `menu ${menuShown} director ${JSON.stringify(wave1)}`);
+await s3.page.waitForTimeout(3500);
+await s3.page.screenshot({ path: `${OUT}/s3-wave1.png` });
+
+log('## Stage 3: wave clear -> upgrade cards');
+await s3.page.evaluate(() => { window.__gd.god?.(true); });
+const cardsOpen = await until(s3.page, () => { window.__gd.killAll(); return !document.getElementById('cards').classList.contains('hidden'); }, null, 60000, 500);
+await s3.page.screenshot({ path: `${OUT}/s3-cards.png` });
+const modsBefore = await s3.page.evaluate(() => JSON.stringify(window.__gd.mods()) + JSON.stringify(window.__gd.combat().grenades));
+const picked = await s3.page.evaluate(() => window.__gd.pickCard(0));
+await s3.page.waitForTimeout(600);
+const cardsClosed = await hidden(s3.page, 'cards');
+log('cards open', !!cardsOpen, 'picked', picked, 'closed after pick', cardsClosed, 'mods before', modsBefore);
+cardsOpen && picked && cardsClosed ? pass('cards') : fail('cards', `open ${!!cardsOpen} picked ${picked} closed ${cardsClosed}`);
+
+log('## Stage 3: HEAT and FURY');
+await s3.page.evaluate(() => window.__gd.fillFury());
+await s3.page.evaluate(() => window.__gd.press('fury'));
+await s3.page.waitForTimeout(400);
+const fury = await s3.page.evaluate(() => window.__gd.heat());
+log('heat', JSON.stringify(fury));
+await s3.page.screenshot({ path: `${OUT}/s3-fury.png` });
+fury.furyActive ? pass('fury', JSON.stringify(fury)) : fail('fury', JSON.stringify(fury));
+
+log('## Stage 3: aircraft and Skylance lock');
+await s3.page.evaluate(() => { window.__gd.wave(5); });
+await s3.page.waitForTimeout(500);
+await s3.page.evaluate(() => { window.__gd.killAll(); window.__gd.spawn('vulture', 1); window.__gd.unlockSkylance(); });
+await s3.page.waitForTimeout(400);
+await s3.page.evaluate(() => window.__gd.press('weapon3'));
+await s3.page.waitForTimeout(1200);
+await s3.page.evaluate(() => window.__gd.hold('ads', true));
+const lock = await until(s3.page, () => { window.__gd.aimAtAir(); const l = window.__gd.lockState(); return l.locked ? l : null; }, null, 8000, 100);
+const lockLast = await s3.page.evaluate(() => window.__gd.lockState());
+await s3.page.screenshot({ path: `${OUT}/s3-skylance-lock.png` });
+log('lock', JSON.stringify(lock ?? lockLast));
+lock ? pass('skylanceLock', JSON.stringify(lock)) : fail('skylanceLock', JSON.stringify(lockLast));
+await s3.page.evaluate(() => window.__gd.press('fire', 150));
+await s3.page.waitForTimeout(2500);
+await s3.page.evaluate(() => window.__gd.release('ads'));
+const sky = await s3.page.evaluate(() => ({ ...window.__gd.combat(), lock: window.__gd.lockState() }));
+log('after missile', JSON.stringify({ weapon: sky.weapon, ammo: sky.ammo, alive: sky.alive, errors: sky.errors.length }));
+await s3.page.screenshot({ path: `${OUT}/s3-missile.png` });
+
+log('## Stage 3: SKYBREAKER boss');
+await s3.page.evaluate(() => window.__gd.wave(10));
+const boss0 = await until(s3.page, () => window.__gd.boss(), null, 20000);
+await s3.page.waitForTimeout(1500);
+await s3.page.screenshot({ path: `${OUT}/s3-boss.png` });
+const phases = [boss0?.phase];
+let bossDefeated = false;
+for (let i = 0; i < 12 && !bossDefeated; i++) {
+  const b = await s3.page.evaluate(() => window.__gd.hurtBoss(1500));
+  await s3.page.waitForTimeout(700);
+  if (b && b.phase !== phases[phases.length - 1]) phases.push(b.phase);
+  if (b?.defeated) bossDefeated = true;
+}
+log('boss phases seen', JSON.stringify(phases), 'defeated', bossDefeated);
+const resultsAfterBoss = await until(s3.page, () => !document.getElementById('results').classList.contains('hidden'), null, 15000);
+await s3.page.screenshot({ path: `${OUT}/s3-results-en.png` });
+boss0 && bossDefeated && resultsAfterBoss ? pass('boss', `phases ${phases.join(' > ')}`) : fail('boss', `spawned ${!!boss0} phases ${JSON.stringify(phases)} defeated ${bossDefeated} results ${!!resultsAfterBoss}`);
+
+log('## Stage 3: results buttons');
+await s3.page.click('#results [data-act="restart"]');
+const restarted = await until(s3.page, () => document.getElementById('results').classList.contains('hidden') && window.__gd.mode() === 'solo' && window.__gd.director().wave >= 1, null, 10000);
+await s3.page.evaluate(() => window.__gd.end(false));
+await s3.page.waitForTimeout(800);
+await s3.page.click('#results [data-act="menu"]');
+const backToMenu = await until(s3.page, () => !document.getElementById('menu').classList.contains('hidden') && window.__gd.mode() === 'menu', null, 8000);
+log('restart from results', !!restarted, 'main menu from results', !!backToMenu);
+restarted && backToMenu ? pass('results') : fail('results', `restart ${!!restarted} menu ${!!backToMenu}`);
+
+log('## Stage 3: Arabic menu');
+await s3.page.click('#menu [data-act="lang"]');
+await s3.page.waitForTimeout(400);
+const arMenu = await s3.page.evaluate(() => ({ lang: document.documentElement.lang, solo: document.querySelector('#menu [data-act="solo"]')?.textContent }));
+await s3.page.screenshot({ path: `${OUT}/s3-menu-ar.png` });
+log('arabic menu', JSON.stringify(arMenu));
+arMenu.lang === 'ar' && /[؀-ۿ]/.test(arMenu.solo ?? '') ? pass('arabicMenu', arMenu.solo) : fail('arabicMenu', JSON.stringify(arMenu));
+log(`stage 3 errors: ${s3.errors.length}`, s3.errors.slice(0, 6).join(' | '));
+s3.errors.length ? fail('stage3Errors', s3.errors.slice(0, 3).join(' | ')) : pass('stage3Errors');
+
+// -------------------------------------------------------------- co-op: two pages, one browser
+log('## Co-op (two pages, WebRTC on the local machine)');
+const hostP = await open({ viewport: { width: 960, height: 540 } }, '?debug=1&autostart=0');
+const joinP = await open({ viewport: { width: 960, height: 540 } }, '?debug=1&autostart=0');
+let coopNote = '';
+try {
+  const offer = await hostP.page.evaluate(() => window.__gd.coopHost());
+  const answer = await joinP.page.evaluate(o => window.__gd.coopJoin(o), offer);
+  await hostP.page.evaluate(a => window.__gd.coopAccept(a), answer);
+  log('offer chars', offer.length, 'answer chars', answer.length);
+  const hostOpen = await until(hostP.page, () => window.__gd.coopState()?.open, null, 20000);
+  const joinOpen = await until(joinP.page, () => window.__gd.coopState()?.open, null, 20000);
+  log('channel open host', !!hostOpen, 'join', !!joinOpen);
+  await hostP.page.evaluate(() => window.__gd.mission('host'));
+  const clientMode = await until(joinP.page, () => window.__gd.mode() === 'client', null, 15000);
+  const puppets = await until(joinP.page, () => { const c = window.__gd.coopState(); return c && c.puppets > 0 ? c : null; }, null, 30000, 500);
+  const hostState = await hostP.page.evaluate(() => window.__gd.coopState());
+  await hostP.page.screenshot({ path: `${OUT}/coop-host.png` });
+  await joinP.page.screenshot({ path: `${OUT}/coop-client.png` });
+  log('client mode', !!clientMode, 'client view', JSON.stringify(puppets), 'host view', JSON.stringify(hostState));
+  coopNote = `client puppets ${puppets?.puppets ?? 0}, host enemies ${hostState?.enemies ?? 0}`;
+  hostOpen && joinOpen && clientMode && puppets ? pass('coop', coopNote) : fail('coop', `open ${!!hostOpen}/${!!joinOpen} client ${!!clientMode} ${coopNote}`);
+} catch (e) { fail('coop', String(e).slice(0, 200)); log('coop error', String(e)); }
+log(`co-op errors host ${hostP.errors.length} client ${joinP.errors.length}`, [...hostP.errors, ...joinP.errors].slice(0, 6).join(' | '));
 
 await browser.close();
 server.close();

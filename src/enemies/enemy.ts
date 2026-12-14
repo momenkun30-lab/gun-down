@@ -7,8 +7,9 @@ import * as THREE from 'three';
 import { GROUP_ENEMY, GROUP_WORLD, groups } from '../world/physics';
 import type { CombatCtx } from '../combat/context';
 import type { Damageable, DamageKind, DamageResult, HitPart, ImpactSurface } from '../combat/types';
+import type { Target } from '../combat/target';
 
-export type EnemyType = 'trooper' | 'rusher' | 'gunner' | 'pinwheel' | 'bulwark' | 'lobber';
+export type EnemyType = 'trooper' | 'rusher' | 'gunner' | 'pinwheel' | 'bulwark' | 'lobber' | 'gnat' | 'vulture' | 'javelin' | 'mule' | 'skybreaker';
 
 export interface EnemyHost {
   ctx: CombatCtx;
@@ -55,8 +56,22 @@ export abstract class Enemy implements Damageable {
   dist = 99;
   protected scratch = [0, 0];
 
+  /** The player this enemy is fighting (nearest one still standing). */
+  tgt: Target;
+  /** Network id (co-op) and puppet mode: driven by host snapshots, no AI. */
+  netId = 0;
+  puppet = false;
+  /** Marked on the HUD (last enemies of a wave). */
+  marked = false;
+  /** THERMITE burn: damage per second and time left. */
+  burn = 0; burnT = 0;
+  /** Air units are skipped by ground-only logic (cover, flow field). */
+  readonly air: boolean = false;
+
   constructor(protected host: EnemyHost, hp: number, x: number, z: number) {
+    hp *= host.ctx.difficulty.hp;
     this.hp = this.maxHp = hp;
+    this.tgt = host.ctx.players[0];
     this.x = x; this.z = z;
     const { R, world } = host.ctx.physics;
     this.body = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(x, 0, z));
@@ -88,9 +103,24 @@ export abstract class Enemy implements Damageable {
     this.body.setNextKinematicRotation(this.sbR);
   }
 
+  /** Picks the nearest player still standing (co-op: either player). */
+  protected pickTarget(): void {
+    const ps = this.host.ctx.players;
+    if (ps.length === 1) { this.tgt = ps[0]; return; }
+    let best = ps[0], bd = Infinity;
+    for (const t of ps) {
+      if (t.dead) continue;
+      const d = Math.hypot(t.x - this.x, t.z - this.z);
+      if (d < bd) { bd = d; best = t; }
+    }
+    this.tgt = best;
+  }
+
   /** Line-of-sight / hearing, 4x per second. */
   protected perceive(dt: number, eyeY: number): void {
-    const c = this.host.ctx, p = c.player;
+    const c = this.host.ctx;
+    this.pickTarget();
+    const p = this.tgt;
     this.dist = Math.hypot(p.x - this.x, p.z - this.z);
     this.percT -= dt;
     if (this.percT > 0) return;
@@ -99,7 +129,7 @@ export abstract class Enemy implements Damageable {
     const tx = p.x - ex, ty = p.y + p.eye - 0.1 - ey, tz = p.z - ez;
     const d = Math.hypot(tx, ty, tz);
     this.sees = false;
-    if (d < 70 && !c.health.dead) {
+    if (d < 70 && !p.dead) {
       const blocked = c.physics.rayDistance(ex, ey, ez, tx / d, ty / d, tz / d, d - 0.4, undefined, GROUP_WORLD) >= 0;
       if (!blocked) {
         // field of view 150°, or already aware
@@ -145,7 +175,7 @@ export abstract class Enemy implements Damageable {
       if (dd < r * r && dd > 1e-4) { const k = (r - Math.sqrt(dd)) * 4; tx += (ox / Math.sqrt(dd)) * k; tz += (oz / Math.sqrt(dd)) * k; }
     }
     // keep off the player
-    const p = this.host.ctx.player;
+    const p = this.tgt;
     const px = this.x - p.x, pz = this.z - p.z, pd = Math.hypot(px, pz);
     if (pd < this.radius + 0.6 && pd > 1e-3) { tx += (px / pd) * 3; tz += (pz / pd) * 3; }
     const a = Math.min(1, dt * 8);
@@ -171,7 +201,7 @@ export abstract class Enemy implements Damageable {
 
   /** Line of fire from a point to the player's chest (world only). */
   protected clearShot(ox: number, oy: number, oz: number): boolean {
-    const p = this.host.ctx.player;
+    const p = this.tgt;
     const tx = p.x - ox, ty = p.y + 1.1 - oy, tz = p.z - oz;
     const d = Math.hypot(tx, ty, tz);
     return this.host.ctx.physics.rayDistance(ox, oy, oz, tx / d, ty / d, tz / d, d - 0.5, undefined, GROUP_WORLD) < 0;
@@ -179,7 +209,7 @@ export abstract class Enemy implements Damageable {
 
   /** Hitscan bullet at the player with spread; returns true if it hit. */
   protected shootAtPlayer(ox: number, oy: number, oz: number, spread: number, damage: number, tracer: boolean): boolean {
-    const c = this.host.ctx, p = c.player;
+    const c = this.host.ctx, p = this.tgt;
     let dx = p.x - ox, dy = p.y + 0.9 + Math.random() * 0.6 - oy, dz = p.z - oz;
     const d = Math.hypot(dx, dy, dz);
     dx /= d; dy /= d; dz /= d;
@@ -187,18 +217,19 @@ export abstract class Enemy implements Damageable {
     dx += (Math.random() - 0.5) * 2 * sp; dy += (Math.random() - 0.5) * 2 * sp; dz += (Math.random() - 0.5) * 2 * sp;
     const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
     const hit = this.rayHit;
-    let hitPlayer = false, end = 90;
+    let hitPlayer: Target | null = null, end = 90;
     if (c.physics.rayHit(ox, oy, oz, dx, dy, dz, 90, 0x0001 | 0x0004, hit, this.body)) {
       end = hit.toi;
-      if (p.handles.has(hit.handle)) hitPlayer = true;
+      for (const t of c.players) if (t.handles.has(hit.handle)) hitPlayer = t;
+      if (hitPlayer) { /* player hit */ }
       else {
         const info = c.physics.worldColliders.get(hit.handle);
         c.fx.impact(ox + dx * end, oy + dy * end, oz + dz * end, hit.nx, hit.ny, hit.nz, info?.mat === 'sand' || info?.mat === 'sandbag' ? 'sand' : info?.mat === 'metal' || info?.mat === 'hangar' || info?.mat === 'wreck' ? 'metal' : 'dust', true);
       }
     }
     if (tracer) c.fx.tracer(ox, oy, oz, ox + dx * end, oy + dy * end, oz + dz * end, 260);
-    if (hitPlayer) c.health.damage(damage, ox, oz);
-    return hitPlayer;
+    if (hitPlayer) hitPlayer.damage(damage * c.difficulty.dmg, ox, oz);
+    return !!hitPlayer;
   }
   private rayHit = { toi: 0, nx: 0, ny: 0, nz: 0, handle: 0 };
 
@@ -212,10 +243,18 @@ export abstract class Enemy implements Damageable {
     const r = RESULT;
     r.dealt = 0; r.crit = false; r.killed = false; r.blocked = false; r.surface = 'armour';
     if (!this.alive) return r;
+    if (this.puppet) {
+      // co-op client: the host owns this enemy; report the hit and show the local feedback only
+      const m = this.partMultiplier(part);
+      r.surface = m.surface; r.crit = m.crit; r.blocked = m.blocked;
+      if (!m.blocked && fromPlayer) { r.dealt = amount * m.mul; this.flash = 0.08; this.host.ctx.netHit?.(this, amount, part, kind, dx, dy, dz); }
+      return r;
+    }
     const m = kind === 'explosion' ? { mul: 1, crit: false, blocked: false, surface: 'armour' as ImpactSurface } : this.partMultiplier(part);
     r.surface = m.surface; r.crit = m.crit; r.blocked = m.blocked;
     if (m.blocked) return r;
-    const dealt = amount * m.mul;
+    const dealt = amount * m.mul * (fromPlayer ? this.host.ctx.mods.damage * (m.crit ? this.host.ctx.mods.critMul : 1) : 1) * (fromPlayer && this.air ? this.host.ctx.mods.airDamage : 1);
+    if (fromPlayer && this.host.ctx.mods.thermite && kind === 'bullet') { this.burn = 6; this.burnT = 2; }
     this.hp -= dealt;
     r.dealt = dealt;
     this.flash = 0.08;
@@ -237,6 +276,25 @@ export abstract class Enemy implements Damageable {
   abstract render(dt: number, far: boolean, frame: number): void;
   /** Aim-assist targets: centre mass and weak point (world). */
   abstract aimPoints(out: AimPoints): void;
+
+  // ---------------------------------------------------------------- co-op replication
+  /** Type-specific state for the client's puppet (animation, phase…). */
+  netState(): number[] { return []; }
+  applyNetState(_s: number[]): void { /* per type */ }
+  /** Puppet: placed by the host's snapshot. */
+  netPlace(x: number, y: number, z: number, heading: number, dt: number): void {
+    if (dt > 0) { this.vx = (x - this.x) / dt; this.vz = (z - this.z) / dt; }
+    this.x = x; this.y = y; this.z = z; this.heading = heading;
+    const p = this.host.ctx.player;
+    this.dist = Math.hypot(p.x - x, p.z - z);
+    this.syncBody();
+  }
+  /** Puppet: the host says it died. */
+  netDie(): void {
+    if (!this.alive) return;
+    this.alive = false; this.hp = 0;
+    this.die('bullet', 0, 1);
+  }
 
   /** Removes hitboxes (on death) — the body no longer blocks shots or the player. */
   protected dropColliders(): void {

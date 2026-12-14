@@ -9,7 +9,9 @@ export type SoundName =
   | 'explosion' | 'explosion_small' | 'grenade_pin' | 'grenade_bounce' | 'casing'
   | 'hit' | 'crit' | 'kill' | 'pickup' | 'hurt' | 'heartbeat' | 'armour_break'
   | 'whine' | 'rocket' | 'mortar' | 'incoming' | 'laser' | 'shield_hit' | 'beep' | 'helmet_ping'
-  | 'grenade_blast' | 'spoon';
+  | 'grenade_blast' | 'spoon'
+  | 'buzz' | 'rotor' | 'siren' | 'jet' | 'lock_beep' | 'lock_tone' | 'missile' | 'stinger' | 'fury' | 'wave_start'
+  | 'wave_clear' | 'card' | 'intro_hum' | 'boss_horn' | 'beam' | 'revive' | 'click';
 
 const SR = 44100; // full bandwidth: the crack of a shot lives above 8 kHz
 
@@ -274,7 +276,49 @@ function grenadeBlast(): Float32Array {
   return out;
 }
 
+/** Seamless loop: `fn(t)` sampled over `sec` seconds (choose frequencies with whole cycles). */
+function loopBuf(sec: number, fn: (t: number) => number): Float32Array {
+  const a = buf(sec);
+  for (let i = 0; i < a.length; i++) a[i] = fn(i / SR);
+  let m = 0; for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i]));
+  if (m > 0) for (let i = 0; i < a.length; i++) a[i] /= m;
+  return a;
+}
+/** Noise that loops seamlessly: the end cross-fades into the start. */
+function loopNoise(sec: number, lp: number): Float32Array {
+  const n = lowpass(noise(sec + 0.1, 100, 0.001), lp);
+  const len = Math.floor(sec * SR), fade = Math.floor(0.1 * SR);
+  const out = new Float32Array(len);
+  for (let i = 0; i < len; i++) out[i] = n[i];
+  for (let i = 0; i < fade; i++) { const k = i / fade; out[i] = n[i] * k + n[len + i] * (1 - k); }
+  let m = 0; for (let i = 0; i < len; i++) m = Math.max(m, Math.abs(out[i]));
+  for (let i = 0; i < len; i++) out[i] /= m || 1;
+  return out;
+}
+const TAU = Math.PI * 2;
+
 const SYNTH: Record<SoundName, () => Float32Array> = {
+  // drone swarm: four small rotors beating against each other (1 s loop, whole cycles)
+  buzz: () => { const n = loopNoise(1, 2400); return loopBuf(1, t => Math.sin(TAU * 180 * t) * 0.3 + Math.sin(TAU * 187 * t) * 0.3 + Math.sign(Math.sin(TAU * 90 * t)) * 0.12 + n[Math.floor(t * SR)] * 0.35); },
+  // gunship: heavy blade chop over a turbine whine
+  rotor: () => { const n = loopNoise(1, 700); return loopBuf(1, t => n[Math.floor(t * SR)] * (0.55 + 0.45 * Math.pow(Math.max(0, Math.sin(TAU * 12 * t)), 6)) + Math.sin(TAU * 440 * t) * 0.08); },
+  // air-raid style wail (rate rises with setRate)
+  siren: () => loopBuf(1, t => Math.sin(TAU * (520 * t + 40 * Math.sin(TAU * 2 * t) / (TAU * 2) * TAU)) * 0.7 + Math.sin(TAU * 1040 * t) * 0.15),
+  jet: () => { const a = lowpass(noise(3, 100, 0.2), t => 600 + 3000 * Math.exp(-Math.pow((t - 1.2) * 2.2, 2))); for (let i = 0; i < a.length; i++) { const t = i / SR; a[i] *= Math.exp(-Math.pow((t - 1.2) * 1.4, 2)); } return mix(3, [a, 1]); },
+  lock_beep: () => mix(0.09, [tone(0.08, 1800, 1800, 0.06, 'sq'), 0.4]),
+  lock_tone: () => loopBuf(0.5, t => Math.sign(Math.sin(TAU * 2400 * t)) * 0.3),
+  missile: () => mix(1.4, [highpass(noise(0.08, 0.02), 900), 0.8], [lowpass(noise(1.3, 0.5, 0.03), t => 3000 * Math.exp(-t * 1.5) + 400), 1]),
+  stinger: () => mix(1.1, [tone(1, 220, 220, 0.5, 'saw'), 0.3], [tone(1, 277, 277, 0.5, 'saw'), 0.25], [tone(1, 330, 330, 0.5, 'saw'), 0.25], [tone(0.8, 440, 440, 0.35), 0.4, 0.08]),
+  fury: () => mix(1.6, [tone(1.5, 55, 110, 0.7, 'saw'), 0.6], [lowpass(noise(1.4, 0.5, 0.2), 1200), 0.5], [tone(1.2, 220, 440, 0.5), 0.3, 0.2]),
+  wave_start: () => mix(1.8, [tone(1.6, 98, 98, 0.9, 'saw'), 0.5], [tone(1.6, 147, 147, 0.9, 'saw'), 0.35], [lowpass(noise(1.6, 0.6, 0.1), 400), 0.4]),
+  wave_clear: () => mix(1.4, [tone(0.4, 392, 392, 0.3), 0.5], [tone(0.5, 523, 523, 0.35), 0.5, 0.18], [tone(0.9, 659, 659, 0.5), 0.5, 0.36]),
+  card: () => mix(0.25, [tone(0.2, 1200, 1600, 0.06), 0.5], [click(3000, 0.02), 0.6]),
+  // studio intro: deep cinematic bass hum with a slow swell
+  intro_hum: () => { const a = loopBuf(4.5, t => (Math.sin(TAU * 41 * t) + Math.sin(TAU * 41.6 * t) * 0.8 + Math.sin(TAU * 82 * t) * 0.25) * Math.min(1, t / 1.2) * Math.min(1, (4.5 - t) / 1.2)); return mix(4.5, [a, 1], [lowpass(noise(4.4, 2, 1), 300), 0.25]); },
+  boss_horn: () => mix(3, [tone(2.8, 49, 46, 1.6, 'saw'), 0.6], [tone(2.8, 73.5, 69, 1.6, 'saw'), 0.4], [lowpass(noise(2.8, 1.2, 0.3), 250), 0.5]),
+  beam: () => loopBuf(1, t => Math.sin(TAU * 110 * t) * 0.4 + Math.sin(TAU * 220 * t + Math.sin(TAU * 6 * t) * 2) * 0.3 + Math.sign(Math.sin(TAU * 55 * t)) * 0.15),
+  revive: () => mix(0.8, [tone(0.6, 300, 900, 0.3), 0.5], [tone(0.5, 450, 1200, 0.25), 0.3, 0.1]),
+  click: () => mix(0.06, [click(2500, 0.03), 1]),
   grenade_blast: grenadeBlast,
   spoon: () => mix(0.3, [tone(0.22, 4100, 3700, 0.05), 0.5], [tone(0.18, 6300, 6000, 0.03), 0.25], [click(2500, 0.02), 0.8]),
   carbine: () => gunshot(CARBINE),

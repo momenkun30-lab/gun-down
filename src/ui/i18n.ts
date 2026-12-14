@@ -48,6 +48,39 @@ const EN = {
   'set.reduceCameraMotion': 'Reduce camera motion', 'set.invertY': 'Invert look Y',
   'set.aimAssist': 'Aim assist (touch / gamepad)', 'set.autoFire': 'Auto fire on target (touch / gamepad)',
   'set.crouchToggle': 'Crouch is a toggle',
+  // stage 3: menu
+  'menu.solo': 'Play solo', 'menu.coop': 'Wi-Fi co-op', 'menu.difficulty': 'Difficulty', 'menu.fps': 'Frame rate',
+  'diff.easy': 'Easy', 'diff.medium': 'Medium', 'diff.hard': 'Hard',
+  'diff.easy.d': 'Enemies 0.75x health and damage', 'diff.medium.d': 'Standard', 'diff.hard.d': 'Enemies 1.35x, faster waves',
+  'menu.mainMenu': 'Main menu', 'menu.restart': 'Restart', 'intro.skip': 'Tap to skip',
+  // co-op
+  'coop.title': 'Wi-Fi / hotspot co-op', 'coop.host': 'Host game', 'coop.join': 'Join game', 'coop.back': 'Back',
+  'coop.sameNet': 'Both phones must be on the same Wi-Fi or one phone\'s hotspot.',
+  'coop.hostStep1': '1. Let your partner scan this code', 'coop.hostStep2': '2. Then scan the code on their screen',
+  'coop.joinStep1': '1. Scan the host\'s code', 'coop.joinStep2': '2. Show this code to the host',
+  'coop.scan': 'Scan code', 'coop.paste': 'Paste code', 'coop.copy': 'Copy code', 'coop.copied': 'Copied',
+  'coop.connecting': 'Connecting…', 'coop.connected': 'Connected', 'coop.failed': 'Could not connect. Check both phones are on the same network and try again.',
+  'coop.start': 'Start mission', 'coop.waiting': 'Waiting for the host to start…', 'coop.cameraDenied': 'Camera unavailable: use Paste code instead.',
+  'coop.partnerDown': 'PARTNER DOWN · hold RELOAD near them to revive', 'coop.youDown': 'YOU ARE DOWN · wait for your partner',
+  'coop.reviving': 'REVIVING', 'coop.lost': 'Partner disconnected',
+  // waves and HUD
+  'wave.label': 'WAVE', 'wave.cleared': 'WAVE CLEARED', 'wave.incoming': 'INCOMING', 'wave.health': '+25 HEALTH · GRENADES RESTOCKED',
+  'wave.grenadesUnlocked': 'GRENADES UNLOCKED', 'wave.skylanceDrop': 'SKYLANCE SUPPLY DROP · find the beacon',
+  'wave.skylanceGot': 'SKYLANCE ACQUIRED · hold the crosshair on an aircraft to lock',
+  'hud.fury': 'FURY', 'hud.furyReady': 'FURY READY', 'hud.heat': 'HEAT', 'hud.score': 'SCORE', 'hud.lock': 'LOCKED', 'hud.locking': 'LOCKING',
+  'boss.name': 'SKYBREAKER', 'boss.phase': 'PHASE', 'boss.beam': 'BEAM! GET UNDER COVER', 'boss.core': 'CORE EXPOSED', 'boss.down': 'SKYBREAKER DOWN',
+  'alert.javelin': 'STRIKE JET! CLEAR THE CORRIDOR', 'alert.strafe': 'STRAFING RUN', 'alert.mule': 'DROPSHIP INBOUND',
+  // upgrades
+  'cards.title': 'FIELD UPGRADE', 'cards.sub': 'Choose one (keys 1-3 or tap)',
+  // results
+  'res.victory': 'AIRBASE HELD', 'res.defeat': 'MISSION FAILED', 'res.wave': 'Wave reached', 'res.kills': 'Kills',
+  'res.air': 'Aircraft downed', 'res.accuracy': 'Accuracy', 'res.crit': 'Crit rate', 'res.heat': 'Best HEAT', 'res.time': 'Time', 'res.score': 'Score',
+  // kills and HEAT feed
+  'kill.trooper': 'TROOPER', 'kill.rusher': 'RUSHER', 'kill.gunner': 'GUNNER', 'kill.pinwheel': 'PINWHEEL', 'kill.bulwark': 'BULWARK',
+  'kill.lobber': 'LOBBER', 'kill.gnat': 'GNAT', 'kill.vulture': 'VULTURE', 'kill.javelin': 'JAVELIN', 'kill.mule': 'MULE', 'kill.skybreaker': 'SKYBREAKER',
+  'heat.crit': 'HEADSHOT', 'heat.explosive': 'BLAST', 'heat.air': 'AIR KILL', 'heat.lock': 'SKYLANCE LOCK', 'heat.multi': 'MULTI KILL', 'heat.wave': 'WAVE BONUS',
+  'set.fpsNote': 'Frame rate cap', 'set.difficultyNote': 'Applies from the next mission',
+  'btn.fire2': '', 'keys.fury': 'FURY',
 };
 
 type Key = keyof typeof EN;
@@ -91,6 +124,33 @@ const AR: Record<Key, string> = {
   'set.reduceCameraMotion': 'تقليل حركة الكاميرا', 'set.invertY': 'عكس النظر العمودي',
   'set.aimAssist': 'مساعدة التصويب (لمس / يد تحكم)', 'set.autoFire': 'إطلاق تلقائي على الهدف (لمس / يد تحكم)',
   'set.crouchToggle': 'الانحناء بضغطة واحدة',
+  'menu.solo': 'لعب فردي', 'menu.coop': 'لعب جماعي عبر الواي فاي', 'menu.difficulty': 'مستوى الصعوبة', 'menu.fps': 'معدل الإطارات',
+  'diff.easy': 'سهل', 'diff.medium': 'وسط', 'diff.hard': 'صعب',
+  'diff.easy.d': 'صحة وضرر الأعداء ×0.75', 'diff.medium.d': 'قياسي', 'diff.hard.d': 'الأعداء ×1.35 وموجات أسرع',
+  'menu.mainMenu': 'القائمة الرئيسية', 'menu.restart': 'إعادة', 'intro.skip': 'المس للتخطي',
+  'coop.title': 'لعب جماعي عبر الواي فاي / الهوتسبوت', 'coop.host': 'إنشاء غرفة', 'coop.join': 'انضمام لغرفة', 'coop.back': 'رجوع',
+  'coop.sameNet': 'يجب أن يكون الجوالان على نفس الواي فاي أو على هوتسبوت أحدهما.',
+  'coop.hostStep1': '١. دع شريكك يمسح هذا الكود', 'coop.hostStep2': '٢. ثم امسح الكود الذي على شاشته',
+  'coop.joinStep1': '١. امسح كود المضيف', 'coop.joinStep2': '٢. اعرض هذا الكود على المضيف',
+  'coop.scan': 'مسح الكود', 'coop.paste': 'لصق الكود', 'coop.copy': 'نسخ الكود', 'coop.copied': 'تم النسخ',
+  'coop.connecting': 'جارٍ الاتصال…', 'coop.connected': 'تم الاتصال', 'coop.failed': 'تعذّر الاتصال. تأكد أن الجوالين على نفس الشبكة وحاول مجدداً.',
+  'coop.start': 'ابدأ المهمة', 'coop.waiting': 'بانتظار أن يبدأ المضيف…', 'coop.cameraDenied': 'الكاميرا غير متاحة: استخدم لصق الكود.',
+  'coop.partnerDown': 'شريكك سقط · اضغط تلقيم مطوّلاً بجانبه لإنعاشه', 'coop.youDown': 'لقد سقطت · انتظر شريكك',
+  'coop.reviving': 'جارٍ الإنعاش', 'coop.lost': 'انقطع اتصال الشريك',
+  'wave.label': 'الموجة', 'wave.cleared': 'تم تطهير الموجة', 'wave.incoming': 'قادمون', 'wave.health': '+25 صحة · أُعيدت تعبئة القنابل',
+  'wave.grenadesUnlocked': 'تم فتح القنابل اليدوية', 'wave.skylanceDrop': 'إسقاط إمدادات SKYLANCE · ابحث عن المنارة',
+  'wave.skylanceGot': 'حصلت على SKYLANCE · ثبّت التصويب على طائرة لقفل الهدف',
+  'hud.fury': 'غضب', 'hud.furyReady': 'الغضب جاهز', 'hud.heat': 'الحرارة', 'hud.score': 'النقاط', 'hud.lock': 'تم القفل', 'hud.locking': 'جارٍ القفل',
+  'boss.name': 'سكاي بريكر', 'boss.phase': 'المرحلة', 'boss.beam': 'شعاع! احتمِ فوراً', 'boss.core': 'النواة مكشوفة', 'boss.down': 'سقط سكاي بريكر',
+  'alert.javelin': 'نفاثة هجومية! ابتعد عن الممر', 'alert.strafe': 'رشق جوي', 'alert.mule': 'طائرة إنزال قادمة',
+  'cards.title': 'ترقية ميدانية', 'cards.sub': 'اختر واحدة (المفاتيح 1-3 أو المس)',
+  'res.victory': 'صمدت القاعدة', 'res.defeat': 'فشلت المهمة', 'res.wave': 'الموجة', 'res.kills': 'القتلى',
+  'res.air': 'طائرات أُسقطت', 'res.accuracy': 'الدقة', 'res.crit': 'نسبة الحرجة', 'res.heat': 'أعلى حرارة', 'res.time': 'الوقت', 'res.score': 'النقاط',
+  'kill.trooper': 'جندي', 'kill.rusher': 'مقتحم', 'kill.gunner': 'رشاش ثقيل', 'kill.pinwheel': 'لغم دوّار', 'kill.bulwark': 'دبابة حوامة',
+  'kill.lobber': 'هاون', 'kill.gnat': 'درون', 'kill.vulture': 'حوامة مسلحة', 'kill.javelin': 'نفاثة', 'kill.mule': 'طائرة إنزال', 'kill.skybreaker': 'سكاي بريكر',
+  'heat.crit': 'رأسية', 'heat.explosive': 'انفجار', 'heat.air': 'إسقاط جوي', 'heat.lock': 'قفل SKYLANCE', 'heat.multi': 'قتل متعدد', 'heat.wave': 'مكافأة الموجة',
+  'set.fpsNote': 'حد معدل الإطارات', 'set.difficultyNote': 'يُطبَّق من المهمة التالية',
+  'btn.fire2': '', 'keys.fury': 'غضب',
 };
 
 const TABLE: Record<Lang, Record<Key, string>> = { en: EN, ar: AR };
@@ -99,6 +159,8 @@ const listeners: ((l: Lang) => void)[] = [];
 
 export type I18nKey = Key;
 export function t(key: Key): string { return TABLE[lang][key] ?? EN[key]; }
+/** For keys built at runtime (kill names, difficulty ids). */
+export function tk(key: string): string { return (TABLE[lang] as Record<string, string>)[key] ?? (EN as Record<string, string>)[key] ?? key; }
 export function getLang(): Lang { return lang; }
 
 /** Default: the saved choice, else Arabic when the device language is Arabic. */

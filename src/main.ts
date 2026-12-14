@@ -1,4 +1,5 @@
-// GUN DOWN — stage 1 entry: Airbase KESTREL, player movement, lighting, touch controls.
+// GUN DOWN entry: studio intro, main menu, solo and Wi-Fi co-op missions on Airbase KESTREL
+// (10-wave ASSAULT with the SKYBREAKER boss), HEAT / FURY / field upgrades, results.
 import * as THREE from 'three';
 import layoutJson from './world/kestrel-layout.json';
 import type { WorldLayout } from './world/layout-types';
@@ -18,6 +19,7 @@ import { WorldView } from './world/world-view';
 import { Environment, LIGHTING_STATES, type LightingName } from './world/environment';
 import { Props } from './world/props';
 import { Dust } from './fx/dust';
+import { DustShafts } from './fx/shafts';
 import { Player } from './player/player';
 import { CameraRig } from './player/camera-rig';
 import { Overlays } from './ui/overlays';
@@ -38,6 +40,18 @@ import { GROUP_WORLD } from './world/physics';
 import type { Damageable } from './combat/types';
 import { WEAPONS } from './combat/weapon-defs';
 import { SettingsPanel } from './ui/settings-panel';
+import { LocalTarget } from './combat/target';
+import { DIFFICULTY } from './game/difficulty';
+import { Heat, TIERS } from './game/heat';
+import { defaultMods, Upgrades, UPGRADES } from './game/upgrades';
+import { Director, WAVES, type WaveDef } from './game/director';
+import { StageHud, type Tracked } from './ui/hud3';
+import { Cards, CoopScreen, Intro, MainMenu, Results, type RunStats } from './ui/screens';
+import { tk } from './ui/i18n';
+import { Link, isLinkCode } from './net/link';
+import { qrCanvas, Scanner } from './net/qr';
+import { Coop } from './net/coop';
+import type { Enemy } from './enemies/enemy';
 
 const layout = layoutJson as unknown as WorldLayout;
 const params = new URLSearchParams(location.search);
@@ -47,6 +61,8 @@ const DEBUG = (params.has('debug') && params.get('debug') !== '0') || HASH === '
 const FORCE_TOUCH = params.get('touch') === '1';
 
 blockBrowserGestures();
+
+let switchLangRef: (l: 'ar' | 'en') => void = () => {};
 
 async function boot(): Promise<void> {
   const canvas = document.getElementById('view') as HTMLCanvasElement;
@@ -105,6 +121,8 @@ async function boot(): Promise<void> {
   const nav = new NavGrid(layout, layout.colliders, 0.4);
   const dust = new Dust(tier.dustCount, renderer.getPixelRatio());
   scene.add(dust.points);
+  const shafts = new DustShafts();
+  scene.add(shafts.group);
 
   // ---------------------------------------------------------------- player + input
   overlays.progress(0.7, t('boot.weapons'));
@@ -149,7 +167,9 @@ async function boot(): Promise<void> {
   const ctx = {
     physics, player, fx, audio, nav, layout, settings, camera, scene, feel, targets,
     hits: new HitRegistry(), tokens: new AttackTokens(3), time: 0, shadows: shadows && tier.tier === 'HIGH', tierSoldierCap: soldierCap,
+    mods: defaultMods(), difficulty: DIFFICULTY[settings.value.difficulty], enemyTimeScale: 1, players: [], visualOnly: false,
   } as unknown as CombatCtx;
+  const mods = ctx.mods;
   const health = new PlayerHealth({
     onDamage(amount, fromX, fromZ, broke) {
       const dx = fromX - player.x, dz = fromZ - player.z;
@@ -162,13 +182,18 @@ async function boot(): Promise<void> {
     },
     onDeath() {
       player.frozen = true;
-      hud.setDead(true, enemies.kills);
       touch.releaseAll();
       if (document.pointerLockElement) document.exitPointerLock();
       feel.vibrate(300, 1);
+      // solo: mission failed (results after a beat); test range: the old death screen
+      if (mode === 'menu' || !director.enabled) hud.setDead(true, enemies.kills);
+      else setTimeout(() => { if (health.dead) endMission(false); }, 1400);
     },
+    onSecondWind() { hud.alert('alert.armour'); stageHud.showBanner('SECOND WIND', '+50', '', 1.6); audio.play('revive', 'ui', 1); },
   });
   ctx.health = health;
+  const localTarget = new LocalTarget(player, health);
+  ctx.players.push(localTarget);
   const proj = new Projectiles(ctx);
   ctx.proj = proj;
   scene.add(proj.root);
@@ -182,7 +207,9 @@ async function boot(): Promise<void> {
   const skirmish = new Skirmish(enemies, layout, player, soldierCap);
   skirmish.enabled = !DEBUG;
   ctx.noise = (x, z, r) => enemies.noise(x, z, r);
-  ctx.onKill = (_t, _crit, kind) => {
+  ctx.onKill = (target, crit, kind) => {
+    const e = target as unknown as Enemy;
+    if (e.type) heat.kill(e.type, ctx.time, { crit, air: e.air, explosive: kind === 'explosion' }, tk);
     audio.play('kill', 'ui', 0.4);
     feel.stop(55);
     feel.vibrate(35, 0.6);
@@ -205,14 +232,22 @@ async function boot(): Promise<void> {
       const r = t.damage(damage * f, 'body', 'explosion', dx / l, dy / l, dz / l, fromPlayer);
       if (r.killed && fromPlayer && t.team === 'enemy') ctx.onKill(t, false, 'explosion');
     }
-    const px = player.x - x, py = player.y + 1 - y, pz = player.z - z;
-    const pd = Math.hypot(px, py, pz);
-    if (pd < radius && !health.dead) {
-      let f = 1 - pd / radius;
-      eyeRay.set(px / pd, py / pd, pz / pd);
-      if (physics.rayDistance(x, y + 0.2, z, eyeRay.x, eyeRay.y, eyeRay.z, pd - 0.4, undefined, GROUP_WORLD) >= 0) f *= 0.3;
-      health.damage(damage * f * (fromPlayer ? 0.6 : 0.85), x, z);
+    for (const tp of ctx.players) {
+      if (tp.dead || (fromPlayer && coop)) continue; // co-op: no friendly fire
+      const qx = tp.x - x, qy = tp.y + 1 - y, qz = tp.z - z, qd = Math.hypot(qx, qy, qz);
+      if (qd >= radius) continue;
+      let f = 1 - qd / radius;
+      eyeRay.set(qx / qd, qy / qd, qz / qd);
+      if (physics.rayDistance(x, y + 0.2, z, eyeRay.x, eyeRay.y, eyeRay.z, qd - 0.4, undefined, GROUP_WORLD) >= 0) f *= 0.3;
+      tp.damage(damage * f * (fromPlayer ? 0.6 : 0.85 * ctx.difficulty.dmg), x, z);
     }
+    blastFeel(x, y, z, radius, scale);
+    enemies.noise(x, z, 50);
+    enemies.checkDeaths();
+  };
+  /** Camera shake, directional jolt and vibration for a blast near this player. */
+  const blastFeel = (x: number, y: number, z: number, radius: number, scale: number) => {
+    const pd = Math.hypot(player.x - x, player.y + 1 - y, player.z - z);
     const near = Math.max(0, 1 - pd / (radius * 5)) * Math.min(1, scale * 0.7);
     feel.addShake(near);
     if (near > 0.02 && pd > 0.01) {
@@ -222,9 +257,10 @@ async function boot(): Promise<void> {
       rig.jolt(bx * rX + bz * rZ, bx * fX + bz * fZ, Math.min(0.12, near * 0.14));
     }
     if (pd < radius * 3) feel.vibrate(80, 0.8);
-    enemies.noise(x, z, 50);
-    enemies.checkDeaths();
   };
+  const realExplode = ctx.explode;
+  // co-op client: explosions are the host's (replayed through the effect stream)
+  ctx.explode = (...a) => { if (!ctx.visualOnly) realExplode(...a); };
   const arsenal = new Arsenal(ctx, vm, input, proj, {
     hitMarker(kind) {
       hud.hit(kind);
@@ -235,7 +271,10 @@ async function boot(): Promise<void> {
   });
   hud.setAmmo(WEAPONS.carbine.name, WEAPONS.carbine.magazine, WEAPONS.carbine.reserve, arsenal.grenades);
   const pickups = new Pickups(ctx, () => arsenal.ammoFraction());
-  pickups.onPickup = kind => { if (kind === 'ammo') arsenal.addAmmo(); };
+  pickups.onPickup = kind => {
+    if (kind === 'ammo') arsenal.addAmmo();
+    if (kind === 'skylance') { arsenal.unlockSkylance(); stageHud.showBanner('SKYLANCE', t('wave.skylanceGot'), '', 3.5); }
+  };
   scene.add(pickups.root);
   enemies.onDeath = e => {
     const soldier = e.type === 'trooper' || e.type === 'rusher' || e.type === 'gunner';
@@ -243,6 +282,280 @@ async function boot(): Promise<void> {
   };
   const explosiveProps = new ExplosiveProps(ctx, world);
   const assist = new AimAssist(physics);
+
+  // ---------------------------------------------------------------- stage 3: game systems
+  const heat = new Heat();
+  const upgrades = new Upgrades();
+  const director = new Director(enemies, layout, () => ctx.players, () => ctx.difficulty);
+  director.enabled = false;
+  const stageHud = new StageHud(hud.el);
+  const menu = new MainMenu(uiRoot);
+  const coopScreen = new CoopScreen(uiRoot);
+  const cards = new Cards(uiRoot);
+  const results = new Results(uiRoot);
+  type Mode = 'menu' | 'solo' | 'host' | 'client';
+  let mode: Mode = 'menu';
+  let coop: Coop | null = null;
+  let missionTime = 0;
+  let ended = false;
+  let slowmo = 0;
+  let hostPicked = true, clientPicked = true;
+  const scanner = new Scanner();
+  arsenal.lockables = () => enemies.enemies as unknown as Iterable<Enemy & { lockHit: boolean }>;
+
+  const furyBase = { fireRate: 1 };
+  heat.onFury = on => {
+    if (on) {
+      furyBase.fireRate = mods.fireRate;
+      mods.fireRate *= 1.5; mods.infiniteMag = true;
+      if (!ctx.visualOnly) ctx.enemyTimeScale = 0.4;
+      audio.play('fury', 'ui', 1);
+      stageHud.showBanner('', 'FURY', '', 1.4, true);
+      feel.vibrate(120, 1);
+    } else {
+      mods.fireRate = furyBase.fireRate; mods.infiniteMag = false;
+      ctx.enemyTimeScale = 1;
+    }
+  };
+  heat.onTier = (tier, up) => { if (up && tier > 0) { audio.play('stinger', 'ui', 0.7, 0.8 + tier * 0.1); stageHud.showBanner('HEAT', getLang() === 'ar' ? TIERS[tier].ar : TIERS[tier].name, `×${TIERS[tier].mul}`, 1.4); } };
+  heat.onFuryReady = () => { audio.play('stinger', 'ui', 0.6, 1.4); hud.alert('hud.furyReady'); };
+  const activateFury = () => {
+    if (mode === 'menu' || health.dead || health.downed) return;
+    if (mode === 'client') coop?.requestFury(); else heat.activateFury();
+  };
+  stageHud.onFuryTap = activateFury;
+
+  enemies.onAir = (e, locked) => {
+    if (mode === 'client') return;
+    if (locked) heat.add(e.type === 'javelin' ? 600 : 120, tk('heat.lock'));
+  };
+  enemies.onSpawn = e => {
+    if (e.type === 'javelin') hud.alert('alert.javelin', true);
+    if (e.type === 'mule') hud.alert('alert.mule');
+  };
+  enemies.onPhase = p => { bossPhase(p); coop?.sendBossPhase(p); };
+  enemies.onBossDefeated = () => {
+    stageHud.showBanner('', t('boss.down'), '', 4);
+    heat.add(1000, tk('kill.skybreaker'));
+    slowmo = 3.2;
+    loop.timeScale = 0.3;
+    setTimeout(() => { director.state = 'victory'; endMission(true); }, 5200);
+  };
+
+  const bossPhase = (p: 1 | 2 | 3) => {
+    stageHud.showBanner(t('boss.name'), `${t('boss.phase')} ${p}`, p === 3 ? t('boss.beam') : '', 3, p === 3);
+    if (p === 3) env.stormTarget = 1;
+  };
+
+  const waveName = (w: WaveDef) => getLang() === 'ar' ? w.ar : w.name;
+  /** Wave start on this phone: banner, lighting, unlocks (host: from the director; client: from the host). */
+  const onWaveStartLocal = (w: WaveDef, crate: [number, number] | null) => {
+    let extra = '';
+    if (w.n === 1) arsenal.grenadesLocked = true;
+    if (w.unlock === 'grenades') { arsenal.grenadesLocked = false; arsenal.restockGrenades(); extra = t('wave.grenadesUnlocked'); }
+    if (w.unlock === 'skylance' && crate) { pickups.dropCrate(crate[0], crate[1]); extra = t('wave.skylanceDrop'); }
+    if (w.boss) { env.stormTarget = 0; }
+    stageHud.showBanner(`${t('wave.label')} ${w.n}`, waveName(w), extra, 3.4, !!w.boss);
+    audio.play(w.boss ? 'boss_horn' : 'wave_start', 'ui', 0.8);
+    env.setLightingState(w.light, 5);
+  };
+  const onWaveClearedLocal = (w: WaveDef) => {
+    health.heal(25, 0);
+    if (health.downed) { health.revive(30); player.frozen = false; }
+    arsenal.restockGrenades(upgrades.grenadeRestock);
+    stageHud.showBanner(t('wave.cleared'), waveName(w), t('wave.health'), 2.4);
+    audio.play('wave_clear', 'ui', 0.8);
+  };
+  const openCards = () => {
+    const choices = upgrades.draw(3);
+    if (!choices.length) { if (mode === 'client') coop?.sendPicked(); else hostPicked = true; return; }
+    if (document.pointerLockElement) document.exitPointerLock();
+    touch.releaseAll();
+    // solo: the battle pauses while choosing; co-op keeps the shared world running
+    if (mode === 'solo') setPaused(true);
+    cards.open(choices);
+  };
+  cards.onPick = id => {
+    upgrades.apply(id, { mods, arsenal, health, player, heat, pickups });
+    audio.play('card', 'ui', 0.8);
+    if (mode === 'client') { coop?.sendPicked(); return; }
+    hostPicked = true;
+    if (mode === 'solo') setPaused(false);
+    if (!touchMode && !DEBUG) kbm.requestLock();
+  };
+
+  director.onWaveStart = w => {
+    let crate: [number, number] | null = null;
+    if (w.unlock === 'skylance') {
+      // the supply drop lands at the drop point nearest the players (at least 8 m away)
+      let best = layout.supplyDrops[0], bd = Infinity;
+      for (const d of layout.supplyDrops) { const dist = Math.hypot(d.pos.x - player.x, d.pos.z - player.z); if (dist > 8 && dist < bd) { bd = dist; best = d; } }
+      crate = [best.pos.x, best.pos.z];
+    }
+    onWaveStartLocal(w, crate);
+    coop?.sendWave(w.n, 'start', crate);
+  };
+  director.onWaveCleared = w => {
+    onWaveClearedLocal(w);
+    heat.add(120 * w.n, tk('heat.wave'));
+    coop?.sendWave(w.n, 'cleared', null);
+    hostPicked = false; clientPicked = !coop;
+    setTimeout(() => { if (mode === 'solo' || mode === 'host') { openCards(); coop?.sendCards(); } }, 2200);
+  };
+
+  /** Starts a mission: solo, or as the co-op host / client. */
+  const startMission = (m: 'solo' | 'host' | 'client', diff = settings.value.difficulty) => {
+    mode = m;
+    ctx.difficulty = DIFFICULTY[diff];
+    resetGame();
+    Object.assign(mods, defaultMods());
+    upgrades.reset();
+    heat.reset();
+    ctx.enemyTimeScale = 1; loop.timeScale = 1; slowmo = 0;
+    env.stormTarget = 0; env.setLightingState('afternoon', 0);
+    arsenal.grenadesLocked = true;
+    missionTime = 0; ended = false;
+    hostPicked = clientPicked = true;
+    ctx.visualOnly = m === 'client';
+    enemies.puppets = m === 'client';
+    skirmish.enabled = false;
+    director.reset();
+    director.enabled = m !== 'client';
+    if (m !== 'client') director.begin(1);
+    if (m === 'host') coop?.sendStart(diff);
+    health.onDown = coop ? () => !coop!.partner.dead && !coop!.partner.downed && coop!.link.open : null;
+    menu.close(); coopScreen.close(); results.close(); cards.close();
+    startGame();
+  };
+
+  /** Results screen (victory or defeat); the co-op host tells the partner. */
+  const endMission = (victory: boolean) => {
+    if (ended || mode === 'menu') return;
+    ended = true;
+    director.enabled = false;
+    loop.timeScale = 1;
+    const shared = { wave: director.wave, kills: enemies.kills, air: enemies.airKills, bestTier: heat.bestTier, time: missionTime, score: heat.score };
+    if (mode === 'host') coop?.sendEnd(victory, shared);
+    showResults(victory, shared);
+  };
+  const showResults = (victory: boolean, s: { wave: number; kills: number; air: number; bestTier: number; time: number; score: number }) => {
+    ended = true;
+    const stats: RunStats = { victory, ...s, shots: arsenal.shotsFired, hits: arsenal.shotsHit, crits: arsenal.critHits };
+    if (document.pointerLockElement) document.exitPointerLock();
+    touch.releaseAll();
+    hud.setDead(false);
+    setPaused(true);
+    results.open(stats);
+  };
+
+  /** Back to the main menu: everything stops and clears. */
+  const toMenu = (tellPartner = true) => {
+    if (tellPartner && mode === 'host') coop?.sendMenu();
+    mode = 'menu';
+    director.enabled = false; director.reset();
+    enemies.clear(); proj.clear(); pickups.clear(); fx.clear();
+    loop.timeScale = 1; ctx.enemyTimeScale = 1; env.stormTarget = 0;
+    ctx.visualOnly = false; enemies.puppets = false;
+    if (coop) { coop.dispose(); coop = null; }
+    health.onDown = null;
+    results.close(); cards.close(); coopScreen.close();
+    overlays.hide(overlays.pause);
+    hud.setDead(false);
+    started = false;
+    setPaused(true);
+    if (document.pointerLockElement) document.exitPointerLock();
+    menu.open();
+  };
+  results.onRestart = () => {
+    if (mode === 'client') return; // the host restarts for both
+    startMission(mode === 'host' ? 'host' : 'solo');
+  };
+  results.onMenu = () => toMenu();
+
+  // ---- menu
+  menu.show(settings.value.difficulty, settings.value.fpsCap);
+  menu.onSolo = () => { requestImmersive(touchMode); audio.unlock(); startMission('solo'); };
+  menu.onCoop = () => { audio.unlock(); menu.close(); coopScreen.choose(); coopScreen.open(); };
+  menu.onSettings = () => panel.open();
+  menu.onDifficulty = d => settings.update({ difficulty: d });
+  menu.onFps = f => { settings.update({ fpsCap: f }); loop.maxFps = f; };
+  menu.onLanguage = () => switchLangRef(getLang() === 'ar' ? 'en' : 'ar');
+
+  // ---- co-op connection screen
+  const coopHooks = {
+    onStart: (d: 'easy' | 'medium' | 'hard') => { requestImmersive(touchMode); startMission('client', d); },
+    onWave: (n: number, phase: 'start' | 'cleared', crate: [number, number] | null) => {
+      const w = WAVES[n - 1];
+      director.wave = n;
+      if (phase === 'start') onWaveStartLocal(w, crate); else onWaveClearedLocal(w);
+    },
+    onBossPhase: (p: 1 | 2 | 3) => bossPhase(p),
+    onCards: () => openCards(),
+    onEnd: (v: boolean, s: { wave: number; kills: number; air: number; bestTier: number; time: number; score: number }) => showResults(v, s),
+    onMenu: () => toMenu(false),
+    onPicked: () => { clientPicked = true; },
+    onRevived: () => { player.frozen = false; stageHud.setCoop(''); audio.play('revive', 'ui', 1); },
+    onLost: () => {
+      hud.alert('coop.lost', true);
+      if (mode === 'client') { setTimeout(() => toMenu(false), 1500); return; }
+      // the host carries on alone
+      if (coop) { coop.dispose(); coop = null; }
+      health.onDown = null;
+      if (health.downed) { health.revive(30); player.frozen = false; }
+      clientPicked = true;
+      if (mode === 'host') mode = 'solo';
+    },
+    onRemoteBlast: (x: number, y: number, z: number, scale: number) => blastFeel(x, y, z, 6, scale),
+  };
+  const coopFail = (e: unknown) => { console.warn('co-op', e); coopScreen.setStatus(t('coop.failed'), true); };
+  let link: Link | null = null;
+  const beginCoop = (l: Link) => {
+    coop = new Coop(l, ctx, enemies, player, health, arsenal, heat, director, input, coopHooks);
+    coopScreen.connected(l.role === 'host');
+    audio.play('card', 'ui', 0.8);
+  };
+  const scanInto = async (accept: (s: string) => boolean): Promise<string> => {
+    const video = coopScreen.video, canvas = coopScreen.scanCanvas;
+    if (!video || !canvas) throw new Error('no scanner');
+    (video.parentElement as HTMLElement).classList.add('on');
+    try { return await scanner.start(video, canvas, accept); }
+    catch (e) { coopScreen.setStatus(t('coop.cameraDenied'), true); throw e; }
+    finally { (video.parentElement as HTMLElement).classList.remove('on'); }
+  };
+  coopScreen.onBack = () => { scanner.stop(); link?.close(); link = null; coopScreen.close(); menu.open(); };
+  coopScreen.onHost = async () => {
+    try {
+      link?.close();
+      link = new Link('host');
+      coopScreen.setStatus(t('coop.connecting'));
+      const code = await link.createOffer();
+      coopScreen.showCode('host', qrCanvas(code), code, true);
+      coopScreen.setStatus('');
+      const l = link;
+      l.onOpen = () => beginCoop(l);
+      const answer = async (c: string) => { try { await l.acceptAnswer(c); coopScreen.setStatus(t('coop.connecting')); } catch (e) { coopFail(e); } };
+      coopScreen.onScan = () => { void scanInto(s => s.startsWith('GD1J.')).then(answer).catch(() => {}); };
+      coopScreen.onPaste = c => { if (isLinkCode(c)) void answer(c); };
+    } catch (e) { coopFail(e); }
+  };
+  coopScreen.onJoin = () => {
+    link?.close();
+    const l = new Link('join');
+    link = l;
+    l.onOpen = () => beginCoop(l);
+    coopScreen.showCode('join', null, '', true);
+    const offer = async (c: string) => {
+      try {
+        coopScreen.setStatus(t('coop.connecting'));
+        const code = await l.acceptOffer(c);
+        coopScreen.showCode('join', qrCanvas(code), code, false);
+        coopScreen.setStatus('');
+      } catch (e) { coopFail(e); }
+    };
+    coopScreen.onScan = () => { void scanInto(s => s.startsWith('GD1H.')).then(offer).catch(() => {}); };
+    coopScreen.onPaste = c => { if (isLinkCode(c)) void offer(c); };
+  };
+  coopScreen.onStart = () => { if (coop?.isHost) startMission('host'); };
   let adsBlend = 0;
   let lastCritAlert = 0;
   let heartbeat = 0;
@@ -268,6 +581,8 @@ async function boot(): Promise<void> {
     touch.clearAds();
     hud.setDead(false);
     hud.setKills(0, 0, true);
+    player.speedMul = 1; player.slideCooldownMul = 1;
+    pickups.clear();
     adsBlend = 0; heartbeat = 0;
     started = true;
     setPaused(false);               // the 60 Hz simulation runs again
@@ -275,7 +590,7 @@ async function boot(): Promise<void> {
     if (!touchMode && !DEBUG) kbm.requestLock();
     canvas.focus();
   };
-  const restart = resetGame;
+  const restart = () => { if (director.enabled && (mode === 'solo' || mode === 'host')) startMission(mode); else resetGame(); };
 
   // language: Arabic / English, switchable from the start and pause screens and in settings
   const switchLang = (l: 'ar' | 'en') => { if (l !== getLang()) setLang(l); };
@@ -286,9 +601,12 @@ async function boot(): Promise<void> {
     panel.showLang(l);
   });
   overlays.onLanguage = () => switchLang(getLang() === 'ar' ? 'en' : 'ar');
+  switchLangRef = switchLang;
+  onLangChange(() => { stageHud.refreshText(); results.render(); menu.show(settings.value.difficulty, settings.value.fpsCap); });
   panel.onLang = switchLang;
   panel.showLang(getLang());
   hud.onRestart = restart;
+  overlays.onMainMenu = () => toMenu();
   // audio may only start from a user gesture
   const unlockAudio = () => audio.unlock();
   window.addEventListener('pointerdown', unlockAudio, { capture: true });
@@ -297,6 +615,8 @@ async function boot(): Promise<void> {
   // ---------------------------------------------------------------- game state
   let started = false;
   let paused = true;
+  /** Co-op pause: the menu shows but the shared world keeps running. */
+  let pausedOverlayOnly = false;
   const lookScratch = new Float32Array(4);
 
   const portraitBlocked = () => touchMode && window.innerHeight > window.innerWidth;
@@ -312,19 +632,21 @@ async function boot(): Promise<void> {
     canvas.focus();
   };
   const pauseGame = () => {
-    if (!started || paused) return;
+    if (!started || paused || ended) return;
+    if (cards.isOpen) return;
+    if (coop) { input.releaseSource(Source.KeyboardMouse); touch.releaseAll(); overlays.show(overlays.pause); pausedOverlayOnly = true; return; }
     setPaused(true);
     overlays.show(overlays.pause);
   };
 
-  overlays.onStart = () => { requestImmersive(touchMode); startGame(); };
-  overlays.onResume = () => startGame();
+  overlays.onStart = () => { requestImmersive(touchMode); startMission('solo'); };
+  overlays.onResume = () => { pausedOverlayOnly = false; startGame(); };
   overlays.onSettings = () => panel.open();
   touch.onSettings = () => { pauseGame(); panel.open(); };
   touch.onFirstTouch = () => requestImmersive(true);
   panel.onClose = () => panel.close();
   panel.onTier = (t: Tier) => { storeTier(t); const u = new URL(location.href); u.searchParams.delete('tier'); location.href = u.toString(); };
-  kbm.onUnlock = () => { if (!DEBUG && !health.dead) pauseGame(); };
+  kbm.onUnlock = () => { if (!DEBUG && !health.dead && !cards.isOpen && !ended) pauseGame(); };
   canvas.addEventListener('click', () => { if (started && !paused && !touchMode && !kbm.locked && !health.dead) kbm.requestLock(); });
 
   // a touch anywhere switches to touch mode (e.g. a touchscreen laptop)
@@ -346,6 +668,8 @@ async function boot(): Promise<void> {
   window.addEventListener('orientationchange', () => setTimeout(checkOrientation, 120));
   document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
 
+  const tracked: Tracked[] = [];
+
   // ---------------------------------------------------------------- perf
   let fps = 60, frameMs = 16.7;
   const perf = (): PerfSample => ({
@@ -366,7 +690,9 @@ async function boot(): Promise<void> {
         else if (started && paused && !panel.isOpen) startGame();
       }
       input.takeLook(lookScratch);
-      if (!paused && !health.dead) {
+      if (input.wasPressed('fury')) activateFury();
+      if (pausedOverlayOnly) { lookScratch.fill(0); }
+      if (!paused && !health.dead && !health.downed && !pausedOverlayOnly) {
         player.applyLook(lookScratch[0], lookScratch[1]);
         enemies.aimPoints(assist.points);
         const assisted = input.lastSource === Source.Touch || input.lastSource === Source.Gamepad;
@@ -377,14 +703,24 @@ async function boot(): Promise<void> {
       // hit-stop: the world nearly freezes for a few frames on a kill
       if (feel.hitStop > 0) { feel.hitStop -= dt; dt *= 0.08; }
       ctx.time += dt;
+      if (mode !== 'menu' && !ended) missionTime += dt;
       player.noSprint = arsenal.fireBlocksSprint;
+      player.frozen = health.dead || health.downed || pausedOverlayOnly;
       player.tick(dt);
       // combat runs inside a guard: an error is shown on screen (phones have no console) and the
       // base stays playable
       try {
-        arsenal.tick(dt, player.x, player.y + player.eye, player.z, player.yaw, player.pitch, started && !health.dead);
+        arsenal.tick(dt, player.x, player.y + player.eye, player.z, player.yaw, player.pitch, started && !health.dead && !health.downed && !pausedOverlayOnly && !cards.isOpen);
         arsenal.update();
         if (started && !health.dead) skirmish.update(dt);
+        if (started && !ended && hostPicked && clientPicked) director.update(dt);
+        // between waves: next wave once both players picked their upgrade
+        if (director.state === 'cleared' && hostPicked && clientPicked && !cards.isOpen && director.t > 2.4) {
+          if (director.wave < 10) director.begin(director.wave + 1);
+        }
+        heat.update(dt);
+        // co-op: both players down = mission failed (host decides)
+        if (coop && mode === 'host' && health.downed && coop.partner.downed && !ended) endMission(false);
         enemies.update(dt);
         proj.update(dt);
         explosiveProps.update(dt);
@@ -394,7 +730,7 @@ async function boot(): Promise<void> {
       physics.world.step();
       if (first) input.consumeEdges();
     },
-    afterTicks() { /* stage 3: director / waves */ },
+    afterTicks() { /* the director runs inside tick() */ },
     render(alpha, frameDt) {
       renderer.info.reset();
       // aiming down sights zooms the world camera
@@ -406,12 +742,15 @@ async function boot(): Promise<void> {
       camPos.copy(camera.position);
       env.update(frameDt, camPos);
       dust.update(loop.frameCount / 60, camPos, env.params.dustColor, env.params.dustOpacity);
+      shafts.update(loop.frameCount / 60, camPos, env.sunDirection, env.params.dustColor, env.params.dustOpacity);
       vm.update(frameDt, {
         lookYaw: lookScratch[0] + lookScratch[2], lookPitch: lookScratch[1] + lookScratch[3],
         speed: Math.hypot(player.vx, player.vz), grounded: player.groundedStable, sprinting: player.sprinting,
         ads: arsenal.ads, adsTime: WEAPONS[arsenal.current].adsTime, crouched: player.crouched,
       });
+      if (slowmo > 0) { slowmo -= frameDt; if (slowmo <= 0) loop.timeScale = 1; }
       try {
+        coop?.update(frameDt);
         enemies.render(frameDt);
         fx.setViewport(renderer.domElement.height, camera.fov);
         fx.update(frameDt);
@@ -437,6 +776,31 @@ async function boot(): Promise<void> {
       if (hudT <= 0) { hudT = 0.1; hud.setVitals(health.health, health.armour); hud.setKills(enemies.kills, enemies.alive); }
       hud.setCrosshair(arsenal.spreadNow, camera.fov, window.innerHeight, adsBlend > 0.6, arsenal.onTarget || assist.closeness > 0.6);
       hud.setReload(arsenal.state === 'reloading' ? arsenal.reloadProgress : 0);
+      // stage 3 HUD
+      if (mode !== 'menu') {
+        const boss = enemies.boss && !enemies.boss.defeated ? { name: t('boss.name'), frac: enemies.boss.phaseFrac, phase: enemies.boss.phase, warn: enemies.boss.beamWarning ? t('boss.beam') : enemies.boss.coreExposed ? t('boss.core') : '' } : null;
+        stageHud.update(frameDt, heat, boss);
+        stageHud.setWave(director.wave, mode === 'client' ? (coop?.clientRemaining ?? 0) : director.state === 'active' ? director.remaining : 0);
+        tracked.length = 0;
+        for (const e of enemies.enemies) {
+          if (!e.alive) continue;
+          if (e.type === 'skybreaker') tracked.push({ x: e.x, y: e.y, z: e.z, kind: 'boss' });
+          else if (e.air) tracked.push({ x: e.x, y: e.y, z: e.z, kind: 'air' });
+          else if (e.marked) tracked.push({ x: e.x, y: e.y + 2.2, z: e.z, kind: 'marked' });
+        }
+        if (pickups.crateActive) { const c = pickups.cratePos; tracked.push({ x: c.x, y: 1.5, z: c.z, kind: 'beacon' }); }
+        if (coop) tracked.push({ x: coop.partner.x, y: coop.partner.y + 2.1, z: coop.partner.z, kind: 'partner' });
+        stageHud.updateTracked(tracked, camera, window.innerWidth, window.innerHeight);
+        stageHud.setLock(arsenal.current === 'skylance' ? arsenal.lockTarget : null, arsenal.lockProgress, arsenal.locked, camera, window.innerWidth, window.innerHeight);
+        if (coop) {
+          if (health.downed) stageHud.setCoop('coop.youDown');
+          else if (coop.partner.downed) stageHud.setCoop(coop.reviveT > 0 ? 'coop.reviving' : 'coop.partnerDown', coop.reviveT > 0 ? coop.reviveT / 3 : -1);
+          else stageHud.setCoop('');
+        }
+        touch.setGrenades(arsenal.grenades, arsenal.grenadesLocked);
+        touch.setSlideCooldown(Math.max(0, player.slideCooldown) / Math.max(0.01, 1.0 * player.slideCooldownMul));
+        touch.setFury(heat.fury >= 100 && heat.furyActive <= 0, heat.furyActive > 0);
+      }
       if (health.health <= 30 && !health.dead) { heartbeat -= frameDt; if (heartbeat <= 0) { heartbeat = 1.1; audio.play('heartbeat', 'ui', 0.6); } }
       const ms = frameDt * 1000;
       frameMs += (ms - frameMs) * 0.1;
@@ -444,8 +808,9 @@ async function boot(): Promise<void> {
       if (dynres.update(ms, frameDt)) { applySize(); dust.setPixelRatio(renderer.getPixelRatio()); }
     },
   });
-  // Rendering runs from the start so the airbase is visible behind the start screen.
+  // Rendering runs from the start so the airbase is visible behind the menus.
   loop.paused = true;
+  loop.maxFps = settings.value.fpsCap;
   loop.start();
 
   if (DEBUG) {
@@ -453,14 +818,25 @@ async function boot(): Promise<void> {
       renderer, input, player, env, nav, layout, tier, perf,
       isPaused: () => paused, setPaused, startGame, simTime: () => loop.simTime,
       combat: { enemies, health, arsenal, vm, physics, restart, skirmish, camera, audio: audio as unknown as { play: (...a: never[]) => void } },
+      game: {
+        director, heat, upgrades, cards, results, menu, coopScreen, stageHud, pickups,
+        startMission: (m: 'solo' | 'host' | 'client') => startMission(m), toMenu: () => toMenu(), endMission: (v: boolean) => endMission(v),
+        mode: () => mode, upgradeIds: UPGRADES.map(u => u.id), coop: () => coop, beginCoop: (l: Link) => beginCoop(l), Link, mods, env, loop,
+      },
     }, uiRoot);
     dynres.enabled = params.get('dynres') !== '0';
   }
 
   overlays.progress(1, t('boot.ready'));
   overlays.hide(overlays.boot);
-  if (DEBUG && params.get('autostart') !== '0' && !touchMode) startGame();
-  else overlays.show(overlays.start);
+  if (DEBUG && params.get('autostart') !== '0' && !touchMode) { mode = 'solo'; startGame(); }
+  else if (DEBUG) menu.open();
+  else {
+    // studio intro (skippable), then the main menu
+    const intro = new Intro(uiRoot);
+    intro.onDone = () => menu.open();
+    intro.play(() => { audio.unlock(); setTimeout(() => audio.play('intro_hum', 'ui', 1), 60); });
+  }
   checkOrientation();
 
   // background work after the first frame

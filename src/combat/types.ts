@@ -1,7 +1,7 @@
 // Shared combat types (no three.js / rapier imports so they stay light).
 
-export type HitPart = 'body' | 'weak' | 'shield' | 'helmet';
-export type DamageKind = 'bullet' | 'pellet' | 'explosion';
+export type HitPart = 'body' | 'weak' | 'shield' | 'helmet' | `pod${number}`;
+export type DamageKind = 'bullet' | 'pellet' | 'explosion' | 'burn';
 export type ImpactSurface = 'dust' | 'sand' | 'metal' | 'glass' | 'armour' | 'energy' | 'crit';
 
 export interface DamageResult { dealt: number; crit: boolean; killed: boolean; blocked: boolean; surface: ImpactSurface }

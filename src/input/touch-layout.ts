@@ -42,23 +42,30 @@ function place(viewW: number, viewH: number, inset: Insets, scale: number, leftZ
   const bottom = viewH - inset.bottom - MARGIN; // bottom edge
   const top = inset.top + MARGIN;
   const b: ButtonRect[] = [];
-  const at = (id: TouchButtonId, action: Action | null, label: string, rFromRight: number, bFromBottom: number, size: number) =>
-    b.push({ id, action, label, x: right - rFromRight - size, y: bottom - bFromBottom - size, size });
-  at('fire', 'fire', 'FIRE', 0, 0, F);
-  at('jump', 'jump', 'JUMP', F + GAP, 0, S);
-  at('slide', 'slide', 'SLIDE', F + GAP + S + GAP, 0, S);
-  at('ads', 'ads', 'ADS', 0, F + GAP, S);
-  at('reload', 'reload', 'RELOAD', S + GAP, F + GAP, S);
-  at('grenade', 'grenade', 'GRENADE', 2 * (S + GAP), F + GAP, S);
-  at('swap', 'swap', 'SWAP', 0, F + S + 2 * GAP, S);
-  at('fury', 'fury', 'FURY', S + GAP, F + S + 2 * GAP, S);
+  // FIRE in the bottom-right corner; two arcs around it, from 9 o'clock up toward 12 o'clock,
+  // so every button sits a thumb's sweep from FIRE
+  const fx = right - F / 2, fy = bottom - F / 2;
+  b.push({ id: 'fire', action: 'fire', label: 'FIRE', x: fx - F / 2, y: fy - F / 2, size: F });
+  const ring = (ids: [TouchButtonId, Action][], r: number) => {
+    const step = 2 * Math.asin(Math.min(1, (S + GAP + 2) / (2 * r)));
+    ids.forEach(([id, action], i) => {
+      const a = Math.PI - i * step;
+      const cx = fx + Math.cos(a) * r, cy = fy - Math.sin(a) * r;
+      b.push({ id, action, label: id.toUpperCase(), x: cx - S / 2, y: cy - S / 2, size: S });
+    });
+  };
+  const r1 = F / 2 + GAP + S / 2 + 2;
+  ring([['jump', 'jump'], ['reload', 'reload'], ['ads', 'ads']], r1);
+  ring([['slide', 'slide'], ['grenade', 'grenade'], ['swap', 'swap'], ['fury', 'fury']], r1 + S + GAP + 2);
   b.push({ id: 'pause', action: 'pause', label: 'II', x: right - S, y: top, size: S });
   b.push({ id: 'settings', action: null, label: '⚙', x: right - 2 * S - GAP, y: top, size: S });
   return { buttons: b, scale: S / BASE, leftZoneWidth, joystickRadius: Math.round(58 * Math.max(1, scale)) };
 }
 
+/** Round buttons: centres must be at least the two radii plus the gap apart. */
 export function overlaps(a: ButtonRect, b: ButtonRect, gap = GAP - 0.5): boolean {
-  return a.x < b.x + b.size + gap && b.x < a.x + a.size + gap && a.y < b.y + b.size + gap && b.y < a.y + a.size + gap;
+  const ax = a.x + a.size / 2, ay = a.y + a.size / 2, bx = b.x + b.size / 2, by = b.y + b.size / 2;
+  return Math.hypot(ax - bx, ay - by) < a.size / 2 + b.size / 2 + gap;
 }
 
 function fits(L: TouchLayout, viewW: number, viewH: number, inset: Insets, leftZoneWidth: number): boolean {

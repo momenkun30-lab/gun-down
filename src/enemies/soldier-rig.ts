@@ -33,7 +33,8 @@ const OFFSET: Record<BoneName, [number, number, number]> = {
 
 export const SOLDIER_HEIGHT: Record<SoldierType, number> = { trooper: 1.8, rusher: 1.78, gunner: 1.95 };
 
-const COL = { armour: 0x2a2c2f, armourHi: 0x34373a, cloth: 0x1f2124, strap: 0x17181a, boot: 0x1a1a1b, glove: 0x232426, hood: 0x1c1d1f, pack: 0x25272a };
+// charcoal greys from the reference renders (not black): cloth, plates, webbing, pouches
+const COL = { cloth: 0x4a4d51, clothDk: 0x3d4044, armour: 0x36393d, armourHi: 0x55595e, strap: 0x2a2c2f, pouch: 0x43464a, boot: 0x26272a, sole: 0x18191a, glove: 0x303235, mask: 0x2b2d30, hood: 0x313337, helmet: 0x4b4f53 };
 
 // ------------------------------------------------------------------ geometry
 
@@ -41,58 +42,117 @@ interface Part { bone: BoneName; g: THREE.BufferGeometry; color: number; glow: n
 
 function geometryFor(type: SoldierType, bones: Map<BoneName, THREE.Bone>): THREE.BufferGeometry {
   const P: Part[] = [];
-  const bx = (bone: BoneName, w: number, h: number, d: number, x: number, y: number, z: number, color: number, glow = 0, rx = 0) => {
-    const g = new THREE.BoxGeometry(w, h, d);
-    if (rx) g.rotateX(rx);
+  const push = (bone: BoneName, g: THREE.BufferGeometry, x: number, y: number, z: number, color: number, glow = 0, rx = 0, ry = 0, rz = 0) => {
+    if (rx || ry || rz) g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz)));
     g.translate(x, y, z);
     P.push({ bone, g, color, glow });
   };
-  const sp = (bone: BoneName, r: number, sx: number, sy: number, sz: number, x: number, y: number, z: number, color: number) => {
-    const g = new THREE.SphereGeometry(r, 10, 8);
-    g.scale(sx, sy, sz); g.translate(x, y, z);
-    P.push({ bone, g, color, glow: 0 });
-  };
-  const wide = type === 'gunner' ? 1.22 : type === 'rusher' ? 0.9 : 1;
-  const limb = type === 'gunner' ? 1.18 : type === 'rusher' ? 0.92 : 1;
-  // pelvis, belt, pouches
-  bx('Hips', 0.34 * wide, 0.2, 0.22, 0, -0.03, 0, COL.cloth);
-  bx('Hips', 0.36 * wide, 0.05, 0.24, 0, 0.06, 0, COL.strap);
-  for (const sx of [-1, 1]) bx('Hips', 0.07, 0.09, 0.06, sx * 0.13 * wide, 0.0, 0.12, COL.pack);
-  // torso
-  bx('Spine', 0.3 * wide, 0.18, 0.2, 0, 0.08, 0, COL.cloth);
-  bx('Spine1', 0.4 * wide, 0.3, 0.26, 0, 0.12, 0, COL.armour);
-  bx('Spine1', 0.3 * wide, 0.2, 0.04, 0, 0.14, 0.14, COL.armourHi);
-  if (type === 'trooper') { for (let i = -2; i <= 2; i++) bx('Spine1', 0.065, 0.1, 0.06, i * 0.07, 0.0, 0.16, COL.pack); }
-  if (type === 'rusher') { bx('Spine1', 0.24, 0.2, 0.05, 0, 0.1, 0.15, COL.strap); bx('Spine1', 0.06, 0.015, 0.01, 0, 0.21, 0.18, 0xff2020, 1); }
-  if (type === 'gunner') {
-    bx('Spine1', 0.36, 0.42, 0.2, 0, 0.12, -0.22, COL.pack);                 // ammo backpack
-    bx('Spine1', 0.42, 0.12, 0.3, 0, 0.27, 0.0, COL.armourHi);              // collar
-    bx('Spine1', 0.32, 0.12, 0.06, 0, -0.04, 0.16, COL.armour);             // abdomen plate
+  /** Box (webbing, pouches, plates). */
+  const bx = (bone: BoneName, w: number, h: number, d: number, x: number, y: number, z: number, color: number, glow = 0, rx = 0) => push(bone, new THREE.BoxGeometry(w, h, d), x, y, z, color, glow, rx);
+  /** Ellipsoid (pads, helmet shells, muscles under cloth). */
+  const el = (bone: BoneName, rx: number, ry: number, rz: number, x: number, y: number, z: number, color: number, glow = 0) => push(bone, new THREE.SphereGeometry(1, 14, 10).scale(rx, ry, rz), x, y, z, color, glow);
+  /** Capsule along the limb (Y). */
+  const cap = (bone: BoneName, r: number, len: number, x: number, y: number, z: number, color: number, sx = 1, sz = 1) => push(bone, new THREE.CapsuleGeometry(r, len, 4, 12).scale(sx, 1, sz), x, y, z, color);
+  const cyl = (bone: BoneName, r: number, h: number, x: number, y: number, z: number, color: number, rx = 0, rz = 0, glow = 0) => push(bone, new THREE.CylinderGeometry(r, r, h, 12), x, y, z, color, glow, rx, 0, rz);
+
+  const G = type === 'gunner', R = type === 'rusher', T = type === 'trooper';
+  const w = G ? 1.22 : R ? 0.92 : 1;      // torso width
+  const limb = G ? 1.2 : R ? 0.93 : 1;    // limb thickness
+
+  // ---- pelvis, belt, pouches
+  el('Hips', 0.17 * w, 0.12, 0.12, 0, -0.03, 0, COL.cloth);
+  bx('Hips', 0.36 * w, 0.055, 0.25, 0, 0.065, 0, COL.strap);
+  bx('Hips', 0.06, 0.04, 0.02, 0, 0.065, 0.13, COL.armourHi);                                  // buckle
+  for (const sx of [-1, 1]) { bx('Hips', 0.07, 0.085, 0.055, sx * 0.13 * w, 0.03, 0.1, COL.pouch); bx('Hips', 0.072, 0.02, 0.058, sx * 0.13 * w, 0.075, 0.1, COL.armour); }
+  bx('Hips', 0.16, 0.1, 0.06, 0, 0.02, -0.13, COL.pouch);                                      // dump pouch
+  // ---- abdomen and chest under the carrier
+  el('Spine', 0.16 * w, 0.13, 0.115, 0, 0.07, 0, COL.cloth);
+  el('Spine1', 0.19 * w, 0.17, 0.125, 0, 0.09, 0, COL.cloth);
+  // ---- plate carrier
+  if (!G) {
+    bx('Spine1', 0.3 * w, 0.27, 0.06, 0, 0.1, 0.1, COL.armour);                                 // front plate
+    bx('Spine1', 0.3 * w, 0.28, 0.06, 0, 0.1, -0.105, COL.armour);                              // back plate
+    bx('Spine1', 0.4 * w, 0.11, 0.22, 0, -0.03, 0, COL.armour);                                 // cummerbund
+    for (const sx of [-1, 1]) bx('Spine1', 0.055, 0.035, 0.25, sx * 0.1, 0.25, 0, COL.strap);    // shoulder straps
+    bx('Spine1', 0.3 * w, 0.025, 0.065, 0, 0.235, 0.1, COL.armourHi);                           // plate top edge
+    for (let i = 0; i < 6; i++) bx('Spine1', 0.28 * w, 0.008, 0.008, 0, -0.01 + i * 0.045, 0.133, COL.strap); // MOLLE rows
   }
-  // shoulders
-  for (const s of ['LeftArm', 'RightArm'] as const) {
-    sp(s, 0.085 * limb * (type === 'gunner' ? 1.35 : 1), 1.1, 0.8, 1.1, 0, -0.02, 0, type === 'rusher' ? COL.cloth : COL.armourHi);
-    bx(s, 0.11 * limb, 0.28, 0.11 * limb, 0, -0.15, 0, COL.cloth);
-    if (type === 'gunner') bx(s, 0.17, 0.12, 0.17, 0, -0.04, 0, COL.armour);
+  if (T) {
+    for (const x of [-0.085, 0, 0.085]) { bx('Spine1', 0.07, 0.11, 0.05, x, -0.005, 0.155, COL.pouch); bx('Spine1', 0.072, 0.025, 0.054, x, 0.055, 0.155, COL.armourHi); } // magazine pouches
+    bx('Spine1', 0.13, 0.06, 0.035, 0, 0.17, 0.145, COL.pouch);                                // admin pouch
+    bx('Spine1', 0.06, 0.12, 0.05, 0.13, 0.11, 0.12, COL.pouch);                                // radio
+    cyl('Spine1', 0.006, 0.16, 0.135, 0.23, 0.12, COL.strap);                                   // antenna
   }
-  for (const s of ['LeftForeArm', 'RightForeArm'] as const) { bx(s, 0.095 * limb, 0.25, 0.095 * limb, 0, -0.125, 0, COL.cloth); bx(s, 0.1 * limb, 0.12, 0.1 * limb, 0, -0.1, 0, COL.armour); }
-  for (const s of ['LeftHand', 'RightHand'] as const) bx(s, 0.08, 0.1, 0.06, 0, -0.05, 0, COL.glove);
-  // legs
-  for (const s of ['LeftUpLeg', 'RightUpLeg'] as const) { bx(s, 0.15 * limb, 0.44, 0.16 * limb, 0, -0.22, 0, COL.cloth); bx(s, 0.07, 0.1, 0.05, (s === 'LeftUpLeg' ? 1 : -1) * 0.08, -0.18, 0.04, COL.pack); }
-  for (const s of ['LeftLeg', 'RightLeg'] as const) { bx(s, 0.12 * limb, 0.44, 0.13 * limb, 0, -0.22, 0, COL.cloth); bx(s, 0.13 * limb, 0.13, 0.08, 0, -0.03, 0.06, COL.armourHi); bx(s, 0.13 * limb, 0.2, 0.05, 0, -0.3, 0.06, COL.armour); }
-  for (const s of ['LeftFoot', 'RightFoot'] as const) bx(s, 0.12, 0.1, 0.27, 0, -0.04, 0.06, COL.boot);
-  // neck + head
-  bx('Neck', 0.11, 0.1, 0.11, 0, 0.04, 0, COL.cloth);
-  if (type === 'rusher') {
-    sp('Head', 0.14, 1.05, 1.18, 1.1, 0, 0.1, -0.015, COL.hood);              // hood
-    bx('Head', 0.17, 0.13, 0.06, 0, 0.04, 0.115, COL.strap);                   // face mask
-    bx('Head', 0.18, 0.022, 0.03, 0, 0.1, 0.14, 0xff2a20, 1);                  // slit visor
+  if (R) {
+    bx('Spine1', 0.2, 0.16, 0.05, 0, 0.08, 0.15, COL.pouch);                                    // chest rig
+    bx('Spine1', 0.055, 0.012, 0.01, 0, 0.19, 0.18, 0xff0303, 1);                               // red strobe
+  }
+  if (G) {
+    // heavy armour: wrap-around chest plates, collar, belly plate, ammo backpack
+    el('Spine1', 0.23 * 1.0, 0.18, 0.15, 0, 0.11, 0.03, COL.armour);
+    bx('Spine1', 0.4, 0.3, 0.07, 0, 0.11, 0.135, COL.armourHi);
+    bx('Spine1', 0.42, 0.12, 0.3, 0, 0.26, 0.0, COL.armour);                                    // collar
+    bx('Spine1', 0.3, 0.12, 0.06, 0, -0.06, 0.16, COL.armour);                                  // belly plate
+    for (let i = 0; i < 3; i++) bx('Spine1', 0.34, 0.008, 0.008, 0, 0.0 + i * 0.09, 0.172, COL.strap);
+    bx('Spine1', 0.36, 0.44, 0.2, 0, 0.1, -0.25, COL.pouch);                                    // backpack
+    bx('Spine1', 0.38, 0.08, 0.22, 0, 0.34, -0.25, COL.armour);                                 // backpack lid
+    cyl('Spine1', 0.05, 0.36, 0, -0.14, -0.25, COL.strap, 0, Math.PI / 2);                      // bedroll
+    bx('Spine1', 0.06, 0.24, 0.05, 0.13, 0.05, -0.08, COL.strap);                               // ammo feed
+  }
+  // ---- arms
+  for (const side of ['Left', 'Right'] as const) {
+    const s = side === 'Left' ? 1 : -1;
+    const Arm = `${side}Arm` as BoneName, Fore = `${side}ForeArm` as BoneName, Hand = `${side}Hand` as BoneName;
+    cap(Arm, 0.068 * limb, 0.17, 0, -0.14, 0, COL.cloth);
+    if (G) { el(Arm, 0.12, 0.09, 0.12, s * 0.01, -0.02, 0, COL.armourHi); bx(Arm, 0.15, 0.14, 0.15, s * 0.005, -0.1, 0, COL.armour); }
+    else el(Arm, 0.075 * limb, 0.05, 0.08, s * 0.012, -0.03, 0, R ? COL.cloth : COL.armourHi);  // shoulder pad
+    cap(Fore, 0.058 * limb, 0.15, 0, -0.12, 0, COL.cloth);
+    el(Fore, 0.05 * limb, 0.04, 0.05, 0, 0.0, -0.025, COL.armour);                              // elbow pad
+    if (G) bx(Fore, 0.11, 0.15, 0.11, 0, -0.12, 0, COL.armour);                                 // vambrace
+    cyl(Fore, 0.06 * limb, 0.04, 0, -0.23, 0, COL.strap);                                       // cuff
+    el(Hand, 0.045, 0.06, 0.036, 0, -0.05, 0.012, COL.glove);
+    bx(Hand, 0.05, 0.02, 0.03, 0, -0.03, 0.03, COL.armour);                                     // knuckle guard
+  }
+  // ---- legs
+  for (const side of ['Left', 'Right'] as const) {
+    const s = side === 'Left' ? 1 : -1;
+    const Up = `${side}UpLeg` as BoneName, Leg = `${side}Leg` as BoneName, Foot = `${side}Foot` as BoneName;
+    cap(Up, 0.094 * limb, 0.25, 0, -0.21, 0, COL.cloth);
+    bx(Up, 0.07, 0.1, 0.065, s * 0.09, -0.2, 0.02, COL.pouch);                                 // cargo pocket
+    if (side === 'Right' && !G) { bx(Up, 0.055, 0.15, 0.075, -0.085, -0.1, -0.01, COL.armour); bx(Up, 0.07, 0.025, 0.09, -0.085, -0.02, -0.01, COL.strap); } // drop holster
+    if (G) bx(Up, 0.17, 0.22, 0.07, 0, -0.18, 0.06, COL.armour);                                // thigh plate
+    cap(Leg, 0.074 * limb, 0.25, 0, -0.21, 0, COL.cloth);
+    el(Leg, 0.078 * limb, 0.08, 0.055, 0, -0.01, 0.075, COL.armour);                             // knee pad
+    bx(Leg, 0.15 * limb, 0.02, 0.13, 0, 0.03, 0.02, COL.strap);                                 // knee strap
+    if (G) bx(Leg, 0.14, 0.24, 0.05, 0, -0.22, 0.065, COL.armourHi);                             // shin guard
+    cap(Foot, 0.058, 0.05, 0, 0.02, 0, COL.boot);                                              // ankle
+    bx(Foot, 0.11, 0.1, 0.25, 0, -0.04, 0.05, COL.boot);
+    bx(Foot, 0.12, 0.03, 0.27, 0, -0.095, 0.05, COL.sole);
+    for (let i = 0; i < 3; i++) bx(Foot, 0.115, 0.008, 0.008, 0, 0.0 + i * 0.025, 0.095, COL.strap); // laces
+  }
+  // ---- neck and head
+  cap('Neck', 0.052, 0.05, 0, 0.04, 0, COL.mask);
+  if (R) {
+    el('Head', 0.088, 0.105, 0.095, 0, 0.1, 0, COL.mask);
+    el('Head', 0.14, 0.15, 0.14, 0, 0.115, -0.02, COL.hood);                                    // hood
+    bx('Head', 0.16, 0.12, 0.05, 0, 0.06, 0.1, COL.mask);                                       // face wrap
+    bx('Head', 0.13, 0.02, 0.02, 0, 0.115, 0.125, 0xff0303, 1);                                 // slit visor
   } else {
-    sp('Head', 0.13, 1.05, 1.0, 1.1, 0, 0.11, 0, COL.armourHi);              // helmet
-    bx('Head', 0.2, 0.03, 0.2, 0, 0.16, 0, COL.armour);
-    bx('Head', 0.15, 0.1, 0.08, 0, 0.03, 0.1, COL.armour);                    // mask
-    bx('Head', 0.19, 0.05, 0.035, 0, 0.1, 0.125, 0xff2a20, 1);                // red visor
-    if (type === 'gunner') { bx('Head', 0.26, 0.06, 0.26, 0, 0.05, -0.02, COL.armour); }
+    el('Head', 0.088, 0.108, 0.098, 0, 0.1, 0, COL.mask);                                        // balaclava
+    const hr = G ? 0.142 : 0.128;
+    push('Head', new THREE.SphereGeometry(hr, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), 0, 0.13, -0.008, COL.helmet); // helmet shell
+    push('Head', new THREE.TorusGeometry(hr * 0.98, 0.012, 6, 24), 0, 0.125, -0.008, COL.armour, 0, Math.PI / 2);      // rim
+    for (const sx of [-1, 1]) { cyl('Head', 0.045, 0.04, sx * hr * 0.92, 0.1, 0.0, COL.armour, 0, Math.PI / 2); bx('Head', 0.012, 0.03, 0.1, sx * hr * 0.98, 0.17, 0.0, COL.strap); } // ear cups, rails
+    bx('Head', 0.045, 0.04, 0.03, 0, 0.215, hr * 0.85, COL.strap);                              // NVG mount
+    if (G) {
+      bx('Head', 0.17, 0.055, 0.03, 0, 0.115, 0.125, 0xff0303, 1);                              // full visor band
+      bx('Head', 0.19, 0.1, 0.06, 0, 0.05, 0.1, COL.armour);                                    // jaw guard
+    } else {
+      bx('Head', 0.15, 0.05, 0.03, 0, 0.115, 0.095, COL.mask);                                  // goggle frame
+      for (const sx of [-1, 1]) el('Head', 0.032, 0.022, 0.012, sx * 0.037, 0.115, 0.112, 0xff0303, 1); // red lenses
+      el('Head', 0.07, 0.05, 0.055, 0, 0.045, 0.07, COL.mask);                                  // mask
+      cyl('Head', 0.022, 0.03, 0, 0.04, 0.125, COL.armour, Math.PI / 2);                        // filter
+    }
   }
   // flatten into one rigid-skinned geometry
   const geos: THREE.BufferGeometry[] = [];
@@ -125,7 +185,9 @@ export function withGlow<T extends THREE.MeshStandardMaterial>(m: T, strength = 
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vGlow;\nuniform float uFlash;\nuniform float uTell;')
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vGlow * (${strength.toFixed(2)} + uTell * 7.0) + vec3(uFlash);`);
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vGlow * (${strength.toFixed(2)} + uTell * 7.0) + vec3(uFlash);
+float gdRim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
+totalEmissiveRadiance += vec3(0.62, 0.7, 0.8) * gdRim * 0.22; // cool rim light: separates dark armour from the background`);
   };
   m.customProgramCacheKey = () => `glow${strength}`;
   return m;
@@ -175,8 +237,29 @@ export interface SoldierRig {
   scale: number;
 }
 
-const baseMat = withGlow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.25 }));
+const baseMat = withGlow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.25 }), 1.6);
 const gunMat = withGlow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.5 }));
+
+// soft contact shadow under the feet (cheap: one textured quad, no extra shadow-map cost)
+let blobMat: THREE.MeshBasicMaterial | null = null;
+const blobGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+export function contactShadow(size: number, opacity = 0.55): THREE.Mesh {
+  if (!blobMat) {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const x = c.getContext('2d')!;
+    const gr = x.createRadialGradient(32, 32, 2, 32, 32, 31);
+    gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.5, 'rgba(0,0,0,0.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+    blobMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  }
+  const m = new THREE.Mesh(blobGeo, blobMat.clone());
+  (m.material as THREE.MeshBasicMaterial).opacity = opacity;
+  m.scale.setScalar(size);
+  m.position.y = 0.02;
+  m.renderOrder = 1;
+  m.name = 'contactShadow';
+  return m;
+}
 
 export function createSoldierRig(type: SoldierType, shadows: boolean): SoldierRig {
   const scale = SOLDIER_HEIGHT[type] / 1.8;
@@ -185,7 +268,7 @@ export function createSoldierRig(type: SoldierType, shadows: boolean): SoldierRi
   let geo = geoCache.get(type);
   if (!geo) { geo = geometryFor(type, map); geoCache.set(type, geo); }
   const material = baseMat.clone() as THREE.MeshStandardMaterial;
-  withGlow(material);
+  withGlow(material, 1.6);
   const mesh = new THREE.SkinnedMesh(geo, material);
   mesh.add(root);
   mesh.bind(new THREE.Skeleton(list));
@@ -199,6 +282,7 @@ export function createSoldierRig(type: SoldierType, shadows: boolean): SoldierRi
   muzzle.position.set(0, 0.03, type === 'gunner' ? 0.82 : type === 'rusher' ? 0.62 : 0.7);
   weapon.add(muzzle);
   map.get('RightHand')!.add(weapon);
+  mesh.add(contactShadow(type === 'gunner' ? 1.25 : 1.0));
   return { mesh, bones: map, weapon, muzzle, material, scale };
 }
 
@@ -226,7 +310,7 @@ function gunGeometry(kind: 'rifle' | 'shotgun' | 'lmg'): THREE.BufferGeometry {
   } else {
     b(0.08, 0.1, 0.36, 0, 0.04, 0.12, 0x2c2e30); b(0.03, 0.03, 0.45, 0, 0.06, 0.55, 0x34373a);
     b(0.1, 0.14, 0.12, 0.06, -0.06, 0.08, 0x3d4232); b(0.05, 0.08, 0.24, 0, 0.03, -0.16, 0x1d1e1f);
-    b(0.012, 0.012, 0.012, 0, 0.12, 0.7, 0xff2020, 1); // laser emitter
+    b(0.012, 0.012, 0.012, 0, 0.12, 0.7, 0xff0303, 1); // laser emitter
   }
   return mergeGeometries(parts, false)!;
 }

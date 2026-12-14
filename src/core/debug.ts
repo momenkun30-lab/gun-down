@@ -34,6 +34,8 @@ export interface DebugContext {
   startGame: () => void;
   simTime: () => number;
   combat: CombatDebug;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  game: { [k: string]: any };
 }
 
 export type GripPose = 'hip' | 'ads' | 'reload' | 'reload_empty' | 'shell' | 'pump' | 'g1_ready' | 'g2_hook' | 'g3_windup' | 'g4_release' | 'off';
@@ -172,6 +174,49 @@ export function installDebug(ctx: DebugContext, uiRoot: HTMLElement): void {
       return { health: cb.health.health, armour: cb.health.armour, dead: cb.health.dead, weapon: a.current, ammo: a.ammo, grenades: a.grenades, state: a.state, alive: cb.enemies.alive, kills: cb.enemies.kills, errors: errors.slice() };
     },
     errors() { return errors.slice(); },
+    // ------------------------------------------------------------ stage 3
+    /** Starts a solo mission (the 10-wave ASSAULT). */
+    mission(m: 'solo' | 'host' | 'client' = 'solo') { ctx.game.startMission(m); },
+    /** Jumps the director to wave n (1..10) now. */
+    wave(n: number) { ctx.game.director.enabled = true; cb.enemies.clear(); ctx.game.director.begin(n); },
+    director() { const d = ctx.game.director; return { wave: d.wave, state: d.state, remaining: d.remaining, t: d.t }; },
+    heat() { const h = ctx.game.heat; return { heat: h.heat, tier: h.tier, score: h.score, fury: h.fury, furyActive: h.furyActive, best: h.bestTier }; },
+    fillFury() { ctx.game.heat.fury = 100; ctx.game.heat.onFuryReady(); },
+    pickCard(i = 0) { const el = document.querySelectorAll('#cards [data-card]')[i] as HTMLElement | undefined; el?.click(); return !!el; },
+    upgrade(id: string) { ctx.game.upgrades.apply(id, { mods: ctx.game.mods, arsenal: cb.arsenal, health: cb.health, player: ctx.player, heat: ctx.game.heat, pickups: ctx.game.pickups }); },
+    mods() { return { ...ctx.game.mods }; },
+    end(victory: boolean) { ctx.game.endMission(victory); },
+    menu() { ctx.game.toMenu(); },
+    mode() { return ctx.game.mode(); },
+    boss() { const b = cb.enemies.boss; return b ? { phase: b.phase, frac: b.phaseFrac, defeated: b.defeated, beam: b.beamWarning, core: b.coreExposed } : null; },
+    /** Damages every live boss part (tests phase changes). */
+    hurtBoss(amount = 5000) {
+      const b = cb.enemies.boss; if (!b) return null;
+      for (const part of ['pod0', 'pod1', 'pod2', 'pod3', 'pod4', 'pod5', 'pod6', 'pod7', 'weak']) b.damage(amount, part as never, 'explosion', 0, 0, 1, true);
+      cb.enemies.checkDeaths();
+      return api.boss();
+    },
+    unlockSkylance() { cb.arsenal.unlockSkylance(); },
+    lockState() { const a = cb.arsenal; return { weapon: a.current, target: a.lockTarget ? (a.lockTarget as unknown as { type: string }).type : null, progress: a.lockProgress, locked: a.locked }; },
+    /** Points the view at the nearest aircraft (lock-on tests). */
+    aimAtAir() {
+      let best: { x: number; y: number; z: number } | null = null, bd = Infinity;
+      for (const e of cb.enemies.enemies) if (e.alive && e.air) { const d = Math.hypot(e.x - ctx.player.x, e.z - ctx.player.z); if (d < bd) { bd = d; best = e; } }
+      if (!best) return false;
+      const p = ctx.player, ey = p.y + p.eye;
+      p.yaw = Math.atan2(-(best.x - p.x), -(best.z - p.z));
+      p.pitch = Math.atan2(best.y - ey, Math.hypot(best.x - p.x, best.z - p.z));
+      return true;
+    },
+    // co-op handshake without a camera (CI: two pages in one browser)
+    async coopHost() { const l = new ctx.game.Link('host'); (api as unknown as { _link: unknown })._link = l; l.onOpen = () => ctx.game.beginCoop(l); return await l.createOffer(); },
+    async coopJoin(offer: string) { const l = new ctx.game.Link('join'); l.onOpen = () => ctx.game.beginCoop(l); return await l.acceptOffer(offer); },
+    async coopAccept(answer: string) { await ((api as unknown as { _link: { acceptAnswer(a: string): Promise<void> } })._link).acceptAnswer(answer); },
+    coopState() {
+      const c = ctx.game.coop();
+      if (!c) return null;
+      return { open: c.link.open, host: c.isHost, partner: { ...c.partner }, puppets: cb.enemies.enemies.filter(e => e.puppet).length, enemies: cb.enemies.enemies.length, alive: cb.enemies.alive };
+    },
     /** Kills the player (death screen test). */
     die() { cb.health.god = false; cb.health.damage(99999, ctx.player.x + 1, ctx.player.z); },
     /** Every sound played since the last call (names), for audio isolation tests. */

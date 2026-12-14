@@ -20,6 +20,9 @@ const STATS: Record<SoldierType, { hp: number; run: number; walk: number }> = {
 
 const clipCache = new Map<number, Record<string, THREE.AnimationClip>>();
 
+/** Clip names in a fixed order (co-op sends the index). */
+const ANIMS = ['aim_idle', 'advance_fire', 'retreat_fire', 'strafe_l', 'strafe_r', 'run', 'crouch_move', 'crouch_idle', 'hit', 'death_a', 'death_b', 'death_blast'];
+
 export class Soldier extends Enemy {
   readonly type: SoldierType;
   readonly rig: SoldierRig;
@@ -95,7 +98,7 @@ export class Soldier extends Enemy {
   // ---------------------------------------------------------------- AI
 
   update(dt: number): void {
-    const c = this.host.ctx, p = c.player;
+    const p = this.tgt;
     this.flash = Math.max(0, this.flash - dt);
     if (!this.alive) {
       this.deadTime += dt;
@@ -180,7 +183,7 @@ export class Soldier extends Enemy {
         this.faceTo(this.x + cp.fx, this.z + cp.fz, 5, dt);
         this.moveAnim(false);
         // the player flanked this cover: find another
-        const tpx = c.player.x - cp.x, tpz = c.player.z - cp.z;
+        const tpx = this.tgt.x - cp.x, tpz = this.tgt.z - cp.z;
         const dp = (tpx * cp.fx + tpz * cp.fz) / (Math.hypot(tpx, tpz) || 1);
         if (dp < 0.1 || this.dist < 5) { this.set('approach'); this.host.releaseCover(this); break; }
         if (this.cd <= 0) this.tryAttack('aimUp');
@@ -191,13 +194,13 @@ export class Soldier extends Enemy {
         // tell: stand up / lean out and raise the rifle, visor flares
         this.crouch = false;
         if (this.coverP?.h === 'high') this.steer(this.peekX - this.x, this.peekZ - this.z, 2.5, dt); else this.steer(0, 0, 0, dt);
-        this.faceTo(c.player.x, c.player.z, 8, dt);
+        this.faceTo(this.tgt.x, this.tgt.z, 8, dt);
         this.play('aim_idle', 0.12);
         if (this.t > 0.6) { this.shots = 3; this.shotT = 0; this.set('burst'); }
         break;
       }
       case 'burst': {
-        this.faceTo(c.player.x, c.player.z, 8, dt);
+        this.faceTo(this.tgt.x, this.tgt.z, 8, dt);
         this.steer(0, 0, 0, dt);
         this.shotT -= dt;
         if (this.shotT <= 0 && this.shots > 0) {
@@ -217,7 +220,7 @@ export class Soldier extends Enemy {
   }
 
   private rusher(dt: number): void {
-    const c = this.host.ctx, p = c.player;
+    const c = this.host.ctx, p = this.tgt;
     switch (this.ai) {
       case 'rush': {
         this.crouch = false;
@@ -270,7 +273,7 @@ export class Soldier extends Enemy {
   }
 
   private gunner(dt: number, tx: number, tz: number): void {
-    const c = this.host.ctx, p = c.player;
+    const p = this.tgt;
     switch (this.ai) {
       case 'approach': {
         this.crouch = false;
@@ -306,7 +309,7 @@ export class Soldier extends Enemy {
   }
 
   private drawLaser(sweep: number): void {
-    const c = this.host.ctx, p = c.player;
+    const c = this.host.ctx, p = this.tgt;
     const m = this.rig.muzzle.getWorldPosition(this.tmpV);
     const side = Math.sin(this.t * 7) * sweep * 4;
     const rx = Math.cos(this.heading), rz = -Math.sin(this.heading);
@@ -402,8 +405,7 @@ export class Soldier extends Enemy {
   }
 
   protected onHurt(_a: number, kind: DamageKind): void {
-    const c = this.host.ctx;
-    this.knownX = c.player.x; this.knownZ = c.player.z;
+    this.knownX = this.tgt.x; this.knownZ = this.tgt.z;
     if (this.hitT <= 0 && this.ai !== 'burst' && this.ai !== 'suppress' && this.ai !== 'blast') {
       this.hitT = 0.8;
       const h = this.actions.get('hit')!;
@@ -414,7 +416,7 @@ export class Soldier extends Enemy {
     // TROOPER takes cover when hit in the open, and ducks back down when hit while peeking
     if (this.type === 'trooper' && this.hp > 0) {
       if (this.ai === 'approach') {
-        const idx = this.pickCover(c.player.x, c.player.z, 10, 26);
+        const idx = this.pickCover(this.tgt.x, this.tgt.z, 10, 26);
         if (idx >= 0) { this.releaseToken(); this.takeCover(idx); this.set('toCover'); }
       } else if (this.ai === 'aimUp' && this.coverP) {
         this.releaseToken(); this.cd = 0.8 + Math.random() * 0.8; this.set('cover');
@@ -424,7 +426,7 @@ export class Soldier extends Enemy {
     if (this.type === 'trooper' && !this.fellBack && this.hp < this.maxHp * 0.4 && this.hp > 0) {
       this.fellBack = true;
       this.releaseToken();
-      const idx = this.pickCover(c.player.x, c.player.z, 20, 36);
+      const idx = this.pickCover(this.tgt.x, this.tgt.z, 20, 36);
       if (idx >= 0) { this.takeCover(idx); this.set('toCover'); }
     }
   }
@@ -478,6 +480,15 @@ export class Soldier extends Enemy {
       m.opacity = Math.max(0, 1 - (this.deadTime - 6));
       this.rig.weapon.visible = m.opacity > 0.3;
     }
+  }
+
+  netState(): number[] {
+    return [ANIMS.indexOf(this.anim), +this.aimYaw.toFixed(2), +this.aimPitch.toFixed(2), this.crouch ? 1 : 0];
+  }
+  applyNetState(s: number[]): void {
+    const a = ANIMS[s[0]];
+    if (a && this.alive) this.play(a, 0.2);
+    this.aimYaw = s[1] ?? 0; this.aimPitch = s[2] ?? 0; this.crouch = s[3] === 1;
   }
 
   aimPoints(out: AimPoints): void {
