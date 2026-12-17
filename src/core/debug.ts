@@ -261,6 +261,8 @@ export function installDebug(ctx: DebugContext, uiRoot: HTMLElement): void {
       return api.boss();
     },
     unlockSkylance() { cb.arsenal.unlockSkylance(); },
+    /** Frags are locked in wave 1 by design (unlocked by a later wave); tests unlock them directly. */
+    unlockGrenades() { cb.arsenal.grenadesLocked = false; },
     lockState() { const a = cb.arsenal; return { weapon: a.current, target: a.lockTarget ? (a.lockTarget as unknown as { type: string }).type : null, progress: a.lockProgress, locked: a.locked }; },
     /** Points the view at the nearest aircraft (lock-on tests). */
     aimAtAir() {

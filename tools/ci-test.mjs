@@ -347,6 +347,7 @@ await S.evaluate(() => { window.__gd.unlockSkylance(); window.__gd.press('weapon
 const sky3 = await until(S, () => { const c = window.__gd.combat(); return c.weapon === 'skylance' && c.state === 'ready' ? c : null; }, null, 15000, 200);
 await S.evaluate(() => window.__gd.press('weapon1'));
 await until(S, () => { const c = window.__gd.combat(); return c.weapon === 'carbine' && c.state === 'ready'; }, null, 15000, 200); // a throw is ignored while the gun is still being drawn
+await S.evaluate(() => window.__gd.unlockGrenades()); // wave 1 keeps frags locked by design
 const g0 = (await S.evaluate(() => window.__gd.combat())).grenades;
 await S.evaluate(() => window.__gd.press('grenade'));
 await S.waitForTimeout(700);
