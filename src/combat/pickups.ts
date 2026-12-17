@@ -2,6 +2,7 @@
 // pulled to the player inside 4 m. The drop table leans toward what the player is short of.
 import * as THREE from 'three';
 import type { CombatCtx } from './context';
+import { cloneModel } from '../world/models';
 
 type Kind = 'health' | 'armour' | 'ammo' | 'skylance';
 interface Drop { kind: Kind; active: boolean; mesh: THREE.Mesh; x: number; y: number; z: number; vx: number; vz: number; t: number; pull: number }
@@ -32,7 +33,20 @@ export class Pickups {
     box.position.y = 0.25;
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 40, 12, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(2, 1.2, 0.2), transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     beam.position.y = 20;
-    this.crate.add(box, beam);
+    // imported ammo crate (open case of stick grenades) instead of the plain box, when loaded
+    const crateGlb = cloneModel('crate');
+    if (crateGlb) {
+      box.visible = false;
+      const holder = new THREE.Group(); holder.name = 'supply_crate_glb';
+      crateGlb.scale.setScalar(1.6);
+      holder.add(crateGlb);
+      // amber glow under the case so it still reads as the supply drop from across the base
+      const glow = new THREE.Mesh(new THREE.CircleGeometry(1.2, 24), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.9, 0.15), transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
+      glow.rotation.x = -Math.PI / 2; glow.position.y = 0.02;
+      this.crate.add(holder, glow);
+      box.removeFromParent();
+      this.crate.add(beam);
+    } else this.crate.add(box, beam);
     this.crate.visible = false;
     this.root.add(this.crate);
     for (const kind of ['health', 'armour', 'ammo'] as const) {

@@ -40,12 +40,26 @@ export function emblemSvg(size: number): string {
   </svg>`;
 }
 
+/**
+ * SD GENESIS cinematic (about 12.5 s, cannot be skipped):
+ *   0.0-1.2  matte black, glowing green 0/1 binary rain fades in
+ *   1.2-6.2  "FROM SUDAN" / "SD GENESIS FOR MODERN TECHNOLOGY" / "PRESENTS" / "THE FIRST SUDANESE WAR GAME"
+ *            in bold metallic gold and silver, line by line
+ *   6.4-7.1  a blazing bullet streaks across the screen trailing fire
+ *   7.1-8.9  the screen burns away from top to bottom, revealing the SD GENESIS emblem and
+ *            wordmark over the falling binary
+ *   8.9-11.8 the logo holds (light sweep), then everything fades into the main menu
+ */
 export class Intro {
   readonly el: HTMLDivElement;
-  private canvas: HTMLCanvasElement;
+  private rain: HTMLCanvasElement;
+  private front: HTMLCanvasElement;
   private raf = 0;
   private done = false;
   onDone: () => void = () => {};
+  /** Sound cues (bullet, burn, reveal), wired by the game. */
+  onCue: (cue: 'bullet' | 'burn' | 'reveal') => void = () => {};
+  static readonly LENGTH = 12.4;
 
   constructor(root: HTMLElement) {
     this.el = el(root, 'intro', 'intro', `
@@ -55,38 +69,173 @@ export class Intro {
         <div class="intro-word"><span class="gold">SD</span> <span class="silver">GENESIS</span></div>
         <div class="intro-sub">FOR MODERN TECHNOLOGY</div>
       </div>
-      <div class="intro-skip" data-i18n="intro.skip"></div>`);
-    this.canvas = this.el.querySelector('canvas')!;
-    tap(this.el, () => this.finish());
+      <canvas class="intro-front"></canvas>`);
+    this.rain = this.el.querySelector('canvas.matrix')!;
+    this.front = this.el.querySelector('canvas.intro-front')!;
   }
 
-  /** Plays the 4.6 s intro; `hum` is called once audio can play. */
+  /** Plays the whole cinematic; `hum` is called once audio can play. */
   play(hum: () => void): void {
     hum();
-    const c = this.canvas, g = c.getContext('2d')!;
-    const resize = () => { c.width = Math.round(innerWidth * Math.min(devicePixelRatio, 2) * 0.5); c.height = Math.round(innerHeight * Math.min(devicePixelRatio, 2) * 0.5); };
-    resize();
-    // green digital rain: sparse columns of falling glyphs, very low contrast
-    const cols = Math.ceil(c.width / 9);
-    const drops = Array.from({ length: cols }, () => Math.random() * -60);
-    const glyphs = '01アイウエオカキクケコサシスセソ<>/=+';
+    const dpr = Math.min(devicePixelRatio, 2);
+    const rc = this.rain, fc = this.front;
+    const rg = rc.getContext('2d')!, fg = fc.getContext('2d')!;
+    const size = () => {
+      rc.width = Math.round(innerWidth * dpr * 0.5); rc.height = Math.round(innerHeight * dpr * 0.5);
+      fc.width = Math.round(innerWidth * dpr); fc.height = Math.round(innerHeight * dpr);
+    };
+    size();
+    window.addEventListener('resize', size);
+    // binary rain (0 and 1 only), two layers: the back canvas always, the front page while it lasts
+    const mkRain = (w: number, step: number) => ({ cols: Math.ceil(w / step), drops: Array.from({ length: Math.ceil(w / step) }, () => Math.random() * -40), step });
+    const back = mkRain(rc.width, 10);
+    const rainStep = (g: CanvasRenderingContext2D, r: ReturnType<typeof mkRain>, h: number, fade: number, font: number, alpha: number) => {
+      g.fillStyle = `rgba(0,0,0,${fade})`; g.fillRect(0, 0, g.canvas.width, h);
+      g.font = `bold ${font}px monospace`;
+      for (let i = 0; i < r.cols; i++) {
+        if (Math.random() > 0.6) continue;
+        const y = r.drops[i] * font;
+        const head = Math.random() < 0.08;
+        g.fillStyle = head ? `rgba(200,255,210,${alpha})` : `rgba(40,255,110,${alpha * (0.25 + 0.5 * Math.random())})`;
+        g.shadowColor = 'rgba(40,255,110,0.8)'; g.shadowBlur = head ? 8 : 0;
+        g.fillText(Math.random() < 0.5 ? '0' : '1', i * r.step, y);
+        r.drops[i] += 0.55 + Math.random() * 0.5;
+        if (y > h && Math.random() > 0.95) r.drops[i] = Math.random() * -20;
+      }
+      g.shadowBlur = 0;
+    };
+    // metallic text
+    const metal = (g: CanvasRenderingContext2D, y: number, size: number, kind: 'gold' | 'silver') => {
+      const grd = g.createLinearGradient(0, y - size, 0, y + size * 0.2);
+      if (kind === 'gold') { grd.addColorStop(0, '#fff3c4'); grd.addColorStop(0.45, '#e6b84a'); grd.addColorStop(0.6, '#9a6a16'); grd.addColorStop(1, '#f6d77a'); }
+      else { grd.addColorStop(0, '#ffffff'); grd.addColorStop(0.45, '#aeb6bf'); grd.addColorStop(0.55, '#6f7882'); grd.addColorStop(1, '#dfe5ea'); }
+      return grd;
+    };
+    const LINES: { text: string; at: number; size: number; kind: 'gold' | 'silver'; spacing: number }[] = [
+      { text: 'FROM SUDAN —', at: 1.2, size: 0.05, kind: 'silver', spacing: 0.32 },
+      { text: 'SD GENESIS FOR MODERN TECHNOLOGY', at: 2.3, size: 0.062, kind: 'gold', spacing: 0.12 },
+      { text: 'PRESENTS', at: 3.6, size: 0.04, kind: 'silver', spacing: 0.5 },
+      { text: 'THE FIRST SUDANESE WAR GAME', at: 4.6, size: 0.075, kind: 'gold', spacing: 0.08 },
+    ];
+    // every line is sized to fit the screen width (phones in portrait and landscape)
+    let fitted: { px: number[]; top: number } | null = null;
+    const fitLines = (g: CanvasRenderingContext2D, W: number, H: number) => {
+      const unit = Math.min(W, H * 1.9);
+      const px = LINES.map(L => {
+        let p = Math.round(unit * L.size);
+        g.font = `800 ${p}px 'Oswald', 'Arial Narrow', Arial, sans-serif`;
+        (g as unknown as { letterSpacing?: string }).letterSpacing = `${(L.spacing * p).toFixed(1)}px`;
+        const w = g.measureText(L.text).width;
+        if (w > W * 0.9) p = Math.floor(p * (W * 0.9) / w);
+        return p;
+      });
+      const total = px.reduce((a, p) => a + p * 1.75, 0) - px[px.length - 1] * 0.75;
+      return { px, top: (H - total) / 2 + px[0] * 0.8 };
+    };
+    window.addEventListener('resize', () => { fitted = null; });
+    const embers: { x: number; y: number; vx: number; vy: number; life: number }[] = [];
+    const trail: { x: number; y: number; life: number; r: number }[] = [];
     const t0 = performance.now();
+    let cues = 0;
+    let revealed = false;
+    let last = t0;
     const frame = (now: number) => {
       if (this.done) return;
-      const tt = (now - t0) / 1000;
-      g.fillStyle = 'rgba(0,0,0,0.18)';
-      g.fillRect(0, 0, c.width, c.height);
-      g.font = '9px monospace';
-      for (let i = 0; i < cols; i++) {
-        if (Math.random() > 0.55) continue;
-        const y = drops[i] * 10;
-        const a = 0.12 + 0.35 * Math.random();
-        g.fillStyle = `rgba(57,255,120,${a * Math.min(1, tt / 0.8)})`;
-        g.fillText(glyphs[(Math.random() * glyphs.length) | 0], i * 9, y);
-        drops[i] += 0.6 + Math.random() * 0.6;
-        if (y > c.height && Math.random() > 0.96) drops[i] = Math.random() * -20;
+      const tt = (now - t0) / 1000, dt = Math.min(0.05, (now - last) / 1000); last = now;
+      const W = fc.width, H = fc.height;
+      // ---- back layer: binary rain behind the logo
+      rainStep(rg, back, rc.height, 0.12, 10, Math.min(1, tt / 1.2));
+      // ---- front page: black, binary rain, the four lines
+      const burnStart = 7.1, burnLen = 1.8;
+      const burn = tt < burnStart ? 0 : Math.min(1, (tt - burnStart) / burnLen);
+      if (burn < 1) {
+        fg.globalCompositeOperation = 'source-over';
+        fg.fillStyle = '#030403'; fg.fillRect(0, 0, W, H);
+        fg.drawImage(rc, 0, 0, W, H);  // the same glowing binary rain, under the text
+        fg.textAlign = 'center'; fg.textBaseline = 'alphabetic';
+        if (!fitted) { fitted = fitLines(fg, W, H); }
+        let y = fitted.top;
+        for (let li = 0; li < LINES.length; li++) {
+          const L = LINES[li], px = fitted.px[li];
+          const a = THREE_CLAMP((tt - L.at) / 0.7);
+          if (a > 0) {
+            fg.save();
+            fg.globalAlpha = a;
+            fg.font = `800 ${px}px 'Oswald', 'Arial Narrow', Arial, sans-serif`;
+            (fg as unknown as { letterSpacing?: string }).letterSpacing = `${(L.spacing * px).toFixed(1)}px`;
+            fg.shadowColor = L.kind === 'gold' ? 'rgba(230,184,74,0.55)' : 'rgba(200,210,220,0.4)'; fg.shadowBlur = 18 * dpr * a;
+            fg.fillStyle = metal(fg, y, px, L.kind);
+            fg.fillText(L.text, W / 2 + (1 - a) * -30 * dpr, y);
+            fg.restore();
+          }
+          y += px * 1.75;
+        }
+      } else {
+        fg.clearRect(0, 0, W, H);
       }
-      if (tt > 4.6) { this.finish(); return; }
+      // ---- the bullet and its fire trail
+      const bStart = 6.4, bLen = 0.7;
+      if (tt >= bStart && cues === 0) { cues = 1; this.onCue('bullet'); }
+      if (tt >= bStart && tt < bStart + bLen + 0.6) {
+        const k = Math.min(1, (tt - bStart) / bLen);
+        const bx = -W * 0.1 + k * W * 1.25, by = H * 0.5 - k * H * 0.06;
+        if (k < 1) for (let i = 0; i < 6; i++) trail.push({ x: bx - Math.random() * 30 * dpr, y: by + (Math.random() - 0.5) * 8 * dpr, life: 1, r: (6 + Math.random() * 10) * dpr });
+        if (k < 1) {
+          // the round: a brass slug with a white-hot nose
+          fg.save(); fg.globalCompositeOperation = 'lighter';
+          const gl = fg.createRadialGradient(bx, by, 0, bx, by, 40 * dpr); gl.addColorStop(0, 'rgba(255,240,200,0.95)'); gl.addColorStop(1, 'rgba(255,120,20,0)');
+          fg.fillStyle = gl; fg.beginPath(); fg.arc(bx, by, 40 * dpr, 0, Math.PI * 2); fg.fill(); fg.restore();
+          fg.fillStyle = '#d9a441'; fg.beginPath(); fg.ellipse(bx, by, 22 * dpr, 6 * dpr, -0.05, 0, Math.PI * 2); fg.fill();
+        }
+      }
+      if (trail.length) {
+        fg.save(); fg.globalCompositeOperation = 'lighter';
+        for (let i = trail.length - 1; i >= 0; i--) {
+          const p = trail[i]; p.life -= dt * 1.6; p.y -= dt * 30 * dpr; p.r *= 1 + dt * 0.8;
+          if (p.life <= 0) { trail.splice(i, 1); continue; }
+          const c = p.life > 0.6 ? `rgba(255,${200 + 55 * p.life | 0},120,${p.life * 0.5})` : `rgba(255,${90 + 120 * p.life | 0},20,${p.life * 0.45})`;
+          fg.fillStyle = c; fg.beginPath(); fg.arc(p.x, p.y, p.r, 0, Math.PI * 2); fg.fill();
+        }
+        fg.restore();
+      }
+      // ---- the page burns away from the top: a ragged flame front eats down the screen
+      if (burn > 0) {
+        if (cues === 1) { cues = 2; this.onCue('burn'); }
+        if (!revealed) { revealed = true; this.el.classList.add('reveal'); }
+        const front = burn * (H + 120 * dpr) - 60 * dpr;
+        const edge = (x: number) => front + Math.sin(x * 0.012 / dpr + tt * 7) * 14 * dpr + Math.sin(x * 0.037 / dpr - tt * 11) * 8 * dpr;
+        fg.save();
+        fg.globalCompositeOperation = 'destination-out';
+        fg.beginPath(); fg.moveTo(0, 0);
+        for (let x = 0; x <= W; x += 8 * dpr) fg.lineTo(x, edge(x));
+        fg.lineTo(W, 0); fg.closePath(); fg.fill();
+        fg.restore();
+        // glowing char line + flames along it
+        fg.save(); fg.globalCompositeOperation = 'source-over';
+        fg.lineWidth = 5 * dpr; fg.strokeStyle = 'rgba(40,20,8,0.9)';
+        fg.beginPath(); for (let x = 0; x <= W; x += 8 * dpr) { const y = edge(x) + 4 * dpr; if (x === 0) fg.moveTo(x, y); else fg.lineTo(x, y); } fg.stroke();
+        fg.globalCompositeOperation = 'lighter';
+        for (let x = 0; x <= W; x += 6 * dpr) {
+          const y = edge(x) + 2 * dpr, f = 10 + Math.random() * 26;
+          const gr = fg.createLinearGradient(0, y - f * dpr, 0, y + 4 * dpr);
+          gr.addColorStop(0, 'rgba(255,90,10,0)'); gr.addColorStop(0.6, 'rgba(255,150,40,0.55)'); gr.addColorStop(1, 'rgba(255,240,180,0.9)');
+          fg.fillStyle = gr; fg.fillRect(x, y - f * dpr, 6 * dpr, (f + 4) * dpr);
+          if (Math.random() < 0.035) embers.push({ x, y, vx: (Math.random() - 0.5) * 40 * dpr, vy: -(40 + Math.random() * 90) * dpr, life: 1 });
+        }
+        fg.restore();
+      }
+      if (embers.length) {
+        fg.save(); fg.globalCompositeOperation = 'lighter';
+        for (let i = embers.length - 1; i >= 0; i--) {
+          const e = embers[i]; e.life -= dt * 0.9; e.x += e.vx * dt; e.y += e.vy * dt;
+          if (e.life <= 0) { embers.splice(i, 1); continue; }
+          fg.fillStyle = `rgba(255,${150 + 100 * e.life | 0},60,${e.life})`; fg.fillRect(e.x, e.y, 2.5 * dpr, 2.5 * dpr);
+        }
+        fg.restore();
+      }
+      if (burn >= 1 && cues === 2) { cues = 3; this.onCue('reveal'); }
+      if (tt > Intro.LENGTH - 0.6 && !this.el.classList.contains('out')) this.el.classList.add('out');
+      if (tt > Intro.LENGTH) { window.removeEventListener('resize', size); this.finish(); return; }
       this.raf = requestAnimationFrame(frame);
     };
     this.el.classList.add('on');
@@ -102,6 +251,8 @@ export class Intro {
     this.onDone();
   }
 }
+
+function THREE_CLAMP(v: number): number { return v < 0 ? 0 : v > 1 ? 1 : v; }
 
 // ================================================================== main menu
 
@@ -222,13 +373,14 @@ export class CoopScreen {
     const mine = role === 'host' ? 'coop.hostStep1' : 'coop.joinStep2';
     const other = role === 'host' ? 'coop.hostStep2' : 'coop.joinStep1';
     this.body.innerHTML = `
-      ${qr ? `<div class="coop-step"><div class="coop-label" data-i18n="${mine}"></div><div class="qr"></div><button class="btn ghost small" data-act="copy" data-i18n="coop.copy"></button></div>` : ''}
+      ${qr ? `<div class="coop-step coop-qr-step"><div class="coop-label" data-i18n="${mine}"></div><div class="qr"></div><div><button class="btn ghost small" data-act="copy" data-i18n="coop.copy"></button></div></div>` : ''}
       ${needOther ? `<div class="coop-step"><div class="coop-label" data-i18n="${other}"></div>
         <div class="scanner"><video playsinline muted></video><canvas></canvas></div>
         <div class="row"><button class="btn primary" data-act="scan" data-i18n="coop.scan"></button></div>
         <textarea rows="2" spellcheck="false" placeholder="GD1…"></textarea>
         <div class="row"><button class="btn ghost small" data-act="paste" data-i18n="coop.paste"></button></div></div>` : ''}`;
     if (qr) this.body.querySelector('.qr')!.appendChild(qr);
+    this.body.classList.toggle('split', !!qr && needOther);
     this.body.querySelector('textarea')?.addEventListener('pointerdown', e => e.stopPropagation());
     applyI18n(this.body);
   }

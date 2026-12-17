@@ -22,11 +22,11 @@ export const WAVES: WaveDef[] = [
   { n: 2, name: 'ROLLING START', ar: 'البداية المتدحرجة', light: 'afternoon', unlock: 'grenades', groups: [T(6), { type: 'pinwheel', count: 4, at: 8 }] },
   { n: 3, name: 'EYES UP', ar: 'ارفع عينيك', light: 'afternoon', groups: [T(5), { type: 'rusher', count: 2, at: 10 }, { type: 'gnat', count: 8, at: 6 }] },
   { n: 4, name: 'HEAVY WEATHER', ar: 'طقس عاصف', light: 'dusk', unlock: 'skylance', groups: [{ type: 'bulwark', count: 1, at: 6 }, T(6), { type: 'rusher', count: 3, at: 12 }] },
-  { n: 5, name: 'GUNSHIP INBOUND', ar: 'الحوامة قادمة', light: 'dusk', groups: [{ type: 'vulture', count: 1, at: 4 }, T(6), { type: 'gunner', count: 1, at: 14 }, { type: 'gnat', count: 6, at: 18 }] },
-  { n: 6, name: 'RAIN OF STEEL', ar: 'مطر الفولاذ', light: 'dusk', groups: [{ type: 'lobber', count: 2, at: 4 }, T(6), { type: 'rusher', count: 3, at: 10 }, { type: 'pinwheel', count: 6, at: 16 }] },
+  { n: 5, name: 'GUNSHIP INBOUND', ar: 'الحوامة قادمة', light: 'dusk', groups: [{ type: 'vulture', count: 1, at: 4 }, T(6), { type: 'tank', count: 1, at: 10 }, { type: 'gunner', count: 1, at: 14 }, { type: 'gnat', count: 6, at: 18 }] },
+  { n: 6, name: 'RAIN OF STEEL', ar: 'مطر الفولاذ', light: 'dusk', groups: [{ type: 'lobber', count: 2, at: 4 }, T(6), { type: 'tank', count: 1, at: 8 }, { type: 'rusher', count: 3, at: 10 }, { type: 'pinwheel', count: 6, at: 16 }] },
   { n: 7, name: 'DROPZONE', ar: 'منطقة الإنزال', light: 'night', groups: [{ type: 'mule', count: 1, at: 2, cargo: MULE_CARGO }, { type: 'mule', count: 1, at: 22, cargo: MULE_CARGO }, { type: 'gnat', count: 8, at: 8 }] },
-  { n: 8, name: 'STRIKE PACKAGE', ar: 'حزمة الضربات', light: 'night', groups: [{ type: 'javelin', count: 1, at: 8 }, { type: 'javelin', count: 1, at: 24 }, { type: 'javelin', count: 1, at: 40 }, { type: 'vulture', count: 2, at: 4 }, T(6), { type: 'gunner', count: 2, at: 12 }] },
-  { n: 9, name: 'ALL IN', ar: 'الهجوم الشامل', light: 'night', groups: [{ type: 'bulwark', count: 2, at: 6 }, { type: 'lobber', count: 2, at: 10 }, { type: 'vulture', count: 1, at: 14 }, { type: 'mule', count: 1, at: 20, cargo: MULE_CARGO }, { type: 'gunner', count: 2, at: 4 }, { type: 'rusher', count: 4, at: 8 }, { type: 'gnat', count: 10, at: 12 }, { type: 'pinwheel', count: 6, at: 24 }] },
+  { n: 8, name: 'STRIKE PACKAGE', ar: 'حزمة الضربات', light: 'night', groups: [{ type: 'javelin', count: 1, at: 8 }, { type: 'javelin', count: 1, at: 24 }, { type: 'javelin', count: 1, at: 40 }, { type: 'vulture', count: 2, at: 4 }, T(6), { type: 'tank', count: 1, at: 16 }, { type: 'gunner', count: 2, at: 12 }] },
+  { n: 9, name: 'ALL IN', ar: 'الهجوم الشامل', light: 'night', groups: [{ type: 'bulwark', count: 2, at: 6 }, { type: 'tank', count: 2, at: 12 }, { type: 'lobber', count: 2, at: 10 }, { type: 'vulture', count: 1, at: 14 }, { type: 'mule', count: 1, at: 20, cargo: MULE_CARGO }, { type: 'gunner', count: 2, at: 4 }, { type: 'rusher', count: 4, at: 8 }, { type: 'gnat', count: 10, at: 12 }, { type: 'pinwheel', count: 6, at: 24 }] },
   { n: 10, name: 'SKYBREAKER', ar: 'سكاي بريكر', light: 'dusk', boss: true, groups: [{ type: 'skybreaker', count: 1, at: 2 }] },
 ];
 
@@ -48,6 +48,9 @@ export class Director {
   onCountdown: (w: WaveDef, secondsLeft: number) => void = () => {};
 
   constructor(private enemies: EnemyManager, private layout: WorldLayout, private players: () => Target[], private diff: () => DifficultySpec) {}
+
+  /** The active base (KESTREL for waves 1-4, NILE after the drive). */
+  setLayout(l: WorldLayout): void { this.layout = l; }
 
   get def(): WaveDef { return WAVES[Math.max(0, Math.min(WAVES.length - 1, this.wave - 1))]; }
   get remaining(): number { return this.queue.length + this.enemies.alive; }
@@ -127,7 +130,8 @@ export class Director {
   private farGate(): string {
     const ps = this.players();
     const score = (g: { pos: { x: number; z: number } }) => Math.min(...ps.map(p => Math.hypot(g.pos.x - p.x, g.pos.z - p.z)));
-    const gates = [...this.layout.spawnGates].sort((a, b) => score(b) - score(a));
+    // the road entrance of base 2 is never a spawn gate
+    const gates = this.layout.spawnGates.filter(g => !g.id.endsWith('_road')).sort((a, b) => score(b) - score(a));
     return gates[Math.floor(Math.random() * Math.min(2, gates.length))].id;
   }
 }

@@ -107,6 +107,22 @@ export class Player {
     this.teleport(spawn.x, spawn.y, spawn.z, yaw);
   }
 
+  /** Riding a vehicle: the body follows the seat with its capsule switched off (no physics step). */
+  riding = false;
+  ride(x: number, y: number, z: number): void {
+    if (!this.riding) { this.riding = true; this.standCol.setEnabled(false); this.crouchCol.setEnabled(false); }
+    this.px = this.x; this.py = this.y; this.pz = this.z;
+    this.x = x; this.y = y; this.z = z;
+    this.vx = this.vy = this.vz = 0;
+    this.body.setNextKinematicTranslation({ x, y: y + STAND_CENTER, z });
+  }
+  /** Steps out of the vehicle at (x, z) on the ground. */
+  unride(x: number, z: number, yaw?: number): void {
+    this.riding = false;
+    this.standCol.setEnabled(true);
+    this.teleport(x, 0.05, z, yaw);
+  }
+
   teleport(x: number, y: number, z: number, yaw?: number): void {
     this.x = this.px = x; this.y = this.py = y; this.z = this.pz = z;
     this.vx = this.vy = this.vz = 0;

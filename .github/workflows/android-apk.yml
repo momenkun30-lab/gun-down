@@ -48,7 +48,7 @@ jobs:
 
       - name: Runtime test in Chrome (real engine and physics)
         continue-on-error: true
-        timeout-minutes: 28
+        timeout-minutes: 45
         run: |
           npx playwright install --with-deps chromium
           node tools/ci-test.mjs

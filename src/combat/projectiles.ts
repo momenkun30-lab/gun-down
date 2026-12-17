@@ -6,6 +6,7 @@ import { GROUP_PLAYER, GROUP_WORLD, type RayHit } from '../world/physics';
 import { GRENADE, SKYLANCE } from './weapon-defs';
 import { GROUP_ENEMY } from '../world/physics';
 import { buildGrenadeMesh } from './vm-models';
+import { grenadeProjectile } from './vm-glb';
 import type { CombatCtx } from './context';
 
 type Kind = 'grenade' | 'rocket' | 'shell' | 'missile';
@@ -38,8 +39,8 @@ export class Projectiles {
     const shellMat = new THREE.MeshStandardMaterial({ color: 0x3a3a34, roughness: 0.6, metalness: 0.4 });
     const make = (kind: Kind, n: number) => {
       for (let i = 0; i < n; i++) {
-        const mesh = kind === 'grenade' ? buildGrenadeMesh() : kind === 'missile' ? new THREE.Mesh(missileGeo, missileMat) : new THREE.Mesh(kind === 'rocket' ? rocketGeo : shellGeo, kind === 'rocket' ? rocketMat : shellMat);
-        if (kind === 'grenade') mesh.scale.setScalar(1.4);
+        const mesh = kind === 'grenade' ? (grenadeProjectile() ?? buildGrenadeMesh()) : kind === 'missile' ? new THREE.Mesh(missileGeo, missileMat) : new THREE.Mesh(kind === 'rocket' ? rocketGeo : shellGeo, kind === 'rocket' ? rocketMat : shellMat);
+        if (kind === 'grenade') mesh.scale.setScalar(1.25);
         mesh.visible = false;
         this.root.add(mesh);
         this.list.push({ kind, active: false, mesh, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, t: 0, fuse: 0, fromPlayer: false, hp: 0, marker: -1, markerShownAt: 0, tx: 0, tz: 0, flight: 0, homing: 0, bounced: 0, lock: null });
@@ -80,9 +81,10 @@ export class Projectiles {
   }
 
   /** Ballistic shell from (x,y,z) landing on (tx,tz) after `flight` seconds. */
-  lobShell(x: number, y: number, z: number, tx: number, tz: number, flight = 1.8): void {
+  lobShell(x: number, y: number, z: number, tx: number, tz: number, flight = 1.8, heavy = false): void {
     const p = this.take('shell');
     if (!p) return;
+    (p as { heavy?: boolean }).heavy = heavy;   // 155 mm tank shell: bigger blast
     const g = 20;
     Object.assign(p, {
       active: true, x, y, z, t: 0, fuse: flight + 0.3, fromPlayer: false, tx, tz, flight, marker: -1, markerShownAt: flight - 1.2,
@@ -196,7 +198,7 @@ export class Projectiles {
     const c = this.ctx;
     p.active = false; p.mesh.visible = false;
     if (proximity) proximity.lockHit = true;
-    c.explode(p.x, p.y, p.z, SKYLANCE.blastRadius * c.mods.explosionRadius, SKYLANCE.blastDamage * c.mods.explosionDamage * (proximity ? 1.5 : 1), true, 1.1);
+    c.explode(p.x, p.y, p.z, SKYLANCE.blastRadius * c.mods.explosionRadius, SKYLANCE.blastDamage * c.mods.explosionDamage * (proximity ? 1.5 : 1), true, 1.8); // missile: large fireball
     if (proximity) proximity.lockHit = false;
   }
 
@@ -234,6 +236,7 @@ export class Projectiles {
     if (p.marker >= 0) { this.ctx.fx.endMarker(p.marker); p.marker = -1; }
     if (p.kind === 'grenade') this.ctx.explode(p.x, p.y, p.z, GRENADE.radius, p.fromPlayer ? GRENADE.damage : 75, p.fromPlayer, 1);
     else if (p.kind === 'rocket') this.ctx.explode(p.x, p.y, p.z, shotDown ? 2.2 : 3.2, shotDown ? 10 : 34, shotDown, 0.6);
+    else if ((p as { heavy?: boolean }).heavy) this.ctx.explode(p.x, Math.max(0.1, p.y), p.z, 5.5, 46, false, 2.2);
     else this.ctx.explode(p.x, Math.max(0.1, p.y), p.z, 4, 38, false, 0.85);
   }
 

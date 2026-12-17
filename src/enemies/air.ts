@@ -17,6 +17,7 @@ import type { AirLane } from '../world/layout-types';
 import { Enemy, type EnemyHost, type EnemyType } from './enemy';
 import { Kit, machineMat } from './machines';
 import { setFlash, setTell } from './soldier-rig';
+import { glbVisual, setGlbFlash, setGlbTell, type GlbVisual } from './glb-visual';
 
 const DARK = 0x26282b, PLATE = 0x3a3d41, MECH = 0x4a4e52, GUN = 0x1d1e20;
 
@@ -41,6 +42,10 @@ function outlined(geo: THREE.BufferGeometry, mat: THREE.Material, width: number,
 
 /** Where aircraft circle: the middle of the base. */
 const ARENA = { x: 0, z: 0 };
+/** Moves the airspace centre (the second base after the drive). */
+export function setArena(x: number, z: number): void { ARENA.x = x; ARENA.z = z; }
+/** Centre of the base being fought over (base 1 at the origin, base 2 east along the road). */
+export function arena(): { readonly x: number; readonly z: number } { return ARENA; }
 
 export interface AirHost extends EnemyHost {
   /** MULE unload: infantry appears at (x, z). */
@@ -49,6 +54,21 @@ export interface AirHost extends EnemyHost {
   divers: number;
   /** An aircraft went down (HEAT, stats); `locked` = killed by a locked Skylance missile. */
   onAirDown(e: AirUnit, locked: boolean): void;
+}
+
+/** AH-64 at game scale (17.7 m real -> ~12.7 m) and its engine nacelles (weak points), object space. */
+const AH64_SCALE = 0.72;
+const AH64_POD = { x: 1.15 * AH64_SCALE, y: (2.95 - 3.1) * AH64_SCALE, z: -0.1 * AH64_SCALE, r: 0.85 * AH64_SCALE };
+const F15_SCALE = 0.8;
+const engineGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.3, 0.4), transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+/** Hot exhaust discs at the back of both AH-64 engines: shows the player where to shoot. */
+function addEngineGlow(o: THREE.Object3D, k = 1): void {
+  for (const sx of [-1, 1]) {
+    const g = new THREE.Mesh(new THREE.CircleGeometry(0.34 * k, 14), engineGlowMat);
+    g.position.set(sx * (AH64_POD.x + 0.1) * k, AH64_POD.y * k + 0.05, (AH64_POD.z - 0.5) * k);
+    g.rotation.y = Math.PI;
+    o.add(g);
+  }
 }
 
 /** Base for everything that flies: 3D velocity, banking, falling crash on death. */
@@ -66,6 +86,9 @@ export abstract class AirUnit extends Enemy {
   protected loopSnd: LoopHandle | null = null;
   protected smokeT = 0;
   protected readonly ah: AirHost;
+  /** Imported model shown instead of the code-built body (null = code-built). */
+  protected glb: GlbVisual | null = null;
+  private rotorA = 0;
 
   constructor(host: AirHost, hp: number, x: number, y: number, z: number) {
     super(host, hp, x, z);
@@ -148,6 +171,25 @@ export abstract class AirUnit extends Enemy {
     this.object.position.set(this.x, this.y, this.z);
     this.object.rotation.set(this.pitchV, this.heading, this.bank + (this.crashing || !this.alive ? this.crashSpin : 0), 'YXZ');
     setFlash(this.mat, this.flash > 0 ? 0.45 : 0);
+    setGlbFlash(this.glb, this.flash > 0 ? 0.45 : 0);
+  }
+
+  /** Swaps the code-built body for the imported model; true when it is in use. */
+  protected useModel(v: GlbVisual | null): boolean {
+    if (!v) return false;
+    for (const c of [...this.object.children]) c.visible = false;
+    this.glb = v;
+    this.object.add(v.root);
+    return true;
+  }
+
+  /** Helicopter rotors on the imported model (main about Y, tail about X). */
+  protected spinRotors(dt: number, rate: number): void {
+    if (!this.glb) return;
+    this.rotorA += dt * rate;
+    const m = this.glb.part('rotor_main'), t = this.glb.part('rotor_tail');
+    if (m) m.rotation.y = this.rotorA;
+    if (t) t.rotation.x = this.rotorA * 1.7;
   }
 
   get finished(): boolean { return !this.alive && !this.crashing && this.deadTime > 0.3; }
@@ -324,10 +366,19 @@ export class Vulture extends AirUnit {
     const fanMat = new THREE.MeshStandardMaterial({ color: 0x8a9096, metalness: 0.7, roughness: 0.4, transparent: true, opacity: 0.6 });
     for (const sx of [-1, 1]) { const f = new THREE.Mesh(fanGeo!, fanMat); f.position.set(sx * 3.3, 0.1, 0); this.fans.push(f); this.object.add(f); }
     const { R } = host.ctx.physics;
-    this.addCollider(R.ColliderDesc.cuboid(1.05, 0.9, 2.3), 'body');
-    this.addCollider(R.ColliderDesc.cuboid(0.4, 0.4, 2.2).setTranslation(0, 0.2, -3.2), 'body');
-    this.addCollider(R.ColliderDesc.ball(1.15).setTranslation(-3.3, 0.1, 0), 'pod0');
-    this.addCollider(R.ColliderDesc.ball(1.15).setTranslation(3.3, 0.1, 0), 'pod1');
+    if (this.useModel(glbVisual('ah64', AH64_SCALE, 'middle', host.ctx.shadows))) {
+      // AH-64: the two engine nacelles are the weak points (glowing exhausts)
+      addEngineGlow(this.object);
+      this.addCollider(R.ColliderDesc.cuboid(0.9, 1.0, 3.2).setTranslation(0, -0.3, 0.8), 'body');
+      this.addCollider(R.ColliderDesc.cuboid(0.35, 0.6, 2.6).setTranslation(0, 0, -4.0), 'body');
+      this.addCollider(R.ColliderDesc.cuboid(2.6, 0.2, 0.6).setTranslation(0, -0.6, 0.6), 'body');
+      for (const [i, sx] of [[0, -1], [1, 1]] as const) this.addCollider(R.ColliderDesc.ball(AH64_POD.r).setTranslation(sx * AH64_POD.x, AH64_POD.y, AH64_POD.z), i === 0 ? 'pod0' : 'pod1');
+    } else {
+      this.addCollider(R.ColliderDesc.cuboid(1.05, 0.9, 2.3), 'body');
+      this.addCollider(R.ColliderDesc.cuboid(0.4, 0.4, 2.2).setTranslation(0, 0.2, -3.2), 'body');
+      this.addCollider(R.ColliderDesc.ball(1.15).setTranslation(-3.3, 0.1, 0), 'pod0');
+      this.addCollider(R.ColliderDesc.ball(1.15).setTranslation(3.3, 0.1, 0), 'pod1');
+    }
     this.loopSnd = host.ctx.audio.loop('rotor', 'enemies', 0.5);
     this.syncBody();
   }
@@ -339,7 +390,8 @@ export class Vulture extends AirUnit {
       this.podHp[i] -= r.dealt;
       if (this.podHp[i] <= 0) {
         // a nacelle is gone: it spins and goes down hard
-        this.host.ctx.fx.explosion(this.x + (i === 0 ? -3.3 : 3.3) * Math.cos(this.heading), this.y, this.z - (i === 0 ? -3.3 : 3.3) * Math.sin(this.heading), 0.7);
+        const px = this.glb ? AH64_POD.x : 3.3;
+        this.host.ctx.fx.explosion(this.x + (i === 0 ? -px : px) * Math.cos(this.heading), this.y, this.z - (i === 0 ? -px : px) * Math.sin(this.heading), 0.7);
         this.spin = i === 0 ? 1 : -1;
         this.hp = 0; this.alive = false; r.killed = true;
         this.die(kind);
@@ -399,7 +451,7 @@ export class Vulture extends AirUnit {
           const ox = ix + (Math.random() - 0.5) * 1.2, oz = iz + (Math.random() - 0.5) * 1.2;
           c.fx.tracer(gx, gy, gz, ox, 0.05, oz, 320);
           c.fx.impact(ox, 0.05, oz, 0, 1, 0, 'sand', Math.random() < 0.4);
-          c.audio.play('lmg', 'enemies', 0.5, 0.9, gx, gy, gz);
+          c.audio.play(this.glb ? 'chaingun' : 'lmg', 'enemies', 0.55, 1, gx, gy, gz);
           for (const t of c.players) if (!t.dead && Math.hypot(t.x - ix, t.z - iz) < 1.7) t.damage(9 * c.difficulty.dmg, this.x, this.z);
         }
         if (k >= 1) { this.state = 'hover'; this.cd = 6 + Math.random() * 3; }
@@ -413,7 +465,9 @@ export class Vulture extends AirUnit {
   render(dt: number): void {
     this.place();
     for (let i = 0; i < 2; i++) this.fans[i].rotation.y += dt * (this.podHp[i] > 0 ? 30 : 4);
+    this.spinRotors(dt, 26);
     setTell(this.mat, this.alive && this.state === 'paint' ? 0.6 + 0.4 * Math.sin(this.t * 30) : 0);
+    setGlbTell(this.glb, this.alive && this.state === 'paint' ? 0.6 + 0.4 * Math.sin(this.t * 30) : 0);
     if (this.alive && (this.podHp[0] < 130 || this.podHp[1] < 130) && Math.random() < 0.3) this.host.ctx.fx.smokePuff(this.x, this.y + 0.5, this.z, 0.6);
   }
 
@@ -470,7 +524,14 @@ export class Javelin extends AirUnit {
     this.burner.position.z = -4;
     this.object.add(this.burner);
     const { R } = host.ctx.physics;
-    this.addCollider(R.ColliderDesc.cuboid(2.6, 0.6, 3.6), 'body');
+    if (this.useModel(glbVisual('f15', F15_SCALE, 'middle', host.ctx.shadows))) {
+      // F-15: two afterburners at the tail, hitbox over fuselage and wings
+      this.burner.visible = true;
+      this.burner.position.set(-0.5, -0.15, -7.6); this.burner.scale.setScalar(0.9);
+      const b2 = this.burner.clone(); b2.position.x = 0.5; this.burner.add(b2); b2.position.set(1.0, 0, 0);
+      this.addCollider(R.ColliderDesc.cuboid(1.2, 0.8, 7.4), 'body');
+      this.addCollider(R.ColliderDesc.cuboid(5.0, 0.25, 2.2).setTranslation(0, -0.1, -1.6), 'body');
+    } else this.addCollider(R.ColliderDesc.cuboid(2.6, 0.6, 3.6), 'body');
     // the warning: red corridor across the base and a rising siren
     const half = 50;
     // (a co-op client gets the host's corridor through the effect stream)
@@ -560,9 +621,16 @@ export class Mule extends AirUnit {
       this.engines.push(e); this.object.add(e);
     }
     const { R } = host.ctx.physics;
-    this.addCollider(R.ColliderDesc.cuboid(1.2, 1.0, 3.4), 'body');
-    this.addCollider(R.ColliderDesc.cuboid(0.65, 1.0, 0.65).setTranslation(-3.4, 0.9, 0.4), 'pod0');
-    this.addCollider(R.ColliderDesc.cuboid(0.65, 1.0, 0.65).setTranslation(3.4, 0.9, 0.4), 'pod1');
+    if (this.useModel(glbVisual('ah64', AH64_SCALE * 1.08, 'middle', host.ctx.shadows))) {
+      addEngineGlow(this.object, 1.08);
+      this.addCollider(R.ColliderDesc.cuboid(1.0, 1.1, 3.5).setTranslation(0, -0.3, 0.8), 'body');
+      this.addCollider(R.ColliderDesc.cuboid(0.4, 0.65, 2.8).setTranslation(0, 0, -4.3), 'body');
+      for (const [i, sx] of [[0, -1], [1, 1]] as const) this.addCollider(R.ColliderDesc.ball(AH64_POD.r * 1.08).setTranslation(sx * AH64_POD.x * 1.08, AH64_POD.y * 1.08, AH64_POD.z * 1.08), i === 0 ? 'pod0' : 'pod1');
+    } else {
+      this.addCollider(R.ColliderDesc.cuboid(1.2, 1.0, 3.4), 'body');
+      this.addCollider(R.ColliderDesc.cuboid(0.65, 1.0, 0.65).setTranslation(-3.4, 0.9, 0.4), 'pod0');
+      this.addCollider(R.ColliderDesc.cuboid(0.65, 1.0, 0.65).setTranslation(3.4, 0.9, 0.4), 'pod1');
+    }
     this.loopSnd = host.ctx.audio.loop('rotor', 'enemies', 0.45);
     this.loopSnd?.setRate(0.8);
     this.syncBody();
@@ -616,6 +684,7 @@ export class Mule extends AirUnit {
         }
         break;
     }
+    this.spinRotors(dt, 24);
     this.loopSnd?.setPos(this.x, this.y, this.z);
     this.syncBody();
   }

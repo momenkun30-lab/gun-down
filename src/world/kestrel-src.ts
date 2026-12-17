@@ -303,7 +303,7 @@ function mulberry32(seed: number) {
 export const COVER_TARGET = 4.6;
 const CLEARANCE = 1.5;
 
-function fillCover(
+export function fillCover(
   C: Collider[], B: { min: { x: number; z: number }; max: { x: number; z: number } },
   keepOut: { x: number; z: number; r: number }[], nextId: () => string,
 ): void {

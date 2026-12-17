@@ -1,5 +1,6 @@
 // Spawns, updates and cleans up enemies; owns the flow field refresh, cover claims, live caps
 // (soldiers: LOW 6 / MEDIUM 8 / HIGH 12), hearing, and the test-range spawner.
+import { Tank } from '../enemies/tank';
 import type { AimPoints } from '../combat/aim-assist';
 import type { CombatCtx } from '../combat/context';
 import { Enemy, type EnemyHost, type EnemyType } from '../enemies/enemy';
@@ -49,7 +50,7 @@ export class EnemyManager implements EnemyHost, BossHost {
 
   /** Test range: spawns `count` enemies of a type at a spawn gate (soldier caps apply). */
   spawn(type: EnemyType, count: number, gateId?: string): number {
-    const gates = this.ctx.layout.spawnGates;
+    const gates = this.ctx.layout.spawnGates.filter(g => !g.id.endsWith('_road'));
     const gate = gates.find(g => g.id === gateId) ?? gates[Math.floor(Math.random() * gates.length)];
     let made = 0;
     for (let i = 0; i < count; i++) {
@@ -76,6 +77,7 @@ export class EnemyManager implements EnemyHost, BossHost {
       case 'pinwheel': return new Pinwheel(this, x, z);
       case 'bulwark': return new Bulwark(this, x, z);
       case 'lobber': return new Lobber(this, x, z);
+      case 'tank': return new Tank(this, x, z);
       default: return new Soldier(this, type as 'trooper' | 'rusher' | 'gunner', x, z);
     }
   }

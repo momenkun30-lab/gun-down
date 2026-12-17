@@ -30,6 +30,8 @@ export interface Physics {
   /** Ray cast with normal; writes into `out` and returns true on hit. */
   rayHit(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, see: number, out: RayHit, excludeBody?: RAPIER.RigidBody): boolean;
   removeWorldCollider(id: string): void;
+  /** Adds static level colliders (second base, road, gate slabs). */
+  addWorldColliders(list: Collider[]): void;
 }
 
 export async function createPhysics(layout: WorldLayout): Promise<Physics> {
@@ -39,10 +41,10 @@ export async function createPhysics(layout: WorldLayout): Promise<Physics> {
   const worldColliders = new Map<number, WorldColliderInfo>();
   const byId = new Map<string, RAPIER.Collider>();
 
-  const ground = world.createCollider(RAPIER.ColliderDesc.cuboid(150, 1, 150).setTranslation(0, -1, 0).setFriction(0.8).setCollisionGroups(groups(GROUP_WORLD)));
+  const ground = world.createCollider(RAPIER.ColliderDesc.cuboid(420, 1, 420).setTranslation(0, -1, 0).setFriction(0.8).setCollisionGroups(groups(GROUP_WORLD)));
   worldColliders.set(ground.handle, { data: null, mat: 'sand', collider: ground });
 
-  for (const c of layout.colliders) {
+  const addOne = (c: Collider) => {
     let desc: RAPIER.ColliderDesc;
     if (c.kind === 'cyl') {
       desc = RAPIER.ColliderDesc.cylinder(c.hh, c.r).setTranslation(c.c.x, c.c.y, c.c.z);
@@ -54,7 +56,8 @@ export async function createPhysics(layout: WorldLayout): Promise<Physics> {
     const col = world.createCollider(desc);
     worldColliders.set(col.handle, { data: c, mat: c.mat, collider: col });
     byId.set(c.id, col);
-  }
+  };
+  for (const c of layout.colliders) addOne(c);
   world.step();
 
   const ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
@@ -82,6 +85,7 @@ export async function createPhysics(layout: WorldLayout): Promise<Physics> {
       out.handle = hit.collider.handle;
       return true;
     },
+    addWorldColliders(list) { for (const c of list) if (!byId.has(c.id)) addOne(c); },
     removeWorldCollider(id) {
       const col = byId.get(id);
       if (!col) return;

@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { swapWhenReady } from '../world/AssetRegistry';
 import { attachGloveHands, gloveIndexTip } from './vm-hands';
 import { KnifeRig } from './knife';
+import { skinCarbine, skinShotgun, skinGrenades, ringInHand } from './vm-glb';
 import { buildCarbine, buildFragRig, buildMuzzleFlash, buildShotgun, buildSkylance, INDEX_TIP, ringInHandR } from './vm-models';
 import { carbineClips, type ClipDef, type ClipEvent, fragClips, shotgunClips, skylanceClips } from './vm-clips';
 import { WEAPONS } from './weapon-defs';
@@ -104,13 +105,17 @@ export class ViewModel {
       // with the glove hands the ring hooks onto the glove's own index tip
       const tip = gloveIndexTip(r) ?? INDEX_TIP;
       const held = r.getObjectByName('pin_held'); if (held) held.position.copy(tip);
-      return fragClips(r, { ring: ringInHandR(), indexTip: tip });
+      return fragClips(r, { ring: ringInHand(r) ?? ringInHandR(), indexTip: tip });
     }));
   }
 
   /** Builds a slot from any root with the named nodes and a clip map (code-built today, GLB later). */
   makeSlot(id: SlotId, root: THREE.Object3D, clipFactory: (r: THREE.Object3D) => Record<string, ClipDef>, hip: THREE.Vector3 = HIP, adsDist = 0.16): ViewModelSlot {
     if (id === 'carbine' || id === 'shotgun' || id === 'skylance') swapWhenReady(id, root); // GLB weapon if registered
+    // imported AK-47 / pump shotgun / frag on the code rigs (before the hands are fitted to them)
+    if (id === 'carbine') skinCarbine(root);
+    if (id === 'shotgun') skinShotgun(root);
+    skinGrenades(root);
     attachGloveHands(id, root); // GLB hands on every rig (procedural arms stay as the fallback)
     const get = (n: string) => root.getObjectByName(n) ?? null;
     const muzzle = get('muzzle')!, sight = get('sight')!, ejection = get('ejection')!, weapon = get('weapon')!;
@@ -121,7 +126,8 @@ export class ViewModel {
     root.updateMatrixWorld(true);
     // ADS: put the sight 0.16 m in front of the eye, on the axis
     const sightInRoot = sight.getWorldPosition(new THREE.Vector3()).sub(root.getWorldPosition(new THREE.Vector3()));
-    const adsPos = new THREE.Vector3(0, 0, -adsDist).sub(sightInRoot);
+    // imported guns with iron sights look from further back (eye relief), set by their fit
+    const adsPos = new THREE.Vector3(0, 0, -((root.userData.adsDist as number | undefined) ?? adsDist)).sub(sightInRoot);
     const slot: ViewModelSlot = { id, root, clips: clipFactory(root), mixer: new THREE.AnimationMixer(root), weapon, muzzle, sight, ejection, bolt: get('bolt'), flash, adsPos, hip };
     return slot;
   }

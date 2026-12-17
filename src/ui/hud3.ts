@@ -37,6 +37,8 @@ export class StageHud {
       <div class="h3-boss"><div class="bn"></div><div class="bb"><i></i></div><div class="bp"></div></div>
       <div class="h3-lock"><svg viewBox="0 0 60 60"><path d="M30 4 L56 30 L30 56 L4 30 Z" fill="none" stroke="currentColor" stroke-width="2.5"/><circle class="ring" cx="30" cy="30" r="22" fill="none" stroke="currentColor" stroke-width="3" stroke-dasharray="138.2" stroke-dashoffset="138.2" transform="rotate(-90 30 30)"/></svg><span></span></div>
       <div class="h3-coop"></div>
+      <div class="h3-sub"></div>
+      <div class="h3-prompt"></div>
       ${Array.from({ length: MAX_ARROWS }, () => '<div class="h3-arrow"><i></i></div><div class="h3-diamond"></div>').join('')}`;
     hudRoot.appendChild(this.el);
     const q = (s: string) => this.el.querySelector(s) as HTMLElement;
@@ -69,6 +71,20 @@ export class StageHud {
   }
 
   /** Big centre banner (wave name, WAVE CLEARED, boss phase…) for `secs` seconds. */
+  /** Spoken line at the bottom of the screen (empty hides it). */
+  subtitle(text: string, lang: 'ar' | 'en'): void {
+    const el = this.el.querySelector('.h3-sub') as HTMLElement;
+    el.textContent = text;
+    el.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    el.classList.toggle('on', !!text);
+  }
+  /** Context prompt (get in the vehicle); empty hides it. */
+  prompt(text: string): void {
+    const el = this.el.querySelector('.h3-prompt') as HTMLElement;
+    if (el.textContent !== text) el.textContent = text;
+    el.classList.toggle('on', !!text);
+  }
+
   showBanner(line1: string, line2: string, line3 = '', secs = 3, danger = false): void {
     (this.banner.querySelector('.b1') as HTMLElement).textContent = line1;
     (this.banner.querySelector('.b2') as HTMLElement).textContent = line2;

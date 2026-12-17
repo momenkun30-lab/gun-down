@@ -189,14 +189,53 @@ export function installDebug(ctx: DebugContext, uiRoot: HTMLElement): void {
     restart() { cb.restart(); },
     combat() {
       const a = cb.arsenal;
-      return { health: cb.health.health, armour: cb.health.armour, dead: cb.health.dead, weapon: a.current, ammo: a.ammo, grenades: a.grenades, state: a.state, alive: cb.enemies.alive, kills: cb.enemies.kills, errors: errors.slice() };
+      return { ads: a.ads, recoil: +((a as unknown as { recoilPitch: number }).recoilPitch ?? 0).toFixed(4), health: cb.health.health, armour: cb.health.armour, dead: cb.health.dead, weapon: a.current, ammo: a.ammo, grenades: a.grenades, state: a.state, alive: cb.enemies.alive, kills: cb.enemies.kills, errors: errors.slice() };
     },
     errors() { return errors.slice(); },
     // ------------------------------------------------------------ stage 3
     /** Starts a solo mission (the 10-wave ASSAULT). */
     mission(m: 'solo' | 'host' | 'client' = 'solo') { ctx.game.startMission(m); },
     /** Jumps the director to wave n (1..10) now. */
-    wave(n: number) { ctx.game.director.enabled = true; cb.enemies.clear(); ctx.game.director.begin(n); },
+    wave(n: number) {
+      ctx.game.director.enabled = true; cb.enemies.clear();
+      // waves 5-10 are fought at base 2
+      if (ctx.game.toBase && ctx.game.base() !== (n >= 5 ? 2 : 1)) ctx.game.toBase(n >= 5 ? 2 : 1);
+      ctx.game.director.begin(n);
+    },
+    drive(cmd: 'start' | 'state' | 'toVehicle' | 'skip' = 'state') { return ctx.game.drive[cmd](); },
+    toBase(b: 1 | 2) { ctx.game.toBase(b); return ctx.game.base(); },
+    models() { return ctx.game.models(); },
+    /**
+     * Collider audit on the active base: n walkable points (seeded), teleport, settle, then try to
+     * walk four ways. Floating = not grounded after settling; trapped = could not move any way.
+     */
+    async audit(n = 16, seed = 7) {
+      const L = ctx.game.layoutNow(), nav = ctx.game.navNow();
+      let s = seed;
+      const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+      const waitSim = async (sec: number) => { const t0 = ctx.simTime(), r0 = performance.now(); while (ctx.simTime() - t0 < sec && performance.now() - r0 < 20000) await wait(40); };
+      const out = { base: ctx.game.base(), points: 0, floating: [] as number[][], trapped: [] as number[][], worstMove: 99 };
+      for (let i = 0, tries = 0; i < n && tries < n * 40; tries++) {
+        const x = L.bounds.min.x + rnd() * (L.bounds.max.x - L.bounds.min.x), z = L.bounds.min.z + rnd() * (L.bounds.max.z - L.bounds.min.z);
+        if (!nav.isWalkable(x, z)) continue;
+        i++; out.points++;
+        ctx.player.teleport(x, 0.05, z, rnd() * 6.28);
+        await waitSim(0.4);
+        if (!ctx.player.grounded) out.floating.push([+x.toFixed(1), +z.toFixed(1), +ctx.player.y.toFixed(2)]);
+        let best = 0;
+        for (const [mx, my] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) {
+          const px = ctx.player.x, pz = ctx.player.z;
+          ctx.input.setMove(Source.Debug, mx, my); await waitSim(0.3); ctx.input.setMove(Source.Debug, 0, 0);
+          best = Math.max(best, Math.hypot(ctx.player.x - px, ctx.player.z - pz));
+        }
+        out.worstMove = Math.min(out.worstMove, +best.toFixed(2));
+        if (best < 0.25) out.trapped.push([+x.toFixed(1), +z.toFixed(1)]);
+      }
+      return out;
+    },
+    gfx() { return ctx.game.gfx(); },
+    /** A blast 12 m in front of the player (no damage), to see the fireball at a given scale. */
+    explode(scale = 1) { ctx.game.explode(scale); },
     director() { const d = ctx.game.director; return { wave: d.wave, state: d.state, remaining: d.remaining, t: d.t }; },
     heat() { const h = ctx.game.heat; return { heat: h.heat, tier: h.tier, score: h.score, fury: h.fury, furyActive: h.furyActive, best: h.bestTier }; },
     fillFury() { ctx.game.heat.fury = 100; ctx.game.heat.onFuryReady(); },

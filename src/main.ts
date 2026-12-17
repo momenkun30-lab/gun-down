@@ -1,9 +1,14 @@
 // GUN DOWN entry: studio intro, main menu, solo and Wi-Fi co-op missions on Airbase KESTREL
 // (10-wave ASSAULT with the SKYBREAKER boss), HEAT / FURY / field upgrades, results.
-import { preloadModels } from './world/models';
+import { preloadModels, setModelAnisotropy } from './world/models';
 import { createSoldierRig } from './enemies/soldier-rig';
 import * as THREE from 'three';
 import layoutJson from './world/kestrel-layout.json';
+import base2Json from './world/base2-layout.json';
+import { ARRIVAL, BASE2_CENTER, roadColliders } from './world/base2-src';
+import { buildRoadView } from './world/road-view';
+import { DriveSequence } from './game/drive';
+import { setArena } from './enemies/air';
 import type { WorldLayout } from './world/layout-types';
 import { loadManifest } from './core/assets';
 import { GameLoop } from './core/loop';
@@ -56,6 +61,8 @@ import { Coop } from './net/coop';
 import type { Enemy } from './enemies/enemy';
 
 const layout = layoutJson as unknown as WorldLayout;
+/** Forward Base NILE: waves 5-10, reached by the drive after wave 4. */
+const layout2 = base2Json as unknown as WorldLayout;
 const params = new URLSearchParams(location.search);
 // Hosted pages only pass a plain #name: #debug (overlay + __gd) and #bench (benchmark) work there too.
 const HASH = location.hash.replace('#', '');
@@ -122,6 +129,16 @@ async function boot(): Promise<void> {
   const props = new Props(layout, manifest, tier, world, shadows);
   scene.add(props.root);
   const nav = new NavGrid(layout, layout.colliders, 0.4);
+  // ---------------------------------------------------------------- base 2 and the road (same physics world, own nav grid)
+  physics.addWorldColliders([...layout2.colliders, ...roadColliders()]);
+  const world2 = new WorldView(layout2, surfaces, shadows, false);
+  world2.root.visible = false;
+  scene.add(world2.root);
+  const roadView = buildRoadView(surfaces, shadows);
+  scene.add(roadView);
+  const nav2 = new NavGrid(layout2, layout2.colliders, 0.4);
+  /** 1 = KESTREL (waves 1-4), 2 = NILE (waves 5-10). */
+  let base: 1 | 2 = 1;
   const dust = new Dust(tier.dustCount, renderer.getPixelRatio());
   scene.add(dust.points);
   const shafts = new DustShafts();
@@ -162,6 +179,9 @@ async function boot(): Promise<void> {
   overlays.progress(0.82, t('boot.weapons'));
   const audio = new AudioMixer(tier.tier === 'HIGH');
   const fx = new Effects(shadows);
+  // graphics tier: particle density and texture filtering on the imported models
+  fx.setDetail(tier.tier === 'HIGH' ? 1 : tier.tier === 'MEDIUM' ? 0.7 : 0.45);
+  setModelAnisotropy(tier.tier === 'HIGH' ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : tier.tier === 'MEDIUM' ? 4 : 1);
   scene.add(fx.root);
   // shell casings land silently: nothing plays alongside a shot but the shot itself
   const hud = new Hud(uiRoot);
@@ -224,7 +244,8 @@ async function boot(): Promise<void> {
   const sunV = new THREE.Vector3();
   ctx.explode = (x, y, z, radius, damage, fromPlayer, scale = 1) => {
     fx.explosion(x, y, z, scale);
-    audio.play(scale >= 0.95 ? 'grenade_blast' : 'explosion_small', 'world', Math.min(1, 0.7 + scale * 0.3), scale > 1.6 ? 0.8 : 1, x, y, z);
+    // scaled blasts: grenade-size, small, or the large missile / shell / crash boom
+    audio.play(scale >= 1.45 ? 'explosion_big' : scale >= 0.95 ? 'grenade_blast' : 'explosion_small', 'world', Math.min(1, 0.7 + scale * 0.3), scale > 2.4 ? 0.85 : 1, x, y, z);
     for (const t of [...targets]) {
       if (!t.alive) continue;
       const dx = t.px - x, dy = t.py - y, dz = t.pz - z;
@@ -291,6 +312,16 @@ async function boot(): Promise<void> {
   const heat = new Heat();
   const upgrades = new Upgrades();
   const director = new Director(enemies, layout, () => ctx.players, () => ctx.difficulty);
+  /** Moves the battle to a base: layout, nav grid, director gates, airspace, what is drawn. */
+  const setBase = (b: 1 | 2) => {
+    base = b;
+    ctx.layout = b === 1 ? layout : layout2;
+    ctx.nav = b === 1 ? nav : nav2;
+    director.setLayout(ctx.layout);
+    if (b === 1) setArena(0, 0); else setArena(BASE2_CENTER.x, BASE2_CENTER.z);
+    world.root.visible = b === 1; props.root.visible = b === 1;
+    world2.root.visible = b === 2;
+  };
   director.enabled = false;
   const stageHud = new StageHud(hud.el);
   const menu = new MainMenu(uiRoot);
@@ -460,6 +491,8 @@ async function boot(): Promise<void> {
     mode = 'menu';
     director.enabled = false; director.reset();
     enemies.clear(); proj.clear(); pickups.clear(); fx.clear();
+    if (player.riding) player.unride(layout.playerSpawn.pos.x, layout.playerSpawn.pos.z);
+    drive.reset(); touch.setDriving(false); setBase(1);
     loop.timeScale = 1; ctx.enemyTimeScale = 1; env.stormTarget = 0;
     ctx.visualOnly = false; enemies.puppets = false;
     if (coop) { coop.dispose(); coop = null; }
@@ -512,6 +545,10 @@ async function boot(): Promise<void> {
       if (mode === 'host') mode = 'solo';
     },
     onRemoteBlast: (x: number, y: number, z: number, scale: number) => blastFeel(x, y, z, 6, scale),
+    onDrive: (ev: 'start' | 'arrive' | 'seat') => {
+      if (ev === 'start' && drive.state === 'off') startDrive();
+      if (ev === 'arrive' && drive.state !== 'arrived' && drive.state !== 'off') drive.skip();
+    },
   };
   const coopFail = (e: unknown) => { console.warn('co-op', e); coopScreen.setStatus(t('coop.failed'), true); };
   let link: Link | null = null;
@@ -569,6 +606,43 @@ async function boot(): Promise<void> {
   proj.onDanger = () => { hud.alert('alert.grenade', true); feel.vibrate(60, 0.4); };
 
   /** New game: everything back to the first moment of a fresh run. */
+  // ---------------------------------------------------------------- the drive to base 2 (after wave 4)
+  const drive = new DriveSequence(scene, physics, audio, input, shadows, () => (getLang() === 'ar' ? 'ar' : 'en'), {
+    onArrive: () => {
+      // everyone steps out inside NILE; the battle moves there
+      if (player.riding) player.unride(ARRIVAL.x + 2, ARRIVAL.z + (coop && !coop.isHost ? 2.5 : -2.5), -Math.PI / 2);
+      else player.teleport(ARRIVAL.x + 3, 0.05, ARRIVAL.z + (coop && !coop.isHost ? 3 : -3), -Math.PI / 2);
+      touch.setDriving(false);
+      setBase(2);
+      stageHud.showBanner(getLang() === 'ar' ? 'قاعدة النيل' : 'FORWARD BASE NILE', getLang() === 'ar' ? 'استعد للموجة الخامسة' : 'Get ready for wave 5', '', 3);
+      if (mode === 'solo' || mode === 'host') { director.begin(5); coop?.sendDrive('arrive'); }
+    },
+    subtitle: (text, lang) => stageHud.subtitle(text, lang),
+    prompt: text => stageHud.prompt(text),
+  });
+  const startDrive = () => {
+    world2.root.visible = true;
+    drive.start(player.x, player.z, player.yaw);
+  };
+  /** Get in / out (E, d-pad up, the car button) and the seat follow, every tick. */
+  const driveTick = (dt: number) => {
+    if (drive.state === 'off') return;
+    if (input.wasPressed('interact') && !health.dead && !health.downed) {
+      const was = drive.seated;
+      const seat = drive.toggleSeat(player.x, player.z, coop?.partnerSeat ?? null);
+      if (was && !seat) { const ex = drive.vehicle!.exitPoint(was); player.unride(ex.x, ex.z); touch.setDriving(false); }
+      if (!was && seat) { touch.setDriving(true); arsenal.ads && touch.clearAds(); }
+      if (was !== seat) coop?.sendDrive('seat', seat);
+    }
+    const rv = coop?.remoteVehicle && coop.partnerSeat === 'driver' && performance.now() - coop.remoteVehicle.at < 1500 ? coop.remoteVehicle : null;
+    drive.tick(dt, rv);
+    if (player.riding || drive.seated) {
+      const p = drive.seatPos();
+      player.ride(p.x, p.y - player.eye + 0.05, p.z);
+      if (drive.seated === 'driver' && drive.vehicle) { const v = drive.vehicle; coop?.sendVehicle(v.x, v.z, v.yaw, v.speed, v.steer); }
+    }
+  };
+
   const resetGame = () => {
     health.reset();                 // 100 health, 100 armour, alive
     enemies.clear();                // every enemy, body and attack token
@@ -580,6 +654,9 @@ async function boot(): Promise<void> {
     feel.hitStop = 0; feel.shake = 0;
     input.releaseSource(Source.Touch); input.releaseSource(Source.KeyboardMouse); input.releaseSource(Source.Gamepad);
     input.consumeEdges();
+    if (player.riding) player.unride(layout.playerSpawn.pos.x, layout.playerSpawn.pos.z);
+    drive.reset(); touch.setDriving(false);
+    setBase(1);
     player.teleport(layout.playerSpawn.pos.x, layout.playerSpawn.pos.y, layout.playerSpawn.pos.z, layout.playerSpawn.yaw);
     player.pitch = 0;
     player.frozen = false;
@@ -712,18 +789,21 @@ async function boot(): Promise<void> {
       if (mode !== 'menu' && !ended) missionTime += dt;
       player.noSprint = arsenal.fireBlocksSprint;
       player.frozen = health.dead || health.downed || pausedOverlayOnly;
-      player.tick(dt);
+      if (!player.riding) player.tick(dt);
       // combat runs inside a guard: an error is shown on screen (phones have no console) and the
       // base stays playable
       try {
-        arsenal.tick(dt, player.x, player.y + player.eye, player.z, player.yaw, player.pitch, started && !health.dead && !health.downed && !pausedOverlayOnly && !cards.isOpen);
+        arsenal.tick(dt, player.x, player.y + player.eye, player.z, player.yaw, player.pitch, started && !health.dead && !health.downed && !pausedOverlayOnly && !cards.isOpen && !player.riding);
         arsenal.update();
         if (started && !health.dead) skirmish.update(dt);
         if (started && !ended && hostPicked && clientPicked) director.update(dt);
         // between waves: next wave once both players picked their upgrade
         if (director.state === 'cleared' && hostPicked && clientPicked && !cards.isOpen && director.t > 2.4) {
-          if (director.wave < 10) director.begin(director.wave + 1);
+          // after wave 4 the fight moves to base 2: the drive starts, wave 5 begins on arrival
+          if (director.wave === 4 && base === 1) { if (drive.state === 'off') { startDrive(); coop?.sendDrive('start'); } }
+          else if (director.wave < 10) director.begin(director.wave + 1);
         }
+        driveTick(dt);
         heat.update(dt);
         // co-op: both players down = mission failed (host decides)
         if (coop && mode === 'host' && health.downed && coop.partner.downed && !ended) endMission(false);
@@ -745,6 +825,7 @@ async function boot(): Promise<void> {
       rig.shake = feel.shake;
       if (player.landedThisTick) vm.land(player.landingImpact);
       rig.update(alpha, frameDt);
+      if (player.riding && drive.vehicle) drive.vehicle.updateCamera(frameDt, camera);
       camPos.copy(camera.position);
       env.update(frameDt, camPos);
       dust.update(loop.frameCount / 60, camPos, env.params.dustColor, env.params.dustOpacity);
@@ -757,6 +838,8 @@ async function boot(): Promise<void> {
       if (slowmo > 0) { slowmo -= frameDt; if (slowmo <= 0) loop.timeScale = 1; }
       try {
         coop?.update(frameDt);
+        drive.render(frameDt, player.x, player.z, touchMode ? t('drive.promptTouch') : t('drive.prompt'));
+        touch.setInteract(drive.canEnter(player.x, player.z));
         enemies.render(frameDt);
         fx.setViewport(renderer.domElement.height, camera.fov);
         fx.update(frameDt);
@@ -772,7 +855,7 @@ async function boot(): Promise<void> {
       vm.syncLights(camera, sunV, env.sun.color, env.sun.intensity, env.hemi.color, env.hemi.groundColor, env.hemi.intensity, scene.environment, scene.environmentIntensity);
       renderer.autoClear = false;
       renderer.clearDepth();
-      if (started && !health.dead) { try { renderer.render(vm.scene, vm.camera); } catch (e) { showError(e); } }
+      if (started && !health.dead && !player.riding) { try { renderer.render(vm.scene, vm.camera); } catch (e) { showError(e); } }
       renderer.autoClear = true;
       lastCalls = renderer.info.render.calls;
       lastTris = renderer.info.render.triangles;
@@ -795,6 +878,7 @@ async function boot(): Promise<void> {
           else if (e.marked) tracked.push({ x: e.x, y: e.y + 2.2, z: e.z, kind: 'marked' });
         }
         if (pickups.crateActive) { const c = pickups.cratePos; tracked.push({ x: c.x, y: 1.5, z: c.z, kind: 'beacon' }); }
+        if (drive.state === 'brief' && drive.vehicle && !player.riding) tracked.push({ x: drive.vehicle.x, y: 3.4, z: drive.vehicle.z, kind: 'beacon' });
         if (coop) tracked.push({ x: coop.partner.x, y: coop.partner.y + 2.1, z: coop.partner.z, kind: 'partner' });
         stageHud.updateTracked(tracked, camera, window.innerWidth, window.innerHeight);
         stageHud.setLock(arsenal.current === 'skylance' ? arsenal.lockTarget : null, arsenal.lockProgress, arsenal.locked, camera, window.innerWidth, window.innerHeight);
@@ -828,6 +912,34 @@ async function boot(): Promise<void> {
         director, heat, upgrades, cards, results, menu, coopScreen, stageHud, pickups,
         startMission: (m: 'solo' | 'host' | 'client') => startMission(m), toMenu: () => toMenu(), endMission: (v: boolean) => endMission(v),
         mode: () => mode, upgradeIds: UPGRADES.map(u => u.id), coop: () => coop, beginCoop: (l: Link) => beginCoop(l), Link, mods, env, loop,
+        /** Debug / tests: jump the battle to a base (player to its spawn). */
+        toBase: (b: 1 | 2) => {
+          if (player.riding) player.unride(player.x, player.z);
+          if (b === 1 || drive.state === 'off') drive.reset();
+          setBase(b); touch.setDriving(false);
+          const L = b === 1 ? layout : layout2;
+          player.teleport(L.playerSpawn.pos.x, L.playerSpawn.pos.y, L.playerSpawn.pos.z, L.playerSpawn.yaw);
+        },
+        base: () => base,
+        layoutNow: () => (base === 2 ? layout2 : layout),
+        navNow: () => (base === 2 ? nav2 : nav),
+        /** Imported-model and graphics-tier state for the runtime tests. */
+        models: () => {
+          const slots = Object.fromEntries([...vm.slots.entries()].map(([id, sl]) => [id, (sl.root.userData.glb as string | undefined) ?? (sl.root.getObjectByName('grenade_glb') ? 'grenade' : 'code')]));
+          const list = enemies.enemies;
+          const air = list.filter(e => ['gnat', 'vulture', 'javelin', 'mule'].includes(e.type)).map(e => ({ type: e.type, glb: !!(e as unknown as { glb: unknown }).glb }));
+          const tanks = list.filter(e => e.type === 'tank').map(e => ({ alive: e.alive, hp: Math.round(e.hp), x: +e.x.toFixed(1), z: +e.z.toFixed(1), state: (e as unknown as { state?: string }).state ?? '' }));
+          const enemyGuns = list.filter(e => ['trooper', 'rusher'].includes(e.type)).map(e => !!(e as unknown as { rig?: { weapon: THREE.Object3D } }).rig?.weapon.children.some(c => c.name.startsWith('glb_')));
+          return { slots, air, tanks, enemyGuns, fireballs: fx.fireballs.activeCount, crate: !!pickups.root.getObjectByName('supply_crate_glb') };
+        },
+        gfx: () => ({ geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, heapMB: Math.round(((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1048576), tier: tier.tier, shadows: renderer.shadowMap.enabled, shadowMap: tier.shadowMapSize, far: camera.far, dpr: +renderer.getPixelRatio().toFixed(2), antialias: tier.antialias, particles: tier.tier === 'HIGH' ? 1 : tier.tier === 'MEDIUM' ? 0.7 : 0.45, dust: tier.dustCount }),
+        explode: (scale: number) => { const p = player; ctx.explode(p.x - Math.sin(p.yaw) * 12, 0.3, p.z - Math.cos(p.yaw) * 12, 3, 0, true, scale); },
+        drive: {
+          start: () => startDrive(),
+          state: () => ({ state: drive.state, seated: drive.seated, riding: player.riding, base, vehicle: drive.vehicle ? { x: +drive.vehicle.x.toFixed(2), z: +drive.vehicle.z.toFixed(2), speed: +drive.vehicle.speed.toFixed(2), yaw: +drive.vehicle.yaw.toFixed(2) } : null, touchDriving: touch.driving }),
+          toVehicle: () => { const v = drive.vehicle; if (!v) return false; const e = v.exitPoint('driver'); player.teleport(e.x, 0.05, e.z); return true; },
+          skip: () => drive.skip(),
+        },
       },
     }, uiRoot);
     dynres.enabled = params.get('dynres') !== '0';
@@ -843,12 +955,14 @@ async function boot(): Promise<void> {
   }
   overlays.progress(1, t('boot.ready'));
   overlays.hide(overlays.boot);
-  if (DEBUG && params.get('autostart') !== '0' && !touchMode) { mode = 'solo'; startGame(); }
-  else if (DEBUG) menu.open();
+  const forceIntro = params.get('intro') === '1';
+  if (DEBUG && !forceIntro && params.get('autostart') !== '0' && !touchMode) { mode = 'solo'; startGame(); }
+  else if (DEBUG && !forceIntro) menu.open();
   else {
-    // studio intro (skippable), then the main menu
+    // SD GENESIS cinematic (cannot be skipped; debug / CI builds go straight to the game), then the main menu
     const intro = new Intro(uiRoot);
     intro.onDone = () => menu.open();
+    intro.onCue = cue => audio.play(cue === 'bullet' ? 'intro_bullet' : cue === 'burn' ? 'intro_burn' : 'intro_reveal', 'ui', 1);
     intro.play(() => { audio.unlock(); setTimeout(() => audio.play('intro_hum', 'ui', 1), 60); });
   }
   checkOrientation();

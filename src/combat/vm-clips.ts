@@ -113,14 +113,18 @@ function grenadeThrow(root: THREE.Object3D, armOnPump: boolean): ClipDef {
 
 export function carbineClips(root: THREE.Object3D, reloadTactical: number, reloadEmpty: number, draw: number, holster: number): Record<string, ClipDef> {
   const w = find(root, 'weapon'), arm = find(root, 'arm_l'), mag = find(root, 'magazine'), bolt = find(root, 'bolt');
+  const tune = (root.userData.clipTune ?? {}) as { grip?: [number, number, number]; charge?: [number, number, number] };
   // left hand path: handguard → magazine → pull → off-screen → fresh mag up → seat → back
-  const grip: [number, number, number] = [0.034, -0.05, 0.16];
+  // (the imported AK sets its own magazine grab point; the path keeps its shape around it)
+  const G0: [number, number, number] = [0.034, -0.05, 0.16];
+  const grip: [number, number, number] = tune.grip ?? G0;
+  const sh = (p: [number, number, number]): [number, number, number] => [p[0] + grip[0] - G0[0], p[1] + grip[1] - G0[1], p[2] + grip[2] - G0[2]];
   const handT: Key[] = [
     { t: 0.26, p: grip, r: [0.25, 0, 0.15], e: 'io' },
-    { t: 0.5, p: [0.044, -0.16, 0.185], r: [0.35, 0, 0.2], e: 'in' },
-    { t: 0.8, p: [0.09, -0.42, 0.26], r: [0.7, 0, 0.45], e: 'in' },
-    { t: 1.02, p: [0.07, -0.26, 0.21], r: [0.5, 0, 0.3], e: 'out' },
-    { t: 1.28, p: [0.036, -0.075, 0.165], r: [0.28, 0, 0.16], e: 'io' },
+    { t: 0.5, p: sh([0.044, -0.16, 0.185]), r: [0.35, 0, 0.2], e: 'in' },
+    { t: 0.8, p: sh([0.09, -0.42, 0.26]), r: [0.7, 0, 0.45], e: 'in' },
+    { t: 1.02, p: sh([0.07, -0.26, 0.21]), r: [0.5, 0, 0.3], e: 'out' },
+    { t: 1.28, p: sh([0.036, -0.075, 0.165]), r: [0.28, 0, 0.16], e: 'io' },
     { t: 1.36, p: grip, r: [0.25, 0, 0.15], e: 'back' },
     { t: 1.52, p: grip, r: [0.25, 0, 0.15] },
     { t: reloadTactical, p: [0, 0, 0], r: [0, 0, 0], e: 'back' },
@@ -136,7 +140,7 @@ export function carbineClips(root: THREE.Object3D, reloadTactical: number, reloa
     [{ t: 0.48, name: 'mag_out' }, { t: 1.36, name: 'mag_in' }]);
 
   // empty: same magazine change, then the left hand racks the charging handle
-  const charge: [number, number, number] = [0.026, 0.115, 0.25];
+  const charge: [number, number, number] = tune.charge ?? [0.026, 0.115, 0.25];
   const handE: Key[] = [
     ...handT.filter(k => k.t <= 1.36),
     { t: 1.62, p: charge, r: [-0.6, 0.3, 0.6], e: 'io' },
@@ -161,7 +165,9 @@ export function carbineClips(root: THREE.Object3D, reloadTactical: number, reloa
 
 export function shotgunClips(root: THREE.Object3D, start: number, shell: number, end: number, cycle: number, draw: number, holster: number): Record<string, ClipDef> {
   const w = find(root, 'weapon'), arm = find(root, 'arm_l'), pump = find(root, 'pump');
-  const port: [number, number, number] = [0.03, -0.012, 0.15]; // left hand under the loading port (pump space)
+  const P0: [number, number, number] = [0.03, -0.012, 0.15];
+  const port: [number, number, number] = (root.userData.clipTune as { port?: [number, number, number] } | undefined)?.port ?? P0; // left hand under the loading port (pump space)
+  const sp = (p: [number, number, number]): [number, number, number] => [p[0] + port[0] - P0[0], p[1] + port[1] - P0[1], p[2] + port[2] - P0[2]];
   const tilt: Key = { t: start, p: [-0.02, 0.035, 0.0], r: [0.16, -0.05, 0.55], e: 'io' };
   const reloadStart = clip('reload_start', start, [
     ...bake(w, [tilt], start),
@@ -170,9 +176,9 @@ export function shotgunClips(root: THREE.Object3D, start: number, shell: number,
   // one shell: hand drops off-screen, comes back with a shell, thumbs it into the port
   const shellKeys: Key[] = [
     { t: 0, p: port, r: [0.2, 0, 0.3] },
-    { t: shell * 0.32, p: [0.06, -0.34, 0.26], r: [0.6, 0, 0.5], e: 'in' },
-    { t: shell * 0.62, p: [0.035, -0.05, 0.16], r: [0.25, 0, 0.32], e: 'out' },
-    { t: shell * 0.8, p: [0.03, -0.008, 0.12], r: [0.2, 0, 0.3], e: 'io' },
+    { t: shell * 0.32, p: sp([0.06, -0.34, 0.26]), r: [0.6, 0, 0.5], e: 'in' },
+    { t: shell * 0.62, p: sp([0.035, -0.05, 0.16]), r: [0.25, 0, 0.32], e: 'out' },
+    { t: shell * 0.8, p: sp([0.03, -0.008, 0.12]), r: [0.2, 0, 0.3], e: 'io' },
     { t: shell, p: port, r: [0.2, 0, 0.3], e: 'out' },
   ];
   const tiltHold: Key[] = [{ t: 0, p: tilt.p, r: tilt.r }, { t: shell * 0.8, p: [tilt.p![0], tilt.p![1] + 0.008, tilt.p![2]], r: tilt.r, e: 'io' }, { t: shell, p: tilt.p, r: tilt.r, e: 'out' }];

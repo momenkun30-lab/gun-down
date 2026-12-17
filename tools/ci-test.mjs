@@ -8,6 +8,9 @@
 //   6. death -> "New game" with a mouse click (desktop) and with a finger tap (phone, touch layer on)
 //   7. stage 3: main menu, waves, air units + Skylance lock, FURY, upgrade cards, boss phases,
 //      results screen buttons, Arabic menu, and a two-page Wi-Fi co-op session
+//   8. stage 4: imported AK-47 / shotgun / frag / crate, every weapon (switch, fire, recoil, ADS,
+//      reload), enemy guns, animated explosions, the wave-4 drive to base 2, the PzH 2000 tank,
+//      AH-64 / F-15 aircraft, collider audits on both bases, memory, graphics tiers, co-op riding
 import http from 'node:http';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -286,6 +289,155 @@ am.errors.length ? fail('modelErrors', am.errors.slice(0, 3).join(' | ')) : pass
 
 // free the CPU before two more game pages start (software rendering on a shared runner)
 for (const pg of [am, s3]) await pg.ctx.close().catch(() => {});
+
+// -------------------------------------------------------------- stage 4: new models, weapons QA, drive to base 2, tank, tiers
+log('## Stage 4: imported weapons, grenade, crate');
+const s4 = await open({ viewport: { width: 1280, height: 720 } }, '?debug=1&autostart=0&tier=MEDIUM');
+const S = s4.page;
+await S.click('#menu [data-act="solo"]');
+await until(S, () => window.__gd.director().wave >= 1, null, 30000);
+await S.evaluate(() => { window.__gd.god(true); window.__gd.killAll(); });
+const m0 = await S.evaluate(() => window.__gd.models());
+log('models', JSON.stringify(m0));
+m0.slots.carbine === 'ak47' && m0.slots.shotgun === 'shotgun' && m0.slots.frag === 'grenade' && m0.crate ? pass('glbWeapons', `AK-47, pump shotgun, frag, crate`) : fail('glbWeapons', JSON.stringify(m0));
+
+log('## Stage 4: every weapon (switch, fire, recoil, ADS, reload)');
+const wq = [];
+for (const [key, id] of [['weapon1', 'carbine'], ['weapon2', 'shotgun']]) {
+  await S.evaluate(k => window.__gd.press(k), key);
+  const sw = await until(S, i => { const c = window.__gd.combat(); return c.weapon === i && c.state === 'ready' ? c : null; }, id, 15000, 200);
+  const before = await S.evaluate(() => window.__gd.combat());
+  await S.evaluate(() => window.__gd.hold('fire', true));
+  let peakRecoil = 0;
+  for (let i = 0; i < 6; i++) { await S.waitForTimeout(150); peakRecoil = Math.max(peakRecoil, (await S.evaluate(() => window.__gd.combat())).recoil); }
+  await S.evaluate(() => window.__gd.release('fire'));
+  await S.waitForTimeout(600);
+  const after = await S.evaluate(() => window.__gd.combat());
+  await S.screenshot({ path: `${OUT}/s4-${id}-fire.png` });
+  const fired = after.ammo[id].mag < before.ammo[id].mag;
+  await S.evaluate(() => window.__gd.hold('ads', true));
+  const ads = await until(S, () => window.__gd.combat().ads, null, 5000, 150);
+  await S.waitForTimeout(700);
+  await S.screenshot({ path: `${OUT}/s4-${id}-ads.png` });
+  await S.evaluate(() => window.__gd.release('ads'));
+  await S.waitForTimeout(400);
+  const magBefore = (await S.evaluate(() => window.__gd.combat())).ammo[id].mag;
+  await S.evaluate(() => window.__gd.press('reload'));
+  const reloaded = await until(S, ([i, m]) => { const c = window.__gd.combat(); return c.state === 'ready' && c.ammo[i].mag > m ? c.ammo[i] : null; }, [id, magBefore], 30000, 250);
+  const r = { id, switched: !!sw, fired, recoil: peakRecoil, ads: !!ads, reloaded: !!reloaded, mag: `${before.ammo[id].mag}->${after.ammo[id].mag}->${reloaded?.mag}` };
+  log('weapon', JSON.stringify(r));
+  wq.push(r);
+}
+await S.evaluate(() => { window.__gd.unlockSkylance(); window.__gd.press('weapon3'); });
+const sky3 = await until(S, () => { const c = window.__gd.combat(); return c.weapon === 'skylance' && c.state === 'ready' ? c : null; }, null, 15000, 200);
+await S.evaluate(() => window.__gd.press('weapon1'));
+await until(S, () => window.__gd.combat().weapon === 'carbine', null, 10000, 200);
+const g0 = (await S.evaluate(() => window.__gd.combat())).grenades;
+await S.evaluate(() => window.__gd.press('grenade'));
+await S.waitForTimeout(700);
+await S.screenshot({ path: `${OUT}/s4-frag-throw.png` });
+const g1 = await until(S, n => { const c = window.__gd.combat(); return c.grenades < n ? c.grenades : null; }, g0, 15000, 200);
+log('skylance switch', !!sky3, 'grenades', g0, '->', g1);
+wq.every(r => r.switched && r.fired && r.recoil > 0 && r.ads && r.reloaded) && sky3 && g1 !== null ? pass('weaponsQA', wq.map(r => `${r.id} mag ${r.mag}, recoil ${r.recoil}`).join('; ') + `; skylance ok; frag ${g0}->${g1}`) : fail('weaponsQA', JSON.stringify({ wq, sky: !!sky3, g0, g1 }));
+
+log('## Stage 4: enemy guns and explosions');
+await S.waitForTimeout(2500);
+await S.evaluate(() => { window.__gd.killAll(); window.__gd.spawnInFront('trooper', 4); window.__gd.spawnInFront('rusher', 6); });
+await S.waitForTimeout(1500);
+const eg = await S.evaluate(() => window.__gd.models());
+await S.screenshot({ path: `${OUT}/s4-enemy-guns.png` });
+eg.enemyGuns.length >= 2 && eg.enemyGuns.every(Boolean) ? pass('enemyGuns', `${eg.enemyGuns.length} soldiers with the AK-47 / shotgun`) : fail('enemyGuns', JSON.stringify(eg.enemyGuns));
+await S.evaluate(() => { window.__gd.killAll(); window.__gd.explode(0.7); });
+await S.waitForTimeout(250);
+const fb1 = await S.evaluate(() => window.__gd.models().fireballs);
+await S.screenshot({ path: `${OUT}/s4-explosion-small.png` });
+await S.waitForTimeout(2500);
+await S.evaluate(() => window.__gd.explode(3));
+await S.waitForTimeout(250);
+const fb2 = await S.evaluate(() => window.__gd.models().fireballs);
+await S.screenshot({ path: `${OUT}/s4-explosion-big.png` });
+log('fireballs after grenade-size blast', fb1, 'after big blast', fb2);
+fb1 > 0 && fb2 > 0 ? pass('explosionFx', `animated fireball active (${fb1} / ${fb2})`) : fail('explosionFx', `${fb1} / ${fb2}`);
+
+log('## Stage 4: collider audit, base 1');
+const au1 = await S.evaluate(() => window.__gd.audit(14, 11));
+log('audit base 1', JSON.stringify(au1));
+
+log('## Stage 4: wave 4 complete -> drive to base 2');
+await S.evaluate(() => { window.__gd.killAll(); window.__gd.toBase(1); window.__gd.drive('start'); });
+await S.waitForTimeout(1200);
+const d0 = await S.evaluate(() => ({ st: window.__gd.drive('state'), sub: document.querySelector('.h3-sub')?.textContent ?? '' }));
+await S.screenshot({ path: `${OUT}/s4-drive-brief.png` });
+log('brief', JSON.stringify(d0));
+await S.evaluate(() => window.__gd.drive('toVehicle'));
+await S.waitForTimeout(500);
+await S.evaluate(() => window.__gd.press('interact', 200));
+const seated = await until(S, () => { const d = window.__gd.drive('state'); return d.riding ? d : null; }, null, 10000, 200);
+log('seated', JSON.stringify(seated));
+const v0 = await S.evaluate(() => window.__gd.drive('state').vehicle);
+await S.evaluate(() => window.__gd.hold('gas', true));
+const t0d = Date.now();
+let vMax = null;
+while (Date.now() - t0d < 25000) { await S.waitForTimeout(500); vMax = await S.evaluate(() => window.__gd.drive('state')); if (vMax.vehicle && vMax.vehicle.x - v0.x > 25) break; }
+await S.screenshot({ path: `${OUT}/s4-driving.png` });
+await S.evaluate(() => window.__gd.release('gas'));
+log('vehicle from', JSON.stringify(v0), 'to', JSON.stringify(vMax?.vehicle), 'state', vMax?.state);
+const drove = vMax?.vehicle && vMax.vehicle.x - v0.x > 10;
+await S.evaluate(() => window.__gd.drive('skip'));
+const arrived = await until(S, () => { const d = window.__gd.drive('state'); return d.base === 2 && !d.riding ? d : null; }, null, 20000, 250);
+const w5 = await until(S, () => { const d = window.__gd.director(); return d.wave >= 5 ? d : null; }, null, 30000, 250);
+await S.waitForTimeout(1500);
+await S.screenshot({ path: `${OUT}/s4-base2.png` });
+log('arrived', JSON.stringify(arrived), 'wave', JSON.stringify(w5));
+d0.st.state === 'brief' && d0.st.vehicle && /Sir|سيدي/.test(d0.sub) && seated && drove && arrived && w5 ? pass('driveToBase2', `order shown, seated, drove ${(vMax.vehicle.x - v0.x).toFixed(1)} m, arrived, wave ${w5.wave} started`) : fail('driveToBase2', JSON.stringify({ brief: d0, seated: !!seated, drove, arrived: !!arrived, w5 }));
+
+log('## Stage 4: tank and aircraft models at base 2');
+await S.evaluate(() => { window.__gd.killAll(); window.__gd.spawn('tank', 1); window.__gd.spawn('vulture', 1); window.__gd.spawn('mule', 1); window.__gd.spawn('javelin', 1); });
+await S.waitForTimeout(1500);
+const tk0 = await S.evaluate(() => window.__gd.models());
+log('spawned', JSON.stringify({ air: tk0.air, tanks: tk0.tanks }));
+await S.evaluate(() => window.__gd.takeSounds());
+const fired = await until(S, () => window.__gd.takeSounds().includes('tank_fire'), null, 150000, 1000);
+await S.screenshot({ path: `${OUT}/s4-tank.png` });
+const tk1 = await S.evaluate(() => window.__gd.models());
+await S.evaluate(() => window.__gd.killAll());
+const tankDead = await until(S, () => { const t = window.__gd.models().tanks; return t.length && t.every(k => !k.alive) ? t : (t.length ? null : 'removed'); }, null, 15000, 250);
+await S.waitForTimeout(300);
+await S.screenshot({ path: `${OUT}/s4-tank-dead.png` });
+log('tank', JSON.stringify(tk1.tanks), 'fired', !!fired, 'dead', JSON.stringify(tankDead));
+tk0.tanks.length === 1 && fired && tankDead ? pass('tank', `PzH 2000 drove in, fired a shell, destroyed`) : fail('tank', JSON.stringify({ spawned: tk0.tanks, fired: !!fired, dead: tankDead }));
+tk0.air.length >= 3 && tk0.air.every(a => a.glb) ? pass('aircraftModels', tk0.air.map(a => a.type).join(', ') + ' on the AH-64 / F-15 models') : fail('aircraftModels', JSON.stringify(tk0.air));
+
+log('## Stage 4: collider audit, base 2');
+const au2 = await S.evaluate(() => window.__gd.audit(14, 23));
+log('audit base 2', JSON.stringify(au2));
+const auOk = a => a.points >= 10 && a.floating.length === 0 && a.trapped.length === 0;
+auOk(au1) && auOk(au2) ? pass('colliders', `base 1: ${au1.points} points, base 2: ${au2.points} points, none floating or trapped`) : fail('colliders', JSON.stringify({ au1, au2 }));
+
+log('## Stage 4: memory');
+const mem0 = await S.evaluate(() => window.__gd.gfx());
+for (let i = 0; i < 3; i++) { await S.evaluate(() => { window.__gd.spawn('trooper', 3); window.__gd.spawn('vulture', 1); }); await S.waitForTimeout(1500); await S.evaluate(() => { window.__gd.killAll(); window.__gd.explode(2); }); await S.waitForTimeout(1500); }
+await S.waitForTimeout(8000);
+const mem1 = await S.evaluate(() => window.__gd.gfx());
+log('memory before', JSON.stringify(mem0), 'after 3 fight cycles', JSON.stringify(mem1));
+mem1.geometries - mem0.geometries < 60 && mem1.textures - mem0.textures < 20 ? pass('memory', `geometries ${mem0.geometries}->${mem1.geometries}, textures ${mem0.textures}->${mem1.textures}, heap ${mem0.heapMB}->${mem1.heapMB} MB`) : fail('memory', JSON.stringify({ mem0, mem1 }));
+log(`stage 4 errors: ${s4.errors.length}`, s4.errors.slice(0, 6).join(' | '));
+s4.errors.length ? fail('stage4Errors', s4.errors.slice(0, 3).join(' | ')) : pass('stage4Errors');
+await s4.ctx.close().catch(() => {});
+
+log('## Stage 4: graphics tiers');
+const tiers = {};
+for (const t of ['LOW', 'HIGH']) {
+  const tp = await open({ viewport: { width: 1280, height: 720 } }, `?debug=1&tier=${t}&dynres=0`);
+  await tp.page.waitForTimeout(2500);
+  tiers[t] = await tp.page.evaluate(() => window.__gd.gfx());
+  await tp.page.screenshot({ path: `${OUT}/s4-tier-${t.toLowerCase()}.png` });
+  log('tier', t, JSON.stringify(tiers[t]), 'errors', tp.errors.length);
+  await tp.ctx.close().catch(() => {});
+}
+const L = tiers.LOW, H = tiers.HIGH;
+L && H && !L.shadows && H.shadows && H.far > L.far && H.particles > L.particles && H.dust > L.dust && H.antialias && !L.antialias ? pass('graphicsTiers', `LOW: no shadows, far ${L.far}, particles ${L.particles}; HIGH: shadows ${H.shadowMap}, far ${H.far}, particles ${H.particles}, AA`) : fail('graphicsTiers', JSON.stringify(tiers));
+
 // -------------------------------------------------------------- co-op: two pages, one browser
 log('## Co-op (two pages, WebRTC on the local machine)');
 const hostP = await open({ viewport: { width: 960, height: 540 } }, '?debug=1&autostart=0');
@@ -321,6 +473,21 @@ try {
   log('client mode', !!clientMode, 'client view', JSON.stringify(puppets), 'host view', JSON.stringify(hostState));
   coopNote = `client puppets ${puppets?.puppets ?? 0}, host enemies ${hostState?.enemies ?? 0}`;
   hostOpen && joinOpen && clientMode && puppets && seen && seenHost ? pass('coop', coopNote + ', both players see each other move') : fail('coop', `open ${!!hostOpen}/${!!joinOpen} client ${!!clientMode} partner host-side ${!!seen} guest-side ${!!seenHost} ${coopNote}`);
+  // the drive to base 2 together: host starts it, drives; the guest sees the order and the truck move, then both arrive
+  await hostP.page.evaluate(() => { window.__gd.god(true); window.__gd.killAll(); window.__gd.drive('start'); });
+  const guestBrief = await until(joinP.page, () => { const d = window.__gd.drive('state'); return d.state !== 'off' && d.vehicle ? d : null; }, null, 30000, 500);
+  await hostP.page.evaluate(() => window.__gd.drive('toVehicle'));
+  await hostP.page.waitForTimeout(500);
+  await hostP.page.evaluate(() => window.__gd.press('interact', 200));
+  const hostSeated = await until(hostP.page, () => window.__gd.drive('state').riding, null, 15000, 250);
+  const gv0 = await joinP.page.evaluate(() => window.__gd.drive('state').vehicle);
+  await hostP.page.evaluate(() => window.__gd.hold('gas', true));
+  const guestSeesMove = await until(joinP.page, x0 => { const v = window.__gd.drive('state').vehicle; return v && v.x - x0 > 4 ? v : null; }, gv0?.x ?? 0, 40000, 500);
+  await hostP.page.evaluate(() => { window.__gd.release('gas'); window.__gd.drive('skip'); });
+  const guestBase2 = await until(joinP.page, () => window.__gd.drive('state').base === 2, null, 30000, 500);
+  await joinP.page.screenshot({ path: `${OUT}/coop-client-base2.png` });
+  log('co-op drive: guest brief', !!guestBrief, 'host seated', !!hostSeated, 'guest sees truck move', JSON.stringify(guestSeesMove), 'guest at base 2', !!guestBase2);
+  guestBrief && hostSeated && guestSeesMove && guestBase2 ? pass('coopVehicle', 'guest saw the order, the host drove, the guest saw the truck move and arrived at base 2') : fail('coopVehicle', JSON.stringify({ guestBrief: !!guestBrief, hostSeated: !!hostSeated, guestSeesMove, guestBase2: !!guestBase2 }));
 } catch (e) { fail('coop', String(e).slice(0, 200)); log('coop error', String(e)); }
 log(`co-op errors host ${hostP.errors.length} client ${joinP.errors.length}`, [...hostP.errors, ...joinP.errors].slice(0, 6).join(' | '));
 

@@ -27,18 +27,21 @@ export class WorldView {
   private tmpS = new THREE.Vector3(1, 1, 1);
   private tmpP = new THREE.Vector3();
 
-  constructor(private layout: WorldLayout, private surfaces: Surfaces, shadows: boolean) {
-    this.root.name = 'world';
+  /**
+   * `primary`: the first base (KESTREL) also owns the shared desert floor, the distant hills and
+   * the runway markings / lights. A second base (NILE) builds only its own structures and surfaces.
+   */
+  constructor(private layout: WorldLayout, private surfaces: Surfaces, shadows: boolean, primary = true) {
+    this.root.name = primary ? 'world' : `world_${layout.name}`;
     for (const c of layout.colliders) this.addCollider(c);
     this.buildKitInstances(shadows);
     this.addHangarRoofs();
     this.addTowerDetails();
-    this.addGroundAndSurfaces();
+    this.addGroundAndSurfaces(primary);
     this.addBerms();
     this.addFence();
-    this.addDistantHills();
-    this.addMarkings();
-    this.runwayLights = this.addRunwayLights();
+    if (primary) { this.addDistantHills(); this.addMarkings(); }
+    this.runwayLights = primary ? this.addRunwayLights() : new THREE.InstancedMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial(), 0);
     for (const key of this.parts.keys()) this.rebuild(key, shadows);
   }
 
@@ -441,12 +444,14 @@ export class WorldView {
 
   // ------------------------------------------------------------------ ground
 
-  private addGroundAndSurfaces(): void {
-    const ground = new THREE.PlaneGeometry(1400, 1400, 1, 1);
-    ground.rotateX(-Math.PI / 2);
-    scaleUv(ground, 1400 / TILE.sand, 1400 / TILE.sand);
-    colorize(ground, new THREE.Color(0xffffff));
-    this.push('sand', 'ground', ground);
+  private addGroundAndSurfaces(primary: boolean): void {
+    if (primary) {
+      const ground = new THREE.PlaneGeometry(1400, 1400, 1, 1);
+      ground.rotateX(-Math.PI / 2);
+      scaleUv(ground, 1400 / TILE.sand, 1400 / TILE.sand);
+      colorize(ground, new THREE.Color(0xffffff));
+      this.push('sand', 'ground', ground);
+    }
     const S = this.layout.surfaces;
     const flat = (r: { min: { x: number; z: number }; max: { x: number; z: number } }, key: MatKey, y: number, color: number) => {
       const w = r.max.x - r.min.x, d = r.max.z - r.min.z;

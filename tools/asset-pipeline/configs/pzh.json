@@ -1,0 +1,1 @@
+{"src": "/mnt/user-data/uploads/pzh_2000_sph.glb", "size": 11.7, "tris": 15000, "texSize": 512, "parts": [{"name": "barrel", "box": [[-0.45, 2.0, -0.9], [0.45, 2.8, 6.0]], "pivot": [0, 2.45, -1.0]}, {"name": "turret", "box": [[-1.95, 1.97, -6.0], [1.95, 5.0, -0.5]], "pivot": [0, 2.0, -3.2]}], "out": "out/pzh.glb", "name": "pzh"}

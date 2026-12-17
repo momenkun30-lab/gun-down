@@ -43,6 +43,8 @@ export interface CoopHooks {
   onLost(): void;
   /** A replayed explosion (camera shake / vibration on this phone). */
   onRemoteBlast(x: number, y: number, z: number, scale: number): void;
+  /** Drive to base 2: 'start' (wave 4 down), the partner's seat, 'arrive'. */
+  onDrive(ev: 'start' | 'arrive' | 'seat', seat: 'driver' | 'passenger' | null): void;
 }
 
 export class Coop {
@@ -183,6 +185,12 @@ export class Coop {
   sendPicked(): void { this.link.send('pick'); }
   sendEnd(victory: boolean, s: { wave: number; kills: number; air: number; bestTier: number; time: number; score: number }): void { this.link.send('end', victory, s); }
   sendMenu(): void { this.link.send('menu'); }
+  sendDrive(ev: 'start' | 'arrive' | 'seat', seat: 'driver' | 'passenger' | null = null): void { this.link.send('drv', ev, seat); }
+  /** The driver streams the vehicle (x, z, yaw, speed, steer) at the snapshot rate. */
+  sendVehicle(x: number, z: number, yaw: number, speed: number, steer: number): void { this.link.sendSnap('veh', +x.toFixed(2), +z.toFixed(2), +yaw.toFixed(3), +speed.toFixed(2), +steer.toFixed(3)); }
+  /** Latest vehicle state from the partner (null when they are not driving). */
+  remoteVehicle: { x: number; z: number; yaw: number; speed: number; steer: number; at: number } | null = null;
+  partnerSeat: 'driver' | 'passenger' | null = null;
   requestFury(): void { this.link.send('fury'); }
 
   // ---------------------------------------------------------------- client puppets
@@ -289,6 +297,13 @@ export class Coop {
       case 'pick': this.hooks.onPicked(); break;
       case 'end': this.hooks.onEnd(a[0] as boolean, a[1] as { wave: number; kills: number; air: number; bestTier: number; time: number; score: number }); break;
       case 'menu': this.hooks.onMenu(); break;
+      case 'drv': {
+        const ev = a[0] as 'start' | 'arrive' | 'seat', seat = (a[1] ?? null) as 'driver' | 'passenger' | null;
+        if (ev === 'seat') { this.partnerSeat = seat; if (seat !== 'driver') this.remoteVehicle = null; }
+        this.hooks.onDrive(ev, seat);
+        break;
+      }
+      case 'veh': { const [x, z, yaw, speed, steer] = a as number[]; this.remoteVehicle = { x, z, yaw, speed, steer, at: performance.now() }; break; }
     }
   }
 

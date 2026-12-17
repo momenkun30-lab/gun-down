@@ -10,6 +10,8 @@ export type SoundName =
   | 'hit' | 'crit' | 'kill' | 'pickup' | 'hurt' | 'heartbeat' | 'armour_break'
   | 'whine' | 'rocket' | 'mortar' | 'incoming' | 'laser' | 'shield_hit' | 'beep' | 'helmet_ping'
   | 'grenade_blast' | 'spoon'
+  | 'intro_bullet' | 'intro_burn' | 'intro_reveal'
+  | 'chaingun' | 'tank_fire' | 'explosion_big' | 'engine' | 'vehicle_bump' | 'gate' | 'radio' | 'tank_tracks'
   | 'buzz' | 'rotor' | 'siren' | 'jet' | 'lock_beep' | 'lock_tone' | 'missile' | 'stinger' | 'fury' | 'wave_start'
   | 'wave_clear' | 'card' | 'intro_hum' | 'boss_horn' | 'beam' | 'revive' | 'click' | 'knife_swing' | 'knife_hit';
 
@@ -211,7 +213,8 @@ function gunshot(o: { crack: number; blast: number; blastDecay: number; thump: n
     [slap, o.slap, 0.072],
   );
 }
-const CARBINE = { crack: 1.0, blast: 0.9, blastDecay: 0.014, thump: 2.6, thumpDecay: 0.03, thumpHz: 140, tail: 0.22, tailLen: 0.55, slap: 0.22, bright: 1 };
+// the first-stage carbine recipe, kept for reference tuning
+export const CARBINE_V1 = { crack: 1.0, blast: 0.9, blastDecay: 0.014, thump: 2.6, thumpDecay: 0.03, thumpHz: 140, tail: 0.22, tailLen: 0.55, slap: 0.22, bright: 1 };
 const SHOTGUN = { crack: 0.8, blast: 1.1, blastDecay: 0.024, thump: 3.4, thumpDecay: 0.05, thumpHz: 110, tail: 0.3, tailLen: 0.8, slap: 0.3, bright: 0.85 };
 
 /**
@@ -324,11 +327,36 @@ const SYNTH: Record<SoundName, () => Float32Array> = {
   knife_hit: () => mix(0.2, [lowpass(noise(0.18, 0.04), 1400), 0.9], [tone(0.12, 180, 90, 0.05), 0.6], [click(3200, 0.015), 0.4]),
   grenade_blast: grenadeBlast,
   spoon: () => mix(0.3, [tone(0.22, 4100, 3700, 0.05), 0.5], [tone(0.18, 6300, 6000, 0.03), 0.25], [click(2500, 0.02), 0.8]),
-  carbine: () => gunshot(CARBINE),
+  // every weapon has its own report (calibre, barrel, action): no two share a recipe
+  // AK-47 (7.62x39): a deep, round thump with a heavier blast than 5.56
+  carbine: () => mix(0.8, [gunshot({ crack: 1.05, blast: 1.05, blastDecay: 0.017, thump: 3.1, thumpDecay: 0.034, thumpHz: 96, tail: 0.27, tailLen: 0.65, slap: 0.26, bright: 0.9 }), 1], [tone(0.05, 180, 120, 0.012), 0.25]),
+  // pump 12-gauge: a wide boom, long tail
   shotgun: () => gunshot(SHOTGUN),
-  enemy_rifle: () => lowpass(gunshot({ ...CARBINE, crack: 0.6, bright: 0.8 }), 3600),
-  lmg: () => lowpass(gunshot({ ...CARBINE, thump: 3, thumpHz: 120, tailLen: 0.4, bright: 0.85 }), 4000),
-  enemy_shotgun: () => lowpass(gunshot({ ...SHOTGUN, crack: 0.5, bright: 0.7 }), 3000),
+  // enemy carbine (5.56): sharp, bright, short
+  enemy_rifle: () => lowpass(gunshot({ crack: 1.35, blast: 0.8, blastDecay: 0.011, thump: 2.0, thumpDecay: 0.022, thumpHz: 175, tail: 0.18, tailLen: 0.42, slap: 0.2, bright: 1.15 }), 5200),
+  // gunner belt-fed (7.62 NATO): heavy and chesty
+  lmg: () => lowpass(gunshot({ crack: 0.9, blast: 1.1, blastDecay: 0.02, thump: 3.4, thumpDecay: 0.04, thumpHz: 112, tail: 0.3, tailLen: 0.5, slap: 0.3, bright: 0.85 }), 4300),
+  // enemy shotgun at range: duller crack, broad mid boom
+  enemy_shotgun: () => lowpass(gunshot({ crack: 0.45, blast: 1.25, blastDecay: 0.03, thump: 3.0, thumpDecay: 0.055, thumpHz: 92, tail: 0.32, tailLen: 0.7, slap: 0.35, bright: 0.65 }), 2800),
+  // AH-64 30 mm chain gun: a low cannon thud with a metallic ring
+  chaingun: () => mix(0.6, [lowpass(gunshot({ crack: 0.7, blast: 1.3, blastDecay: 0.03, thump: 4, thumpDecay: 0.06, thumpHz: 70, tail: 0.35, tailLen: 0.45, slap: 0.4, bright: 0.7 }), 3200), 1], [tone(0.16, 920, 860, 0.05), 0.18, 0.01]),
+  // 155 mm howitzer: a huge, slow boom with a rolling echo
+  tank_fire: () => mix(3.0, [lowpass(noise(0.4, 0.06, 0.0005), t => 2600 * Math.exp(-t * 12) + 140), 1.4], [tone(1.4, 48, 24, 0.45), 1.6], [lowpass(noise(2.6, 0.8, 0.05), t => 700 * Math.exp(-t * 1.2) + 90), 0.7, 0.18]),
+  // missile / shell / crash: the large blast, deeper and longer than a grenade
+  explosion_big: () => mix(3.2, [highpass(noise(0.08, 0.012, 0.0002), 1200), 1.6], [lowpass(noise(3, 0.7, 0.01), t => 1700 * Math.exp(-t * 1.6) + 70), 1.3], [tone(1.6, 52, 22, 0.55), 1.8], [lowpass(noise(1.2, 0.3, 0.05), 3200), 0.25, 0.35]),
+  // diesel engine idle (rate follows the revs): firing pulses at 46 Hz + harmonics + intake noise
+  engine: () => { const n = loopNoise(1, 900); return loopBuf(1, t => { const ph = (t * 46) % 1; const pulse = Math.exp(-ph * 7); return pulse * 0.9 + Math.sin(TAU * 92 * t) * 0.25 + Math.sin(TAU * 138 * t) * 0.12 + n[Math.floor(t * SR)] * 0.35; }); },
+  // tank: tracks clanking over the drive sprockets, under a low engine growl
+  tank_tracks: () => { const n = loopNoise(1, 1600); return loopBuf(1, t => { const k = (t * 14) % 1; return Math.exp(-k * 18) * n[Math.floor(t * SR)] * 1.6 + Math.sin(TAU * 38 * t) * 0.35 + Math.sin(TAU * 76 * t) * 0.15; }); },
+  vehicle_bump: () => mix(0.5, [lowpass(noise(0.4, 0.08), 600), 1], [tone(0.25, 90, 45, 0.08), 0.9], [highpass(noise(0.1, 0.02), 2000), 0.3]),
+  // blast gate: motor whine and a heavy grinding slide
+  gate: () => mix(3.2, [lowpass(noise(3, 1.2, 0.4), 500), 0.9], [tone(3, 110, 160, 1.5, 'saw'), 0.15], [tone(0.4, 70, 40, 0.15), 1, 2.7]),
+  // intro: a supersonic round cracking past (doppler whoosh), the page catching fire, the logo hit
+  intro_bullet: () => mix(1.4, [highpass(noise(0.03, 0.004, 0.0003), 2500), 1.4], [lowpass(noise(1.1, 0.35, 0.35), t => 4800 * Math.exp(-Math.pow((t - 0.35) * 3, 2)) + 300), 1.2], [tone(0.9, 900, 220, 0.3, 'saw'), 0.12, 0.05]),
+  intro_burn: () => { const base = lowpass(noise(2.4, 1.2, 0.3), 1600); for (let i = 0; i < base.length; i += 1) { if (Math.random() < 0.0009) { for (let k = 0; k < 220 && i + k < base.length; k++) base[i + k] += (Math.random() - 0.5) * Math.exp(-k / 40) * 1.6; } } return mix(2.4, [base, 1]); },
+  intro_reveal: () => mix(3.0, [tone(2.4, 70, 34, 0.9), 1.5], [lowpass(noise(2.8, 0.9, 0.02), t => 900 * Math.exp(-t * 1.4) + 60), 0.9], [tone(1.8, 440, 440, 0.8), 0.06, 0.2], [tone(1.8, 660, 660, 0.8), 0.04, 0.25]),
+  // radio: squelch click, band-passed static, squelch tail
+  radio: () => mix(0.9, [click(2600, 0.02), 1], [highpass(lowpass(noise(0.75, 100, 0.02), 3400), 700), 0.35, 0.04], [tone(0.06, 1800, 1700, 0.02, 'sq'), 0.3, 0.8]),
   mag_out: () => mix(0.12, [click(2500, 0.03), 1], [click(1200, 0.05), 0.6, 0.04]),
   mag_in: () => mix(0.14, [click(1800, 0.04), 1], [tone(0.05, 900, 600, 0.01), 0.5, 0.02]),
   bolt: () => mix(0.22, [click(2200, 0.05), 0.9], [click(3000, 0.04), 1, 0.12]),

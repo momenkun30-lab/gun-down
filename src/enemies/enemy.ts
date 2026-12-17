@@ -9,7 +9,7 @@ import type { CombatCtx } from '../combat/context';
 import type { Damageable, DamageKind, DamageResult, HitPart, ImpactSurface } from '../combat/types';
 import type { Target } from '../combat/target';
 
-export type EnemyType = 'trooper' | 'rusher' | 'gunner' | 'pinwheel' | 'bulwark' | 'lobber' | 'gnat' | 'vulture' | 'javelin' | 'mule' | 'skybreaker';
+export type EnemyType = 'trooper' | 'rusher' | 'gunner' | 'pinwheel' | 'bulwark' | 'lobber' | 'gnat' | 'vulture' | 'javelin' | 'mule' | 'skybreaker' | 'tank';
 
 export interface EnemyHost {
   ctx: CombatCtx;

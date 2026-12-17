@@ -85,3 +85,22 @@ commercial product. Replace or license both before publishing; the game falls ba
 models with `?models=0` or by removing the two files from `src/assets/models/`.
 
 Decimation library: meshoptimizer (MIT, https://github.com/zeux/meshoptimizer), used offline only.
+
+## Imported models, round 2 (supplied by SD Genesis, 2026-12-17)
+
+| Model | File supplied | Used for | Processing |
+|---|---|---|---|
+| AK-47 | `ak47_by_brooosik.glb` | Player carbine slot (first person) and the TROOPER rifle | 75k → 7k triangles; magazine and charging handle split as moving parts; grip, iron sights and muzzle fitted to the rig (`combat/vm-glb.ts`) |
+| Pump shotgun | `shotgun_desi.glb` | Player shotgun and the RUSHER gun | 147k → 7k triangles; turned to face forward, 0.9 m; fore-end split as the pump |
+| Frag grenade | `frag_grenade.glb` | Grenade in the hand (pin pull, spoon), thrown frag | 95k → 1.5k triangles; ring/pin and spoon split; the "PUBG" lettering on the texture painted out |
+| Animated explosion | `animated_explosion_fx.glb` | Every blast: grenades ~0.7x, missiles, shells, tank and crashes 2–3.5x (`fx/glb-explosion.ts`) | used as supplied (morph animation) |
+| AH-64 with Hellfires | `ah-64djp_with_agm-114_hellfire.glb` | VULTURE gunship and MULE drop ship | 14k triangles; main and tail rotors split and spun in code |
+| F-15EX | `f-15ex_eagle_ii_with_aim-9m_and_aim-120c.glb` | JAVELIN strike jet | 13.8k triangles; afterburner glow added in code |
+| PzH 2000 | `pzh_2000_sph.glb` | Enemy tank (waves 5, 6, 8, 9) | 16k triangles, 512 textures; turret and barrel split |
+| Toyota Type 93 | `toyota_type_93.glb` | The truck you drive from base 1 to base 2 | 15k triangles; four wheels split (spin + steer); converted from spec/gloss |
+| WW2 grenade crate | `ww2_grenade_crate_newly_made.glb` | Supply-drop crate | 4.5k triangles |
+
+**Same licence caveat as above.** None of these files came with a licence. Most look like Sketchfab
+downloads (CC-BY needs the author named in the game; some are paid or "editorial"), and the grenade's
+texture carried a PUBG logo (now painted out, but the model itself may come from that game). Check each
+one's licence before a public or paid release. Every model has a code-built fallback (`?models=0`).

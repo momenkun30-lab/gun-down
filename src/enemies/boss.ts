@@ -11,7 +11,7 @@ import type { LoopHandle } from '../audio/audio';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { DamageKind, DamageResult, HitPart, ImpactSurface } from '../combat/types';
 import { GROUP_WORLD } from '../world/physics';
-import { AirUnit, Gnat, Mule, type AirHost } from './air';
+import { AirUnit, Gnat, Mule, arena, type AirHost } from './air';
 import { Kit } from './machines';
 import { setTell } from './soldier-rig';
 
@@ -51,7 +51,7 @@ export class Skybreaker extends AirUnit {
   private downT = 0;
 
   constructor(host: BossHost) {
-    super(host, 1, 0, 40, -90);
+    super(host, 1, arena().x, 40, arena().z - 90);
     this.bh = host;
     this.radius = 14;
     this.heading = 0;
@@ -227,7 +227,7 @@ export class Skybreaker extends AirUnit {
       // crash: nose down onto the runway, explosions all along the hull
       this.downT += dt;
       this.vy -= 6 * dt;
-      this.x += (0 - this.x) * dt * 0.3; this.z += (3 - this.z) * dt * 0.3;
+      this.x += (arena().x - this.x) * dt * 0.3; this.z += (arena().z + 3 - this.z) * dt * 0.3;
       this.y = Math.max(2.5, this.y + this.vy * dt);
       this.pitchV = Math.min(0.35, this.pitchV + dt * 0.2);
       this.bank += dt * 0.15;
@@ -251,7 +251,7 @@ export class Skybreaker extends AirUnit {
     this.t += dt;
     // slow figure-eight over the base
     const tt = c.time * 0.05;
-    const tx = Math.sin(tt) * 22, tz = Math.sin(tt * 2) * 12 - 4;
+    const tx = arena().x + Math.sin(tt) * 22, tz = arena().z + Math.sin(tt * 2) * 12 - 4;
     this.flyTo(tx, this.alt, tz, this.phase === 1 ? 6 : 4, 0.4, dt);
 
     if (this.phase === 1) {

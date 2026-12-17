@@ -4,6 +4,7 @@
 // Bodies follow the reference sheets: matte charcoal armour, red visor, chest rig (TROOPER),
 // hood and slit visor (RUSHER), shoulder plates and ammo backpack (GUNNER).
 import * as THREE from 'three';
+import { enemyGun } from '../combat/vm-glb';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { model } from '../world/models';
@@ -293,12 +294,7 @@ export function createSoldierRig(type: SoldierType, shadows: boolean, procedural
   mesh.castShadow = shadows;
   mesh.frustumCulled = false;
   // weapon in the right hand
-  const wGeo = type === 'rusher' ? (shotgunGeo ??= gunGeometry('shotgun')) : type === 'gunner' ? (lmgGeo ??= gunGeometry('lmg')) : (rifleGeo ??= gunGeometry('rifle'));
-  const weapon = new THREE.Mesh(wGeo, gunMat);
-  weapon.castShadow = shadows;
-  const muzzle = new THREE.Object3D();
-  muzzle.position.set(0, 0.03, type === 'gunner' ? 0.82 : type === 'rusher' ? 0.62 : 0.7);
-  weapon.add(muzzle);
+  const { weapon, muzzle } = makeGun(type, shadows);
   map.get('RightHand')!.add(weapon);
   mesh.add(contactShadow(type === 'gunner' ? 1.25 : 1.0));
   return { mesh, bones: map, weapon, muzzle, material, scale, clipScale: scale, hipY: OFFSET.Hips[1] * scale, source: 'procedural' };
@@ -362,15 +358,34 @@ function modelRig(type: SoldierType, shadows: boolean, glb: GLTF, scale: number)
   mesh.scale.setScalar(scale);
   mesh.castShadow = shadows;
   mesh.frustumCulled = false;
-  const wGeo = type === 'rusher' ? (shotgunGeo ??= gunGeometry('shotgun')) : type === 'gunner' ? (lmgGeo ??= gunGeometry('lmg')) : (rifleGeo ??= gunGeometry('rifle'));
-  const weapon = new THREE.Mesh(wGeo, gunMat);
-  weapon.castShadow = shadows;
-  const muzzle = new THREE.Object3D();
-  muzzle.position.set(0, 0.03, type === 'gunner' ? 0.82 : type === 'rusher' ? 0.62 : 0.7);
-  weapon.add(muzzle);
+  const { weapon, muzzle } = makeGun(type, shadows);
   map.get('RightHand')!.add(weapon);
   mesh.add(contactShadow(1.05));
   return { mesh, bones: map, weapon, muzzle, material, scale, clipScale: 1, hipY: root.position.y, source: 'model' };
+}
+
+const emptyGeo = new THREE.BufferGeometry();
+/**
+ * The gun in the right hand: the imported AK-47 (TROOPER) and pump shotgun (RUSHER) when the
+ * models are loaded, the code-built silhouettes otherwise (and for the GUNNER's LMG). The weapon
+ * node stays a Mesh (aim code moves it, death fades it); with a GLB it draws nothing itself.
+ */
+function makeGun(type: SoldierType, shadows: boolean): { weapon: THREE.Mesh; muzzle: THREE.Object3D } {
+  const muzzle = new THREE.Object3D();
+  const glb = type === 'gunner' ? null : enemyGun(type === 'rusher' ? 'shotgun' : 'rifle', shadows);
+  if (glb) {
+    const weapon = new THREE.Mesh(emptyGeo, gunMat);
+    weapon.add(glb.gun);
+    muzzle.position.set(...glb.muzzle);
+    weapon.add(muzzle);
+    return { weapon, muzzle };
+  }
+  const wGeo = type === 'rusher' ? (shotgunGeo ??= gunGeometry('shotgun')) : type === 'gunner' ? (lmgGeo ??= gunGeometry('lmg')) : (rifleGeo ??= gunGeometry('rifle'));
+  const weapon = new THREE.Mesh(wGeo, gunMat);
+  weapon.castShadow = shadows;
+  muzzle.position.set(0, 0.03, type === 'gunner' ? 0.82 : type === 'rusher' ? 0.62 : 0.7);
+  weapon.add(muzzle);
+  return { weapon, muzzle };
 }
 
 /** Enemy weapons (rifle = the VX-9 silhouette, also the player's carbine), pointing along +Z. */

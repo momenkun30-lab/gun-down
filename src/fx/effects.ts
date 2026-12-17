@@ -2,6 +2,7 @@
 // scorch decals, shell casings, debris, explosion flashes, ground warning markers, aim lasers.
 // Nothing here allocates per frame; every pool is a fixed-size ring.
 import * as THREE from 'three';
+import { GlbExplosions } from './glb-explosion';
 import type { ImpactSurface } from '../combat/types';
 
 const MAX_ADD = 900;  // additive (sparks, fire, flashes)
@@ -49,7 +50,11 @@ class ParticleSystem {
     (this.points.material as THREE.ShaderMaterial).uniforms.uScale.value = viewportHeight / (2 * Math.tan((fovDeg * Math.PI) / 360));
   }
 
+  /** Graphics tier: share of emissions kept (1 HIGH, 0.7 MEDIUM, 0.45 LOW), thinned evenly. */
+  detail = 1;
+  private keep = 0;
   emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, s0: number, s1: number, r: number, g: number, b: number, a0: number, grav: number, drag: number): void {
+    if (this.detail < 1) { this.keep += this.detail; if (this.keep < 1) return; this.keep -= 1; }
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % this.cap;
     const k = i * 3;
@@ -145,8 +150,11 @@ class PuffSystem {
     (this.points.material as THREE.ShaderMaterial).uniforms.uScale.value = viewportHeight / (2 * Math.tan((fovDeg * Math.PI) / 360));
   }
 
+  detail = 1;
+  private keep = 0;
   emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, s0: number, s1: number,
     r0: number, g0: number, b0: number, r1: number, g1: number, b1: number, a0: number, grav: number, drag: number, fadeIn = 0.08): void {
+    if (this.detail < 1) { this.keep += this.detail; if (this.keep < 1) return; this.keep -= 1; }
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % this.cap;
     const k = i * 3;
@@ -242,8 +250,15 @@ export class Effects {
   /** Called when a casing hits the floor (sound). */
   onCasingLand: (x: number, y: number, z: number) => void = () => {};
 
+  /** The supplied animated explosion, scaled per blast (fx/glb-explosion.ts). */
+  readonly fireballs: GlbExplosions;
+
+  /** Particle density for the graphics tier (LOW thins sparks, smoke and fire; the fireball stays). */
+  setDetail(d: number): void { this.add.detail = this.alpha.detail = this.smoke.detail = this.fire.detail = d; }
+
   constructor(shadows: boolean) {
     this.root.name = 'fx';
+    this.fireballs = new GlbExplosions(this.root);
     this.root.add(this.add.points, this.alpha.points, this.smoke.points, this.fire.points);
     // shockwave: a fresnel dome (bright at the rim, clear in the middle) and a dust ring on the ground
     const domeGeo = new THREE.SphereGeometry(1, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2);
@@ -434,7 +449,8 @@ export class Effects {
    *   Stage 3, 0.50-2.0 s+: dark grey smoke plume rising with glowing embers.
    */
   explosion(x: number, y: number, z: number, scale: number, debrisColor = 0x3a3c3e): void {
-    const rr = Math.random, s = scale;
+    this.fireballs.spawn(x, y, z, scale);
+    const rr = Math.random, s = Math.min(scale, 2.2); // particles cap out; the fireball model carries the size
     // ---- stage 1 (immediate)
     this.pulse(x, y + 0.8, z, 150 * s, 0.16);
     for (let i = 0; i < 2; i++) this.add.emit(x, y + 0.35, z, 0, 0.5, 0, 0.07 + i * 0.03, 1.0 * s, 2.4 * s, 2.6, 2.1, 1.5, 0.9, 0, 0);
@@ -598,6 +614,7 @@ export class Effects {
   }
 
   update(dt: number): void {
+    this.fireballs.update(dt);
     this.updateBooms(dt);
     this.add.update(dt);
     this.alpha.update(dt);

@@ -1,7 +1,7 @@
 // Pure layout for the touch buttons (no DOM) so it can be unit-tested for overlaps.
 import type { Action } from './actions';
 
-export type TouchButtonId = 'fire' | 'ads' | 'jump' | 'slide' | 'reload' | 'swap' | 'grenade' | 'fury' | 'melee' | 'pause' | 'settings';
+export type TouchButtonId = 'fire' | 'ads' | 'jump' | 'slide' | 'reload' | 'swap' | 'grenade' | 'fury' | 'melee' | 'interact' | 'pause' | 'settings' | 'gas' | 'brake' | 'steerL' | 'steerR' | 'exit';
 
 export interface ButtonRect { id: TouchButtonId; action: Action | null; label: string; x: number; y: number; size: number }
 export interface Insets { top: number; right: number; bottom: number; left: number }
@@ -63,6 +63,18 @@ function place(viewW: number, viewH: number, inset: Insets, scale: number, leftZ
   ring([['melee', 'melee']], r2 + S + GAP + 2, 0.32);
   b.push({ id: 'pause', action: 'pause', label: 'II', x: right - S, y: top, size: S });
   b.push({ id: 'settings', action: null, label: '⚙', x: right - 2 * S - GAP, y: top, size: S });
+  // very short screens (568x320 with a notch): the outer ring reaches the top row, so the
+  // top row slides left until it clears the ring
+  const row = b.filter(t => t.id === 'pause' || t.id === 'settings');
+  for (let k = 0; k < 4 && b.some(o => !row.includes(o) && row.some(t => overlaps(t, o))); k++) for (const t of row) t.x -= S + GAP;
+  // ENTER / EXIT vehicle (shown only next to the vehicle): first free spot near the top row
+  const rowX = row[0].x;
+  const spots: number[][] = [];
+  for (const dy of [0, S + GAP]) for (let k = dy ? 0 : 1; k <= 4; k++) spots.push([rowX - k * (S + GAP), top + dy]);
+  spots.push([rowX + S + GAP, top + S + GAP], [leftZoneWidth + GAP, top], [leftZoneWidth + GAP, top + S + GAP], [leftZoneWidth + GAP, top + 2 * (S + GAP)]);
+  const it: ButtonRect = { id: 'interact', action: 'interact', label: 'E', x: spots[0][0], y: spots[0][1], size: S };
+  for (const [x, y] of spots) { it.x = x; it.y = y; if (x >= leftZoneWidth && !b.some(o => overlaps(it, o))) break; }
+  b.push(it);
   return { buttons: b, scale: S / BASE, leftZoneWidth, joystickRadius: Math.round(58 * Math.max(1, scale)) };
 }
 
@@ -91,4 +103,25 @@ export function validateTouchLayout(L: TouchLayout, viewW: number, viewH: number
     for (let j = i + 1; j < L.buttons.length; j++) if (overlaps(a, L.buttons[j], GAP - 0.5)) errs.push(`${a.id} and ${L.buttons[j].id} closer than ${GAP}px`);
   }
   return errs;
+}
+
+/**
+ * Driving layout (icons only): gas pedal bottom-right with the brake / reverse pedal beside it,
+ * steering arrows bottom-left, the get-out button top-right under pause / settings.
+ */
+export function layoutDrive(viewW: number, viewH: number, inset: Insets, requestedScale: number): TouchLayout {
+  const scale = Math.max(MIN_BUTTON / BASE, Math.min(requestedScale, (viewH - inset.top - inset.bottom) / 330));
+  const S = Math.max(MIN_BUTTON, Math.round(BASE * scale));
+  const P = Math.round(S * 1.45);                     // pedals and arrows are bigger
+  const right = viewW - inset.right - MARGIN, bottom = viewH - inset.bottom - MARGIN, left = inset.left + MARGIN, top = inset.top + MARGIN;
+  const b: ButtonRect[] = [];
+  const add = (id: TouchButtonId, action: Action | null, x: number, y: number, size: number, label: string) => b.push({ id, action, x: Math.round(x), y: Math.round(y), size, label });
+  add('gas', 'gas', right - P, bottom - P * 1.25, P, 'GAS');
+  add('brake', 'brake', right - P * 2 - GAP * 1.5, bottom - P, P, 'BRAKE');
+  add('steerL', 'steerL', left, bottom - P, P, 'LEFT');
+  add('steerR', 'steerR', left + P + GAP * 1.5, bottom - P, P, 'RIGHT');
+  add('pause', 'pause', right - S, top, S, 'PAUSE');
+  add('settings', null, right - S * 2 - GAP, top, S, 'SET');
+  add('exit', 'interact', right - S, top + S + GAP, S, 'EXIT');
+  return { buttons: b, scale, leftZoneWidth: 0, joystickRadius: 0 };
 }

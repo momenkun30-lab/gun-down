@@ -7,19 +7,21 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildKestrel } from '../src/world/kestrel-src';
+import { buildBase2 } from '../src/world/base2-src';
 import { NavGrid } from '../src/world/nav';
 import { generateCoverPoints, validateLayout } from '../src/world/analysis';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const t0 = performance.now();
-const layout = buildKestrel();
+const which = process.argv.includes('--base2') ? 'base2' : 'kestrel';
+const layout = which === 'base2' ? buildBase2() : buildKestrel();
 const nav = new NavGrid(layout, layout.colliders, 0.4);
 layout.coverPoints = generateCoverPoints(layout, nav);
 const report = validateLayout(layout, nav);
 
 // Pathfinding smoke test across the map
 const path: number[] = [];
-const gates = layout.spawnGates;
+const gates = layout.spawnGates.filter(g => !g.id.endsWith('_road'));
 const pathLines: string[] = [];
 for (const g of gates) {
   const n = nav.findPath(g.pos.x, g.pos.z, layout.playerSpawn.pos.x, layout.playerSpawn.pos.z, path);
@@ -36,7 +38,7 @@ else report.lines.push(`PASS  flow field reaches all spawn gates (${flowMs.toFix
 
 const round = (v: number) => Math.round(v * 1000) / 1000;
 const json = JSON.stringify(layout, (_k, v) => (typeof v === 'number' ? round(v) : v));
-const out = resolve(root, 'src/world/kestrel-layout.json');
+const out = resolve(root, which === 'base2' ? 'src/world/base2-layout.json' : 'src/world/kestrel-layout.json');
 writeFileSync(out, json);
 
 const md = [
@@ -61,6 +63,6 @@ const md = [
   '',
 ].join('\n');
 mkdirSync(resolve(root, 'docs'), { recursive: true });
-writeFileSync(resolve(root, 'docs/layout-report.md'), md);
+writeFileSync(resolve(root, which === 'base2' ? 'docs/layout-report-base2.md' : 'docs/layout-report.md'), md);
 console.log(md);
 process.exitCode = report.ok ? 0 : 1;

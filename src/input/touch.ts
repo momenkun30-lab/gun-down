@@ -3,7 +3,7 @@
 import { type ActionLayer, Source } from './actions';
 import { t, type I18nKey } from '../ui/i18n';
 import { iconSvg } from './touch-icons';
-import { layoutTouch, type Insets, type TouchLayout } from './touch-layout';
+import { layoutDrive, layoutTouch, type Insets, type TouchLayout } from './touch-layout';
 import type { SettingsStore } from '../core/settings';
 
 const TOUCH_RAD = 0.004; // radians per CSS px at sensitivity 1
@@ -14,7 +14,7 @@ const TOUCH_KEYS: Partial<Record<string, I18nKey>> = {
   swap: 'btn.swap', grenade: 'btn.grenade', fury: 'btn.fury',
 };
 // stage 2: everything but FURY (stage 3) is live
-const ACTIVE = new Set(['fire', 'ads', 'jump', 'slide', 'reload', 'swap', 'grenade', 'fury', 'melee', 'pause', 'settings']);
+const ACTIVE = new Set(['fire', 'ads', 'jump', 'slide', 'reload', 'swap', 'grenade', 'fury', 'melee', 'interact', 'pause', 'settings', 'gas', 'brake', 'steerL', 'steerR', 'exit']);
 
 type Finger =
   | { kind: 'joy'; ox: number; oy: number }
@@ -65,6 +65,18 @@ export class TouchControls {
     this.relayout();
   }
 
+  /** Driving: pedals + steering + get-out, no joystick or look zone. */
+  driving = false;
+  setDriving(on: boolean): void {
+    if (this.driving === on) return;
+    this.releaseAll();
+    this.driving = on;
+    this.root.classList.toggle('driving', on);
+    this.relayout();
+  }
+  /** Shows the get-in button (near a vehicle) in the combat layout. */
+  setInteract(on: boolean): void { this.buttons.get('interact')?.classList.toggle('avail', on); }
+
   setEnabled(on: boolean): void {
     this.enabled = on;
     this.root.classList.toggle('on', on);
@@ -83,7 +95,7 @@ export class TouchControls {
   relayout(): void {
     const w = window.innerWidth, h = window.innerHeight;
     const s = this.settings.value;
-    this.layout = layoutTouch(w, h, this.insets(), s.buttonScale);
+    this.layout = this.driving ? layoutDrive(w, h, this.insets(), s.buttonScale) : layoutTouch(w, h, this.insets(), s.buttonScale);
     const seen = new Set<string>();
     for (const b of this.layout.buttons) {
       seen.add(b.id);
@@ -166,6 +178,7 @@ export class TouchControls {
       return;
     }
     const ins = this.insets();
+    if (this.driving) return;   // driving: only the buttons
     if (e.clientX < this.layout.leftZoneWidth && this.joyId === -1) {
       const r = this.layout.joystickRadius;
       // keep the whole base on screen and clear of the notch

@@ -1,0 +1,1 @@
+{"src": "/mnt/user-data/uploads/f37edb84-shotgun_desi.glb", "size": 0.9, "tris": 7000, "texSize": 1024, "rotate": [["y", -90]], "anchor": "center", "out": "out/shotgun.glb", "name": "shotgun", "parts": [{"name": "pump", "cyl": ["z", 0, 0.0432, 0.036, -0.333, -0.036], "rmin": 0.0225, "pivot": [0, 0.0432, -0.185], "components": true}]}

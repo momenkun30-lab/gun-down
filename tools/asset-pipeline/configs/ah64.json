@@ -1,0 +1,1 @@
+{"src": "/mnt/user-data/uploads/61d7dc6e-ah-64djp_with_agm-114_hellfire.glb", "size": 17.7, "tris": 14000, "texSize": 512, "parts": [{"name": "rotor_main", "cyl": ["y", 0, 1.6, 7.4, 3.72, 4.35], "pivot": [0, 4.0, 1.6]}, {"name": "rotor_tail", "cyl": ["x", 3.54, -8.01, 1.05, 0.36, 0.85], "pivot": [0.6, 3.54, -8.01]}], "out": "out/ah64.glb", "name": "ah64"}

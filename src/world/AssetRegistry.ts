@@ -1,6 +1,7 @@
 // Asset registry: one place that lists every model in the game, what builds it today
 // (procedural code), the imported model shipped with the game (`embedded`, see world/models.ts:
-// the soldier for TROOPER / RUSHER / GUNNER, the gloved hands for every weapon and the karambit)
+// soldier, gloved hands + karambit, AK-47, pump shotgun, frag, AH-64, F-15, PzH 2000, Toyota
+// Type 93, the explosion and the ammo crate)
 // and the optional GLB file that replaces it later.
 //
 // To swap in a finished model: put the .glb under public/models/ and set its `glb` path here.
@@ -38,14 +39,18 @@ export const ASSETS = {
   lobber:    { kind: 'enemy', builder: 'enemies/machines.ts Lobber', glb: null, ref: 'docs/ref-stage2/lobber.jpg' },
   pinwheel:  { kind: 'enemy', builder: 'enemies/machines.ts Pinwheel', glb: null, ref: 'docs/ref-stage2/pinwheel.jpg' },
   gnat:      { kind: 'aircraft', builder: 'enemies/air.ts Gnat', glb: null },
-  vulture:   { kind: 'aircraft', builder: 'enemies/air.ts Vulture', glb: null },
-  javelin:   { kind: 'aircraft', builder: 'enemies/air.ts Javelin', glb: null },
-  mule:      { kind: 'aircraft', builder: 'enemies/air.ts Mule', glb: null },
+  vulture:   { kind: 'aircraft', builder: 'enemies/air.ts Vulture (AH-64 GLB, rotors split)', glb: null, embedded: 'ah64' },
+  javelin:   { kind: 'aircraft', builder: 'enemies/air.ts Javelin (F-15 GLB)', glb: null, embedded: 'f15' },
+  mule:      { kind: 'aircraft', builder: 'enemies/air.ts Mule (AH-64 GLB drop ship)', glb: null, embedded: 'ah64' },
+  tank:      { kind: 'enemy', builder: 'enemies/tank.ts Tank (PzH 2000 GLB, turret + barrel split)', glb: null, embedded: 'pzh' },
+  vehicle:   { kind: 'prop', builder: 'game/vehicle.ts DriveVehicle (Toyota Type 93 GLB, wheels split)', glb: null, embedded: 'toyota' },
+  explosion: { kind: 'prop', builder: 'fx/glb-explosion.ts GlbExplosions (animated morph fireball)', glb: null, embedded: 'explosion' },
+  supplyCrate: { kind: 'prop', builder: 'combat/pickups.ts supply crate', glb: null, embedded: 'crate' },
   skybreaker:{ kind: 'boss', builder: 'enemies/boss.ts Skybreaker', glb: null },
-  carbine:   { kind: 'weapon', builder: 'combat/vm-models.ts buildCarbine', glb: null, ref: 'docs/ref-stage2/carbine.jpg' },
-  shotgun:   { kind: 'weapon', builder: 'combat/vm-models.ts buildShotgun', glb: null, ref: 'docs/ref-stage2/shotgun.jpg' },
+  carbine:   { kind: 'weapon', builder: 'combat/vm-models.ts buildCarbine + vm-glb.ts skinCarbine (AK-47 GLB; also the TROOPER rifle)', glb: null, ref: 'docs/ref-stage2/carbine.jpg', embedded: 'ak47' },
+  shotgun:   { kind: 'weapon', builder: 'combat/vm-models.ts buildShotgun + vm-glb.ts skinShotgun (pump GLB; also the RUSHER gun)', glb: null, ref: 'docs/ref-stage2/shotgun.jpg', embedded: 'shotgun' },
   skylance:  { kind: 'weapon', builder: 'combat/vm-models.ts buildSkylance', glb: null },
-  grenade:   { kind: 'weapon', builder: 'combat/vm-models.ts buildGrenadeMesh', glb: null, ref: 'docs/ref-stage2/grenade.jpg' },
+  grenade:   { kind: 'weapon', builder: 'combat/vm-models.ts grenadeMesh + vm-glb.ts skinGrenades / grenadeProjectile (frag GLB: body, spoon, pin)', glb: null, ref: 'docs/ref-stage2/grenade.jpg', embedded: 'grenade' },
   arms:      { kind: 'weapon', builder: 'combat/vm-models.ts (arms in each weapon rig); GLB gloves fitted by combat/vm-hands.ts', glb: null, ref: 'docs/ref-stage2/arms.jpg', embedded: 'hands' },
   karambit:  { kind: 'weapon', builder: 'combat/knife.ts KnifeRig (quick melee, GLB clips)', glb: null, embedded: 'hands' },
 } satisfies Record<string, AssetEntry>;

@@ -1,4 +1,4 @@
-# GUN DOWN — Stage 3: Skybreaker
+# GUN DOWN — GEDAREF: ZERO HOUR
 
 Airbase KESTREL (120 × 90 m) with full first-person movement on desktop, gamepad and
 landscape touch. Design bible: [DESIGN.md](DESIGN.md). Briefs: `docs/stage-1-brief*.txt`.
@@ -103,3 +103,26 @@ Debug (`?debug=1&autostart=0`): `__gd.mission()`, `wave(n)`, `director()`, `heat
 - **Karambit** quick melee: **V** (keyboard), **R3** (gamepad), knife button (touch). Stab, then slash on the
   next press; 160 damage, 2.3 m reach; the gun redraws after the attack.
 - `?models=0` turns the imported models off (code-built fallbacks) for comparison.
+
+## Stage 4 — the drive to base 2
+- **Intro**: an SD GENESIS cinematic (green binary rain, gold/silver title, a burning bullet, the screen
+  burns away to the logo) plays on every start and cannot be skipped. Debug/CI builds skip it (`?intro=1` forces it).
+- **Weapons**: AK-47 (carbine slot) and the pump shotgun are imported models fitted to the existing rigs: the
+  reload clips pull the real magazine / pump, ADS looks down the iron sights / rib. Enemies carry the same guns.
+  The frag is the imported grenade (ring pulled by the left index finger, spoon flies off). Each gun has its
+  own synthesized shot (AK 7.62, 5.56 enemy rifle, LMG, shotguns, the AH-64 30 mm chain gun).
+- **Wave 4 cleared** → a friendly soldier orders you (Arabic or English, with subtitles and the device's
+  voice if it has one) to the Toyota truck by the east blast gate. **E** / gamepad **D-pad up** / the touch
+  car button gets in and out. Drive with **W/S** or the stick (keyboard / gamepad) or the touch pedals and
+  arrows; the gate opens, the road leads east to **Forward Base NILE**, and wave 5 starts there.
+  In co-op the first player in drives and the second rides.
+- **Base 2** (`src/world/base2-src.ts`, baked to `base2-layout.json`): HQ, mast, barracks, fuel tanks,
+  containers, bunkers and an open tank yard on the east side. Waves 5–10 (and the boss) are fought there.
+- **Tank**: PzH 2000, enemy only — rolls in through the east gate, traverses its turret, beeps, then fires a
+  heavy shell. Bullets do a third of their damage except on the turret bustle (weak point ×2.5).
+- **Aircraft**: VULTURE and MULE are AH-64s (spinning rotors), JAVELIN is the F-15.
+- **Explosions**: the animated fireball model at a size that matches the blast.
+- **Graphics tiers** (Settings): LOW = no shadows, 1× resolution, no AA, near fog, 45% particles, no
+  texture filtering; MEDIUM = 1024 shadows, 70% particles; HIGH = soft 2048 shadows, AA, far view, all particles.
+- Debug: `__gd.drive('start'|'toVehicle'|'skip'|'state')`, `__gd.toBase(1|2)`, `__gd.audit(n)` (collider
+  sweep), `__gd.models()`, `__gd.gfx()`, `__gd.explode(scale)`.
