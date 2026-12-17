@@ -946,7 +946,7 @@ async function boot(): Promise<void> {
         paused: () => ({ overlayOnly: pausedOverlayOnly, dead: health.dead, cam: [+camera.position.x.toFixed(2), +camera.position.y.toFixed(2), +camera.position.z.toFixed(2)], shake: +feel.shake.toFixed(3), weapon: arsenal.current, state: arsenal.state, paused, cards: cards.isOpen, started, ended, mode, menuHidden: menu.el.classList.contains('hidden'), resultsHidden: results.el.classList.contains('hidden') }),
         explode: (scale: number) => { const p = player; ctx.explode(p.x - Math.sin(p.yaw) * 12, 0.3, p.z - Math.cos(p.yaw) * 12, 3, 0, true, scale); },
         drive: {
-          start: () => startDrive(),
+          start: () => { startDrive(); coop?.sendDrive('start'); },
           state: () => ({ state: drive.state, seated: drive.seated, riding: player.riding, base, vehicle: drive.vehicle ? { x: +drive.vehicle.x.toFixed(2), z: +drive.vehicle.z.toFixed(2), speed: +drive.vehicle.speed.toFixed(2), yaw: +drive.vehicle.yaw.toFixed(2) } : null, touchDriving: touch.driving }),
           toVehicle: () => { const v = drive.vehicle; if (!v) return false; const e = v.exitPoint('driver'); player.teleport(e.x, 0.05, e.z); return true; },
           skip: () => drive.skip(),

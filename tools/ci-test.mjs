@@ -346,12 +346,13 @@ for (const [key, id] of [['weapon2', 'shotgun'], ['weapon1', 'carbine']]) {
 await S.evaluate(() => { window.__gd.unlockSkylance(); window.__gd.press('weapon3'); });
 const sky3 = await until(S, () => { const c = window.__gd.combat(); return c.weapon === 'skylance' && c.state === 'ready' ? c : null; }, null, 15000, 200);
 await S.evaluate(() => window.__gd.press('weapon1'));
-await until(S, () => window.__gd.combat().weapon === 'carbine', null, 10000, 200);
+await until(S, () => { const c = window.__gd.combat(); return c.weapon === 'carbine' && c.state === 'ready'; }, null, 15000, 200); // a throw is ignored while the gun is still being drawn
 const g0 = (await S.evaluate(() => window.__gd.combat())).grenades;
 await S.evaluate(() => window.__gd.press('grenade'));
 await S.waitForTimeout(700);
 await S.screenshot({ path: `${OUT}/s4-frag-throw.png` });
-const g1 = await until(S, n => { const c = window.__gd.combat(); return c.grenades < n ? c.grenades : null; }, g0, 15000, 200);
+const g1r = await until(S, n => { const c = window.__gd.combat(); return c.grenades < n ? { left: c.grenades } : null; }, g0, 15000, 200);
+const g1 = g1r ? g1r.left : null;
 log('skylance switch', !!sky3, 'grenades', g0, '->', g1);
 wq.every(r => r.switched && r.fired && r.recoil > 0 && r.ads && r.reloaded) && sky3 && g1 !== null ? pass('weaponsQA', wq.map(r => `${r.id} mag ${r.mag}, recoil ${r.recoil}`).join('; ') + `; skylance ok; frag ${g0}->${g1}`) : fail('weaponsQA', JSON.stringify({ wq, sky: !!sky3, g0, g1 }));
 
