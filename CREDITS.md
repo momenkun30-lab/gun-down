@@ -104,3 +104,11 @@ Decimation library: meshoptimizer (MIT, https://github.com/zeux/meshoptimizer), 
 downloads (CC-BY needs the author named in the game; some are paid or "editorial"), and the grenade's
 texture carried a PUBG logo (now painted out, but the model itself may come from that game). Check each
 one's licence before a public or paid release. Every model has a code-built fallback (`?models=0`).
+
+## Soldier animations (supplied by SD Genesis, 2026-12-17)
+
+Mixamo captures: **Rifle Walk**, **Firing Rifle**, **Rifle Crouch Walk To Kneel** (from 1.53 s, the
+drop to the kneel) and **Death From Right**, retargeted at load time onto the TROOPER / RUSHER /
+GUNNER rigs (`src/enemies/mocap.ts`). Mixamo animations are licensed by Adobe for use in games
+(check the account's Adobe terms). The sprint still uses the code-built run cycle, since none of the
+four files is a run.

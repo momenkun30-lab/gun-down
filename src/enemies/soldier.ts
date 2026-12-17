@@ -1,14 +1,22 @@
 // Infantry: TROOPER (cover to cover, aim-up then 3-round bursts, falls back when hurt, throws
 // grenades with a warning marker), RUSHER (zig-zag sprint, deadly inside 8 m), GUNNER (slow,
 // long suppressing bursts announced by a sweeping laser, helmet takes 3 crits before it breaks).
-// Animation: AnimationMixer state machine with cross-fades + a clamped spine aim offset so a
-// soldier visibly points at what he shoots. Beyond 30 m the rig animates at half rate.
+// Animation: motion-captured clips (walk, fire, kneel, death; see mocap.ts) driven by a small
+// state machine with 0.2 s cross-fades:
+//   MOVING      walk, playback rate locked to the measured ground speed (no foot sliding);
+//               sprinting soldiers (cover dashes, RUSHER charges) use the run cycle
+//   SHOOTING    standing fire (recoil cycle while a burst is on, held aim pose between)
+//   CROUCH_FIRE kneel drop-down (once, held) with the firing torso on top: in low cover, or
+//               when hurt below 60% and standing still
+//   DEAD        death fall, once, held on the ground; colliders off; body fades after 6 s
+// plus a clamped spine aim offset so a soldier visibly points at what he shoots, and the rifle
+// is laid along the aim line. Beyond 30 m the rig animates at half rate.
 import type { AimPoints } from '../combat/aim-assist';
 import * as THREE from 'three';
 import type { CoverPoint } from '../world/layout-types';
 import type { DamageKind, HitPart, ImpactSurface } from '../combat/types';
 import { Enemy, type EnemyHost } from './enemy';
-import { clipsFor, createSoldierRig, setFlash, setTell, SOLDIER_HEIGHT, type SoldierRig, type SoldierType } from './soldier-rig';
+import { clipsFor, createSoldierRig, mocapFor, setFlash, setTell, SOLDIER_HEIGHT, type SoldierRig, type SoldierType } from './soldier-rig';
 
 type AI = 'approach' | 'toCover' | 'cover' | 'aimUp' | 'burst' | 'rush' | 'blastTell' | 'blast' | 'suppressTell' | 'suppress' | 'reposition' | 'dead';
 
@@ -19,15 +27,28 @@ const STATS: Record<SoldierType, { hp: number; run: number; walk: number }> = {
 };
 
 
-/** Clip names in a fixed order (co-op sends the index). */
-const ANIMS = ['aim_idle', 'advance_fire', 'retreat_fire', 'strafe_l', 'strafe_r', 'run', 'crouch_move', 'crouch_idle', 'hit', 'death_a', 'death_b', 'death_blast'];
+/** Animation states in a fixed order (co-op sends the index) and the clip layers each one plays. */
+const ANIMS = ['aim', 'shoot', 'walk', 'run', 'kneel_aim', 'kneel_fire', 'death'] as const;
+type AnimState = (typeof ANIMS)[number];
+const LAYERS: Record<AnimState, string[]> = {
+  aim: ['mo_aim'], shoot: ['mo_fire'], walk: ['mo_walk'], run: ['run'],
+  kneel_aim: ['mo_kneel_low', 'mo_upper_aim'], kneel_fire: ['mo_kneel_low', 'mo_upper_fire'],
+  death: ['mo_death'],
+};
+/** Cross-fade time between states (no pose snaps). */
+const BLEND = 0.2;
 
 export class Soldier extends Enemy {
   readonly type: SoldierType;
   readonly rig: SoldierRig;
   private mixer: THREE.AnimationMixer;
   private actions = new Map<string, THREE.AnimationAction>();
-  private anim = '';
+  private anim: AnimState | '' = '';
+  /** Ground speed of mo_walk at playback rate 1, metres per second. */
+  private walkSpeed: number;
+  private lastX = 0; private lastZ = 0; private moveSpd = 0; private moveDir = 0;
+  private bodyYaw = 0;   // lower body turned toward the direction of travel (strafing / backing up)
+  private kick = 0;      // flinch when hit (additive on the spine)
   private ai: AI = 'approach';
   private t = 0;           // time in the current AI state
   private cd = 1 + Math.random() * 1.5; // attack cooldown
@@ -59,38 +80,67 @@ export class Soldier extends Enemy {
     this.radius = type === 'gunner' ? 0.5 : 0.4;
     this.rig = createSoldierRig(type, host.ctx.shadows);
     this.object.add(this.rig.mesh);
-    const clips = clipsFor(this.rig);
+    // one lightweight mixer per soldier; clips are shared per body proportion
+    const mo = mocapFor(this.rig);
+    this.walkSpeed = mo.walkSpeed * this.rig.mesh.scale.x;
     this.mixer = new THREE.AnimationMixer(this.rig.mesh);
+    const clips: Record<string, THREE.AnimationClip> = { ...mo.clips, run: clipsFor(this.rig).run };
     for (const [n, c] of Object.entries(clips)) {
       const a = this.mixer.clipAction(c);
-      if (n.startsWith('death')) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
-      if (n === 'hit') { a.setLoop(THREE.LoopOnce, 1); }
+      if (n === 'mo_death' || n === 'mo_kneel_low') { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+      else a.setLoop(THREE.LoopRepeat, Infinity);
       this.actions.set(n, a);
     }
+    this.lastX = x; this.lastZ = z;
     const { R } = host.ctx.physics;
     const r = this.radius, H = this.height;
     this.addCollider(R.ColliderDesc.capsule(H * 0.5 - r - 0.1, r).setTranslation(0, H * 0.45, 0), 'body');
     const head = this.addCollider(R.ColliderDesc.ball(type === 'gunner' ? 0.17 : 0.15).setTranslation(0, H - 0.17, 0.02), type === 'gunner' ? 'helmet' : 'weak');
     this.headCol = head;
-    this.play('aim_idle', 0);
+    this.play('aim', 0);
     this.heading = Math.atan2(host.ctx.player.x - x, host.ctx.player.z - z);
     this.ai = type === 'rusher' ? 'rush' : 'approach';
   }
 
   get aimHeight(): number { return this.crouch ? this.height * 0.62 : this.height; }
 
-  private play(name: string, fade = 0.2): void {
+  /**
+   * Switches animation state: layers that stay (the kneeling legs between aim and fire) keep
+   * playing, the others fade out over `fade` while the new ones fade in (a cross-fade).
+   */
+  private play(name: AnimState, fade = BLEND): void {
     if (this.anim === name) return;
-    const next = this.actions.get(name);
-    if (!next) return;
-    const prev = this.actions.get(this.anim);
-    next.reset();
-    next.enabled = true;
-    next.setEffectiveWeight(1);
-    next.play();
-    if (prev && fade > 0) prev.crossFadeTo(next, fade, false);
-    else if (prev) prev.stop();
+    const keep = new Set(LAYERS[name]);
+    const prev = this.anim ? LAYERS[this.anim] : [];
+    for (const n of prev) if (!keep.has(n)) { const a = this.actions.get(n)!; if (fade > 0) a.fadeOut(fade); else a.stop(); }
+    for (const n of keep) {
+      if (prev.includes(n)) continue;
+      const a = this.actions.get(n);
+      if (!a) continue;
+      a.reset();
+      a.enabled = true;
+      a.setEffectiveTimeScale(1);
+      a.setEffectiveWeight(1);
+      if (fade > 0) a.fadeIn(fade);
+      a.play();
+    }
     this.anim = name;
+  }
+
+  /** Picks the animation state from what the AI is doing this frame (host and solo). */
+  private animState(): void {
+    const sp = Math.hypot(this.vx, this.vz);
+    const ai = this.ai;
+    const shooting = ai === 'burst' || ai === 'suppress' || ai === 'blast';
+    // a soldier behind a low wall has to stand up to shoot over it
+    const overWall = (ai === 'aimUp' || ai === 'burst') && this.coverP?.h === 'low';
+    const lowCover = ai === 'cover' && this.coverP?.h === 'low';
+    const hurt = this.hp < this.maxHp * 0.6;
+    const still = sp < 0.35;
+    this.crouch = still && !overWall && (lowCover || hurt);
+    if (this.crouch) this.play(shooting ? 'kneel_fire' : 'kneel_aim');
+    else if (!still) this.play(sp > this.walkSpeed * 2.4 ? 'run' : 'walk', ai === 'rush' || ai === 'toCover' ? 0.15 : BLEND);
+    else this.play(shooting ? 'shoot' : 'aim');
   }
 
   // ---------------------------------------------------------------- AI
@@ -117,6 +167,7 @@ export class Soldier extends Enemy {
       case 'rusher': this.rusher(dt); break;
       case 'gunner': this.gunner(dt, tgtX, tgtZ); break;
     }
+    if (this.alive) this.animState();
     // aim offset toward the player (spine)
     const dx = p.x - this.x, dz = p.z - this.z;
     let yaw = Math.atan2(dx, dz) - this.heading;
@@ -133,7 +184,7 @@ export class Soldier extends Enemy {
   /** Headshot ball on the animated head (crouch, lean, flinch), in the body's local frame. */
   private placeHead(): void {
     const head = this.rig.bones.get('Head')!;
-    if (this.t < 0.15 && this.anim === 'aim_idle' || !head.parent) { this.headT.x = 0; this.headT.y = this.aimHeight - 0.17; this.headT.z = 0.02; return; }
+    if (this.t < 0.15 && this.anim === 'aim' || !head.parent) { this.headT.x = 0; this.headT.y = this.aimHeight - 0.17; this.headT.z = 0.02; return; }
     head.localToWorld(this.tmpV.set(0, 0.085, 0.02)); // skull centre above the head joint (matrices from the last drawn frame)
     const dx = this.tmpV.x - this.x, dy = this.tmpV.y - this.y, dz = this.tmpV.z - this.z;
     const c = Math.cos(this.heading), s = Math.sin(this.heading);
@@ -147,19 +198,8 @@ export class Soldier extends Enemy {
 
   private set(ai: AI): void { this.ai = ai; this.t = 0; }
 
-  private moveAnim(running: boolean): void {
-    if (this.crouch) { this.play(Math.hypot(this.vx, this.vz) > 0.3 ? 'crouch_move' : 'crouch_idle'); return; }
-    const sp = Math.hypot(this.vx, this.vz);
-    if (sp < 0.3) { this.play('aim_idle'); return; }
-    if (running) { this.play('run', 0.15); return; }
-    // direction relative to facing
-    const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
-    const fwd = (this.vx * fx + this.vz * fz) / sp;
-    const side = (this.vx * fz - this.vz * fx) / sp;
-    if (fwd > 0.55) this.play('advance_fire');
-    else if (fwd < -0.55) this.play('retreat_fire');
-    else this.play(side > 0 ? 'strafe_l' : 'strafe_r');
-  }
+  /** Movement animation is chosen in animState() from the actual velocity (kept as a hook for the AI states). */
+  private moveAnim(_running: boolean): void { /* see animState */ }
 
   private trooper(dt: number, tx: number, tz: number): void {
     const c = this.host.ctx;
@@ -206,7 +246,6 @@ export class Soldier extends Enemy {
         this.crouch = false;
         if (this.coverP?.h === 'high') this.steer(this.peekX - this.x, this.peekZ - this.z, 2.5, dt); else this.steer(0, 0, 0, dt);
         this.faceTo(this.tgt.x, this.tgt.z, 8, dt);
-        this.play('aim_idle', 0.12);
         if (this.t > 0.6) { this.shots = 3; this.shotT = 0; this.set('burst'); }
         break;
       }
@@ -253,7 +292,6 @@ export class Soldier extends Enemy {
       case 'blastTell': {
         this.steer(0, 0, 0, dt);
         this.faceTo(p.x, p.z, 10, dt);
-        this.play('aim_idle', 0.1);
         if (this.t > 0.38) this.set('blast');
         break;
       }
@@ -300,7 +338,6 @@ export class Soldier extends Enemy {
         // sweeping laser converging on the player
         this.steer(0, 0, 0, dt);
         this.faceTo(p.x, p.z, 2.5, dt);
-        this.play('aim_idle', 0.15);
         this.laserSweep = 1 - this.t / 1.0;
         this.drawLaser(this.laserSweep);
         if (this.t > 1.0) { this.shotT = 0; this.set('suppress'); }
@@ -368,7 +405,7 @@ export class Soldier extends Enemy {
     const T = 1.25, g = 20;
     const vx = (tx - ox) / T, vz = (tz - oz) / T, vy = (0.2 - oy + 0.5 * g * T * T) / T;
     c.proj.throwGrenade(ox, oy, oz, vx, vy, vz, false, 2.3);
-    this.play('hit', 0.1);
+    this.kick = 0.6; // throwing jerk
   }
 
   /** Scores cover points: in range of the target, facing it, free, not too far to walk. */
@@ -419,9 +456,7 @@ export class Soldier extends Enemy {
     this.knownX = this.tgt.x; this.knownZ = this.tgt.z;
     if (this.hitT <= 0 && this.ai !== 'burst' && this.ai !== 'suppress' && this.ai !== 'blast') {
       this.hitT = 0.8;
-      const h = this.actions.get('hit')!;
-      h.reset(); h.setEffectiveWeight(0.85); h.fadeIn(0.05).play();
-      setTimeout(() => h.fadeOut(0.2), 250);
+      this.kick = 1; // flinch: an additive spine jerk over whatever is playing
     }
     if (kind === 'explosion') this.vx *= 0.2;
     // TROOPER takes cover when hit in the open, and ducks back down when hit while peeking
@@ -446,9 +481,10 @@ export class Soldier extends Enemy {
     this.releaseToken();
     this.host.releaseCover(this);
     this.set('dead');
-    this.dropColliders();
-    const name = kind === 'explosion' ? 'death_blast' : Math.random() < 0.5 ? 'death_a' : 'death_b';
-    this.play(name, 0.12);
+    this.dropColliders();                 // no more hits, no more blocking
+    this.vx = 0; this.vz = 0;             // stop where he stands (a blast still throws him, below)
+    this.crouch = false;
+    this.play('death', 0.15);             // every other layer fades out under the fall
     // fall away from the shot / blast
     this.heading = Math.atan2(-dx, -dz);
     if (kind === 'explosion') { this.knock.x = dx * 7; this.knock.z = dz * 7; }
@@ -463,22 +499,50 @@ export class Soldier extends Enemy {
     o.position.set(this.x, this.y, this.z);
     o.rotation.y = this.heading;
     // half-rate animation beyond 30 m
+    // measured ground speed and direction (works for co-op puppets too, which have no velocity)
+    if (dt > 0) {
+      const mx = (this.x - this.lastX) / dt, mz = (this.z - this.lastZ) / dt;
+      const k = Math.min(1, dt * 8);
+      this.moveSpd += (Math.min(12, Math.hypot(mx, mz)) - this.moveSpd) * k;
+      if (Math.hypot(mx, mz) > 0.2) this.moveDir = Math.atan2(mx, mz);
+    }
+    this.lastX = this.x; this.lastZ = this.z;
+    // walking / running: playback rate follows the real speed so the feet stay planted; the
+    // legs turn toward the direction of travel (up to ~60 deg) and walk backwards when backing up
+    let yawTarget = 0;
+    const moving = this.anim === 'walk' || this.anim === 'run';
+    if (moving && this.alive) {
+      let rel = this.moveDir - this.heading;
+      while (rel > Math.PI) rel -= Math.PI * 2;
+      while (rel < -Math.PI) rel += Math.PI * 2;
+      const back = Math.abs(rel) > 1.9;
+      if (back) { rel += rel > 0 ? -Math.PI : Math.PI; }
+      yawTarget = THREE.MathUtils.clamp(rel, -1.05, 1.05);
+      const a = this.actions.get(this.anim === 'walk' ? 'mo_walk' : 'run')!;
+      const rate = this.anim === 'walk' ? THREE.MathUtils.clamp(this.moveSpd / this.walkSpeed, 0.35, 2.6) : THREE.MathUtils.clamp(this.moveSpd / 5, 0.7, 1.5);
+      a.setEffectiveTimeScale(back ? -rate : rate);
+    }
+    this.bodyYaw += (yawTarget - this.bodyYaw) * Math.min(1, dt * 8);
+    this.rig.mesh.rotation.y = this.bodyYaw;
+    this.kick = Math.max(0, this.kick - dt * 4);
     this.halfAcc += dt;
     if (far && (frame & 1) === 1 && this.alive) return;
     this.mixer.update(this.halfAcc);
     this.halfAcc = 0;
     if (this.alive) {
+      // aim offset on the chest (minus the legs' turn), plus the hit flinch
       const spine = this.rig.bones.get('Spine1')!;
-      this.tmpE.set(-this.aimPitch, this.aimYaw * 0.8, 0, 'YXZ');
+      this.tmpE.set(-this.aimPitch - this.kick * 0.3, (this.aimYaw - this.bodyYaw) * 0.8, this.kick * 0.12, 'YXZ');
       this.tmpQ.setFromEuler(this.tmpE);
       spine.quaternion.multiply(this.tmpQ);
-      // the rifle stays in the right hand but points where the chest points
+      // the rifle stays in the right hand and lies along the aim line (heading + aim offset)
       o.updateMatrixWorld(true);
       const hand = this.rig.bones.get('RightHand')!;
       hand.getWorldQuaternion(this.tmpQ2).invert();
-      spine.getWorldQuaternion(this.tmpQ);
+      this.tmpE.set(-this.aimPitch, this.heading + this.aimYaw, 0, 'YXZ');
+      this.tmpQ.setFromEuler(this.tmpE);
       this.rig.weapon.quaternion.copy(this.tmpQ2.multiply(this.tmpQ));
-      this.rig.weapon.position.set(0, -0.06, 0.02);
+      this.rig.weapon.position.set(0, -0.03, 0.02);
     }
     // tells and hit flash
     const tell = this.ai === 'aimUp' || this.ai === 'blastTell' || this.ai === 'suppressTell' ? 0.6 + 0.4 * Math.sin(performance.now() * 0.03) : (this.type === 'gunner' && this.helmet <= 0 ? 0.4 : 0);
@@ -494,17 +558,28 @@ export class Soldier extends Enemy {
   }
 
   netState(): number[] {
-    return [ANIMS.indexOf(this.anim), +this.aimYaw.toFixed(2), +this.aimPitch.toFixed(2), this.crouch ? 1 : 0];
+    return [this.anim ? ANIMS.indexOf(this.anim) : 0, +this.aimYaw.toFixed(2), +this.aimPitch.toFixed(2), this.crouch ? 1 : 0];
   }
   applyNetState(s: number[]): void {
     const a = ANIMS[s[0]];
-    if (a && this.alive) this.play(a, 0.2);
+    if (a && this.alive) this.play(a);
     this.aimYaw = s[1] ?? 0; this.aimPitch = s[2] ?? 0; this.crouch = s[3] === 1;
   }
 
   aimPoints(out: AimPoints): void {
     out.add(this.x, this.y + this.aimHeight * 0.62, this.z, false);
     out.add(this.x, this.y + this.aimHeight - 0.17, this.z, true);
+  }
+
+  /** Debug / tests: animation state, walk playback rate vs. speed, grounding, colliders. */
+  debugAnim(): Record<string, unknown> {
+    const fl = this.rig.bones.get('LeftFoot')!.getWorldPosition(this.tmpV).y, fr = this.rig.bones.get('RightFoot')!.getWorldPosition(this.tmpV).y;
+    const hips = this.rig.bones.get('Hips')!.getWorldPosition(this.tmpV).y;
+    return {
+      type: this.type, ai: this.ai, state: this.anim, crouch: this.crouch, alive: this.alive, hp: Math.round(this.hp),
+      speed: +this.moveSpd.toFixed(2), walkRate: +this.actions.get('mo_walk')!.getEffectiveTimeScale().toFixed(2), walkSpeed: +this.walkSpeed.toFixed(2),
+      feet: +(Math.min(fl, fr) - this.y).toFixed(3), hips: +(hips - this.y).toFixed(3), colliders: this.colliders.length, deadTime: +this.deadTime.toFixed(1),
+    };
   }
 
   get finished(): boolean { return !this.alive && this.deadTime > 7.1; }

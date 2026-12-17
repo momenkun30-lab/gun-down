@@ -126,3 +126,14 @@ Debug (`?debug=1&autostart=0`): `__gd.mission()`, `wave(n)`, `director()`, `heat
   texture filtering; MEDIUM = 1024 shadows, 70% particles; HIGH = soft 2048 shadows, AA, far view, all particles.
 - Debug: `__gd.drive('start'|'toVehicle'|'skip'|'state')`, `__gd.toBase(1|2)`, `__gd.audit(n)` (collider
   sweep), `__gd.models()`, `__gd.gfx()`, `__gd.explode(scale)`.
+
+## Soldier animation (mocap)
+- Four Mixamo clips (walk, fire, kneel, death) retargeted onto the soldier rigs at load time
+  (`src/enemies/mocap.ts`): world-space rotation transfer with rest-pose alignment, walk and kneel
+  made in place, the death keeps its fall, and a per-frame grounding pass keeps the lowest joint on the floor.
+- States (`soldier.ts`): MOVING (walk, playback rate = measured speed / capture speed, legs turned
+  toward the travel direction, backwards when backing up; the run cycle above ~2.4x walking speed),
+  SHOOTING (standing fire cycle while a burst is on, held aim pose otherwise), CROUCH_FIRE (kneel drop,
+  held, with the firing torso layered on top; in low cover or below 60% HP when standing still),
+  DEAD (death clip once, held, colliders off, fade after 6 s). 0.2 s cross-fades everywhere.
+- Debug: `__gd.soldierAnims()`, `__gd.hurtEnemy(i, amount)`.

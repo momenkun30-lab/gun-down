@@ -5,6 +5,7 @@
 // hood and slit visor (RUSHER), shoulder plates and ammo backpack (GUNNER).
 import * as THREE from 'three';
 import { enemyGun } from '../combat/vm-glb';
+import { buildMocap, type MocapSet } from './mocap';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { model } from '../world/models';
@@ -246,11 +247,19 @@ export interface SoldierRig {
 }
 
 const clipCache = new Map<string, Record<string, THREE.AnimationClip>>();
-/** Shared animation clips for a rig (one set per body proportion). */
+/** Shared code-built clips for a rig (one set per body proportion). */
 export function clipsFor(rig: SoldierRig): Record<string, THREE.AnimationClip> {
   const key = `${rig.clipScale.toFixed(3)}:${rig.hipY.toFixed(3)}`;
   let c = clipCache.get(key);
   if (!c) { c = soldierClips(rig.clipScale, rig.hipY); clipCache.set(key, c); }
+  return c;
+}
+const mocapCache = new Map<string, MocapSet>();
+/** Motion-captured walk / fire / kneel / death retargeted to this body (see mocap.ts), shared per proportion. */
+export function mocapFor(rig: SoldierRig): MocapSet {
+  const key = `${rig.source}:${rig.clipScale.toFixed(3)}:${rig.hipY.toFixed(3)}`;
+  let c = mocapCache.get(key);
+  if (!c) { c = buildMocap(rig); mocapCache.set(key, c); }
   return c;
 }
 
