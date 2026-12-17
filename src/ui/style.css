@@ -549,3 +549,5 @@ html[lang="ar"] .veh-line, html[lang="ar"] .veh-hint, html[lang="ar"] .veh-help 
 .touch-layer .tbtn.tb-seat, .touch-layer .tbtn.tb-cam { color: var(--cyan); }
 .scan-video.hidden { display: none; }
 .chat-ingame.hidden { display: none; }
+/* opened from a network callback while the page is busy: shown at once (no fade that could stall) */
+#lobby, #online { transition: none; }

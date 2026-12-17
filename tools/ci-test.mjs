@@ -599,7 +599,8 @@ try {
   log('signal host', JSON.stringify((await oh.page.evaluate(() => window.__gd.online.state())).signal));
   log('signal guest', JSON.stringify((await og.page.evaluate(() => window.__gd.online.state())).signal));
   log('lobby host', JSON.stringify(lobbyH && { slots: lobbyH.slots, start: lobbyH.startButton }), 'guest', JSON.stringify(lobbyG && { slots: lobbyG.slots, start: lobbyG.startButton }), 'guest status', await og.page.evaluate(() => window.__gd.online.state().status));
-  lobbyH && lobbyG && !lobbyG.startButton ? pass('onlineLobby', 'joined from the share link; both slots live; only Player 1 has Start') : fail('onlineLobby', JSON.stringify({ host: !!lobbyH, guest: !!lobbyG, guestStart: lobbyG?.startButton }));
+  const lobbyShown = await oh.page.evaluate(() => getComputedStyle(document.getElementById('lobby')).opacity === '1');
+  lobbyH && lobbyG && !lobbyG.startButton && lobbyShown ? pass('onlineLobby', 'joined from the share link; both slots live; only Player 1 has Start') : fail('onlineLobby', JSON.stringify({ host: !!lobbyH, guest: !!lobbyG, guestStart: lobbyG?.startButton, lobbyShown }));
   // lobby chat both ways (Arabic and English)
   await og.page.evaluate(() => window.__gd.online.chat('السلام عليكم، جاهز؟'));
   await oh.page.evaluate(() => window.__gd.online.chat('Ready — starting now'));
