@@ -245,6 +245,7 @@ await s3.page.click('#results [data-act="restart"]', { timeout: 15000 }).catch(e
 const restarted = await until(s3.page, () => document.getElementById('results').classList.contains('hidden') && window.__gd.mode() === 'solo' && window.__gd.director().wave >= 1, null, 10000);
 await s3.page.evaluate(() => window.__gd.end(false));
 await until(s3.page, () => !document.getElementById('results').classList.contains('hidden'), null, 20000);
+await s3.page.waitForTimeout(600); // the result buttons ignore a second click within 350 ms (double-tap guard)
 await s3.page.click('#results [data-act="menu"]', { timeout: 15000 }).catch(e => log('menu click failed', String(e).slice(0, 120)));
 const backToMenu = await until(s3.page, () => !document.getElementById('menu').classList.contains('hidden') && window.__gd.mode() === 'menu', null, 8000);
 log('restart from results', !!restarted, 'main menu from results', !!backToMenu, 'flow', JSON.stringify(await s3.page.evaluate(() => window.__gd.flow())));
@@ -280,6 +281,7 @@ await am.page.evaluate(() => window.__gd.killAll());
 await am.page.waitForTimeout(800);
 for (const w of ['weapon2', 'weapon1']) { await am.page.evaluate(k => window.__gd.press(k), w); await am.page.waitForTimeout(1500); await am.page.screenshot({ path: `${OUT}/hands-${w === 'weapon1' ? 'carbine' : 'shotgun'}.png` }); }
 log('## Karambit melee');
+await am.page.evaluate(() => window.__gd.freezeEnemies(true)); // the target must not step out of reach
 const target = await am.page.evaluate(() => window.__gd.spawnInFront('trooper', 1.5));
 await am.page.waitForTimeout(300);
 log('melee ray ahead', JSON.stringify(await am.page.evaluate(() => window.__gd.probe(3))), 'flow', JSON.stringify(await am.page.evaluate(() => window.__gd.flow())));
@@ -291,7 +293,8 @@ const meleeRes = await until(am.page, i => { const e = window.__gd.enemy(i); ret
 const meleeAfter = await am.page.evaluate(i => window.__gd.enemy(i), target?.index);
 const back = await until(am.page, () => window.__gd.assets().meleeState === 'ready', null, 15000, 250);
 log('target', JSON.stringify(target), 'after melee', JSON.stringify(meleeAfter), 'weapon back', !!back, 'sounds', JSON.stringify(await am.page.evaluate(() => window.__gd.takeSounds())));
-meleeRes && back ? pass('melee', `trooper ${target.hp} hp -> ${meleeAfter.alive ? meleeAfter.hp + ' hp' : 'down'}, weapon redrawn`) : fail('melee', `target ${JSON.stringify(target)} after ${JSON.stringify(meleeAfter)} back ${!!back}`);
+await am.page.evaluate(() => window.__gd.freezeEnemies(false));
+meleeRes && back && (!meleeAfter.alive || meleeAfter.hp < target.hp) ? pass('melee', `trooper ${target.hp} hp -> ${meleeAfter.alive ? meleeAfter.hp + ' hp' : 'down'}, weapon redrawn`) : fail('melee', `target ${JSON.stringify(target)} after ${JSON.stringify(meleeAfter)} back ${!!back}`);
 log(`imported-model page errors: ${am.errors.length}`, am.errors.slice(0, 5).join(' | '));
 am.errors.length ? fail('modelErrors', am.errors.slice(0, 3).join(' | ')) : pass('modelErrors');
 
@@ -315,7 +318,7 @@ m0.slots.carbine === 'ak47' && m0.slots.shotgun === 'shotgun' && m0.slots.frag =
 
 log('## Stage 4: every weapon (switch, fire, recoil, ADS, reload)');
 const wq = [];
-for (const [key, id] of [['weapon1', 'carbine'], ['weapon2', 'shotgun']]) {
+for (const [key, id] of [['weapon2', 'shotgun'], ['weapon1', 'carbine']]) {
   await S.evaluate(k => window.__gd.press(k), key);
   const sw = await until(S, i => { const c = window.__gd.combat(); return c.weapon === i && c.state === 'ready' ? c : null; }, id, 15000, 200);
   const before = await S.evaluate(() => window.__gd.combat());
@@ -337,7 +340,7 @@ for (const [key, id] of [['weapon1', 'carbine'], ['weapon2', 'shotgun']]) {
   await S.evaluate(() => window.__gd.press('reload'));
   const reloaded = await until(S, ([i, m]) => { const c = window.__gd.combat(); return c.state === 'ready' && c.ammo[i].mag > m ? c.ammo[i] : null; }, [id, magBefore], 30000, 250);
   const r = { id, switched: !!sw, fired, recoil: peakRecoil, ads: !!ads, reloaded: !!reloaded, mag: `${before.ammo[id].mag}->${after.ammo[id].mag}->${reloaded?.mag}` };
-  log('weapon', JSON.stringify(r));
+  log('weapon', JSON.stringify(r), 'flow', JSON.stringify(await S.evaluate(() => window.__gd.flow())));
   wq.push(r);
 }
 await S.evaluate(() => { window.__gd.unlockSkylance(); window.__gd.press('weapon3'); });
@@ -353,6 +356,7 @@ log('skylance switch', !!sky3, 'grenades', g0, '->', g1);
 wq.every(r => r.switched && r.fired && r.recoil > 0 && r.ads && r.reloaded) && sky3 && g1 !== null ? pass('weaponsQA', wq.map(r => `${r.id} mag ${r.mag}, recoil ${r.recoil}`).join('; ') + `; skylance ok; frag ${g0}->${g1}`) : fail('weaponsQA', JSON.stringify({ wq, sky: !!sky3, g0, g1 }));
 
 log('## Stage 4: enemy guns and explosions');
+log('errors', s4.errors.length, JSON.stringify(s4.errors.slice(-1)).slice(0, 200), 'flow', JSON.stringify(await S.evaluate(() => window.__gd.flow())));
 await S.waitForTimeout(2500);
 await S.evaluate(() => { window.__gd.killAll(); window.__gd.spawnInFront('trooper', 4); window.__gd.spawnInFront('rusher', 6); });
 await S.waitForTimeout(1500);
@@ -372,11 +376,13 @@ log('fireballs after grenade-size blast', fb1, 'after big blast', fb2);
 fb1 > 0 && fb2 > 0 ? pass('explosionFx', `animated fireball active (${fb1} / ${fb2})`) : fail('explosionFx', `${fb1} / ${fb2}`);
 
 log('## Stage 4: collider audit, base 1');
+log('errors', s4.errors.length, JSON.stringify(s4.errors.slice(-1)).slice(0, 200), 'flow', JSON.stringify(await S.evaluate(() => window.__gd.flow())));
 log('flow before audit', JSON.stringify(await S.evaluate(() => window.__gd.flow())));
 const au1 = await S.evaluate(() => window.__gd.audit(10, 11));
 log('audit base 1', JSON.stringify(au1));
 
 log('## Stage 4: wave 4 complete -> drive to base 2');
+log('errors', s4.errors.length, JSON.stringify(s4.errors.slice(-1)).slice(0, 200), 'flow', JSON.stringify(await S.evaluate(() => window.__gd.flow())));
 await S.evaluate(() => { window.__gd.killAll(); window.__gd.toBase(1); window.__gd.drive('start'); });
 await S.waitForTimeout(1200);
 const d0 = await S.evaluate(() => ({ st: window.__gd.drive('state'), sub: document.querySelector('.h3-sub')?.textContent ?? '' }));
@@ -405,6 +411,7 @@ log('arrived', JSON.stringify(arrived), 'wave', JSON.stringify(w5));
 d0.st.state === 'brief' && d0.st.vehicle && /Sir|سيدي/.test(d0.sub) && seated && drove && arrived && w5 ? pass('driveToBase2', `order shown, seated, drove ${(vMax.vehicle.x - v0.x).toFixed(1)} m, arrived, wave ${w5.wave} started`) : fail('driveToBase2', JSON.stringify({ brief: d0, seated: !!seated, drove, arrived: !!arrived, w5 }));
 
 log('## Stage 4: tank and aircraft models at base 2');
+log('errors', s4.errors.length, JSON.stringify(s4.errors.slice(-1)).slice(0, 200), 'flow', JSON.stringify(await S.evaluate(() => window.__gd.flow())));
 await S.evaluate(() => { window.__gd.killAll(); window.__gd.spawn('tank', 1); window.__gd.spawn('vulture', 1); window.__gd.spawn('mule', 1); window.__gd.spawn('javelin', 1); });
 await S.waitForTimeout(1500);
 const tk0 = await S.evaluate(() => window.__gd.models());
@@ -424,6 +431,8 @@ tk0.air.length >= 3 && tk0.air.every(a => a.glb) ? pass('aircraftModels', tk0.ai
 log('## Stage 4: collider audit, base 2');
 const au2 = await S.evaluate(() => window.__gd.audit(10, 23));
 log('audit base 2', JSON.stringify(au2));
+const uniq = errs => [...new Set(errs.map(e => e.slice(0, 160)))];
+log('stage 4 distinct errors so far', JSON.stringify(uniq(s4.errors).slice(0, 8)));
 const auOk = a => !a.stalled && a.points >= 8 && a.floating.length === 0 && a.trapped.length === 0;
 auOk(au1) && auOk(au2) ? pass('colliders', `base 1: ${au1.points} points, base 2: ${au2.points} points, none floating or trapped`) : fail('colliders', JSON.stringify({ au1, au2 }));
 

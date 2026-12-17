@@ -95,7 +95,7 @@ export class DriveSequence {
     if (this.state !== 'off') return;
     this.state = 'brief';
     this.t = 0;
-    this.vehicle = new DriveVehicle(this.phys, this.audio, this.shadows, 47, 4, Math.PI / 2);
+    this.vehicle = new DriveVehicle(this.phys, this.audio, this.shadows, 48.5, 0, Math.PI / 2); // on the centre line: clear of the jersey barriers and the gate posts
     this.group.add(this.vehicle.object);
     // friendly soldier: steps in beside the player, facing them
     const rig = createSoldierRig('trooper', this.shadows, true);

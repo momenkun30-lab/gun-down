@@ -207,6 +207,7 @@ export function installDebug(ctx: DebugContext, uiRoot: HTMLElement): void {
     models() { return ctx.game.models(); },
     probe(dist = 3) { return ctx.game.probe(dist); },
     flow() { return ctx.game.paused(); },
+    freezeEnemies(on = true) { ctx.game.freezeEnemies(on); },
     /** Tests: switch the wave director on or off (off = killAll never opens the upgrade cards). */
     directorOn(on: boolean) { ctx.game.director.enabled = on; return on; },
     /**

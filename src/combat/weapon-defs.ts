@@ -48,7 +48,7 @@ const climb = (n: number): RecoilStep[] => Array.from({ length: n }, (_, i) => (
 
 export const WEAPONS: Record<WeaponDef['id'], WeaponDef> = {
   carbine: {
-    id: 'carbine', name: 'VX-9 CARBINE', mode: 'auto',
+    id: 'carbine', name: 'AK-47', mode: 'auto',
     damage: 22, pellets: 1, rpm: 660, magazine: 30, reserve: 180,
     reloadTactical: 1.9, reloadEmpty: 2.45, reloadStart: 0, reloadShell: 0, reloadEnd: 0,
     spreadHip: 0.022, spreadAds: 0.003, bloomPerShot: 0.0035, bloomMax: 0.03, bloomRecover: 0.09,
@@ -57,7 +57,7 @@ export const WEAPONS: Record<WeaponDef['id'], WeaponDef> = {
     adsFov: 0.78, adsTime: 0.18, drawTime: 0.42, holsterTime: 0.28, tracerEvery: 2,
   },
   shotgun: {
-    id: 'shotgun', name: 'BREAKER-12', mode: 'pump',
+    id: 'shotgun', name: 'PUMP-12', mode: 'pump',
     damage: 11, pellets: 9, rpm: 72, magazine: 7, reserve: 35,
     reloadTactical: 0, reloadEmpty: 0, reloadStart: 0.32, reloadShell: 0.48, reloadEnd: 0.42,
     spreadHip: 0.075, spreadAds: 0.055, bloomPerShot: 0, bloomMax: 0, bloomRecover: 1,

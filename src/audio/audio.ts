@@ -21,6 +21,7 @@ export interface LoopHandle { setPos(x: number, y: number, z: number): void; set
 
 export class AudioMixer {
   ctx: AudioContext | null = null;
+  private warnedListener = false;
   private master!: GainNode;
   private buses = new Map<Bus, GainNode>();
   private buffers = new Map<SoundName, AudioBuffer>();
@@ -67,6 +68,8 @@ export class AudioMixer {
   setListener(x: number, y: number, z: number, fx: number, fy: number, fz: number): void {
     const c = this.ctx;
     if (!c) return;
+    // a bad camera frame must never take the audio (and the rest of the frame) down with it
+    if (!Number.isFinite(x + y + z + fx + fy + fz)) { if (!this.warnedListener) { this.warnedListener = true; console.warn('[audio] non-finite listener', x, y, z, fx, fy, fz); } return; }
     const l = c.listener;
     if (l.positionX) {
       const t = c.currentTime;

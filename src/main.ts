@@ -319,7 +319,8 @@ async function boot(): Promise<void> {
     ctx.nav = b === 1 ? nav : nav2;
     director.setLayout(ctx.layout);
     if (b === 1) setArena(0, 0); else setArena(BASE2_CENTER.x, BASE2_CENTER.z);
-    world.root.visible = b === 1; props.root.visible = b === 1;
+    // base 1's world stays: it owns the shared desert floor and hills, and is visible down the road
+    world.root.visible = true; props.root.visible = b === 1;
     world2.root.visible = b === 2;
   };
   director.enabled = false;
@@ -941,7 +942,8 @@ async function boot(): Promise<void> {
           const t = ctx.hits.get(hit.handle), w = physics.worldColliders.get(hit.handle);
           return { toi: +hit.toi.toFixed(2), enemy: t ? (t.target as unknown as { type?: string }).type ?? 'target' : null, world: w ? (w.data?.id ?? w.mat) : null, player: { x: +player.x.toFixed(2), z: +player.z.toFixed(2), yaw: +player.yaw.toFixed(2), pitch: +player.pitch.toFixed(2) } };
         },
-        paused: () => ({ paused, cards: cards.isOpen, started, ended, mode, menuHidden: menu.el.classList.contains('hidden'), resultsHidden: results.el.classList.contains('hidden') }),
+        freezeEnemies: (on: boolean) => { ctx.enemyTimeScale = on ? 0 : 1; },
+        paused: () => ({ overlayOnly: pausedOverlayOnly, dead: health.dead, cam: [+camera.position.x.toFixed(2), +camera.position.y.toFixed(2), +camera.position.z.toFixed(2)], shake: +feel.shake.toFixed(3), weapon: arsenal.current, state: arsenal.state, paused, cards: cards.isOpen, started, ended, mode, menuHidden: menu.el.classList.contains('hidden'), resultsHidden: results.el.classList.contains('hidden') }),
         explode: (scale: number) => { const p = player; ctx.explode(p.x - Math.sin(p.yaw) * 12, 0.3, p.z - Math.cos(p.yaw) * 12, 3, 0, true, scale); },
         drive: {
           start: () => startDrive(),
