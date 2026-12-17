@@ -41,6 +41,10 @@ async function open(opts, hash = '#debug') {
   const errors = [];
   page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error') errors.push(`console: ${m.text().slice(0, 300)}`); });
+  // screenshots wait for a frame; with software rendering a busy page can take long, and a missed
+  // screenshot must not end the run
+  const shoot = page.screenshot.bind(page);
+  page.screenshot = o => shoot({ timeout: 90000, ...o }).catch(e => { report.push(`screenshot skipped ${o?.path}: ${String(e).split('\n')[0].slice(0, 100)}`); });
   await page.goto(`http://localhost:8787/${hash}`, { timeout: 120000 }); // the game file is ~10 MB with the models
   await page.waitForFunction(() => !!window.__gd, null, { timeout: 120000 });
   await page.waitForTimeout(1500);
@@ -151,6 +155,8 @@ await phone.page.screenshot({ path: `${OUT}/phone-after.png` });
 log(`phone errors: ${phone.errors.length}`, phone.errors.slice(0, 5).join(' | '));
 
 // -------------------------------------------------------------- stage 3
+// free the CPU: the desktop and phone pages keep rendering otherwise
+for (const c of [page.context(), phone.ctx]) await c.close().catch(() => {});
 const until = async (pg, fn, arg, ms = 15000, step = 250) => {
   const t0 = Date.now();
   while (Date.now() - t0 < ms) { const v = await pg.evaluate(fn, arg); if (v) return v; await pg.waitForTimeout(step); }
