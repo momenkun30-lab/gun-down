@@ -710,13 +710,13 @@ try {
   await oh.page.screenshot({ path: `${OUT}/online-chat-toast-phone.png` });
   toast?.chatVisible ? pass('matchChat', 'Arabic message reached the other phone as a toast with the drawer closed') : fail('matchChat', JSON.stringify(toast));
   // the tank: both get out, the host takes the tank
-  await oh.page.evaluate(() => window.__gd.press('interact', 200));
-  await og.page.evaluate(() => window.__gd.press('interact', 200));
-  await oh.page.waitForTimeout(600);
+  // (presses are retried: on a slow runner a short press can fall between two simulation ticks)
+  const pressUntil = async (pg, fn, tries = 4) => { for (let i = 0; i < tries; i++) { await pg.evaluate(() => window.__gd.press('interact', 300)); const r = await until(pg, fn, null, 3000, 200); if (r) return r; } return null; };
+  await og.page.evaluate(() => window.__gd.press('interact', 300));
+  const hostOut = await pressUntil(oh.page, () => !window.__gd.pool.state().mine);
   await oh.page.evaluate(() => window.__gd.pool.to(1));
-  await oh.page.waitForTimeout(400);
-  await oh.page.evaluate(() => window.__gd.press('interact', 200));
-  const tank = await until(oh.page, () => { const p = window.__gd.pool.state(); return p.mine?.i === 1 ? p : null; }, null, 6000, 200);
+  await oh.page.waitForTimeout(600);
+  const tank = hostOut && await pressUntil(oh.page, () => { const p = window.__gd.pool.state(); return p.mine?.i === 1 ? p : null; });
   await oh.page.evaluate(() => window.__gd.hold('gas', true));
   await oh.page.waitForTimeout(1500);
   await oh.page.evaluate(() => window.__gd.release('gas'));
