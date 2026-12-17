@@ -51,6 +51,15 @@ async function open(opts, hash = '#debug') {
   return { ctx, page, errors };
 }
 
+const until = async (pg, fn, arg, ms = 15000, step = 250) => {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) { const v = await pg.evaluate(fn, arg); if (v) return v; await pg.waitForTimeout(step); }
+  return null;
+};
+const hidden = (pg, id) => pg.evaluate(i => document.getElementById(i)?.classList.contains('hidden') ?? true, id);
+// GD_ONLY=new runs only the online / intro / AI-teammate checks (quick iteration from the Actions tab)
+const ONLY_NEW = process.env.GD_ONLY === 'new';
+if (!ONLY_NEW) {
 // -------------------------------------------------------------- desktop run
 const { page, errors } = await open({ viewport: { width: 1280, height: 720 } });
 log('## Boot');
@@ -157,12 +166,6 @@ log(`phone errors: ${phone.errors.length}`, phone.errors.slice(0, 5).join(' | ')
 // -------------------------------------------------------------- stage 3
 // free the CPU: the desktop and phone pages keep rendering otherwise
 for (const c of [page.context(), phone.ctx]) await c.close().catch(() => {});
-const until = async (pg, fn, arg, ms = 15000, step = 250) => {
-  const t0 = Date.now();
-  while (Date.now() - t0 < ms) { const v = await pg.evaluate(fn, arg); if (v) return v; await pg.waitForTimeout(step); }
-  return null;
-};
-const hidden = (pg, id) => pg.evaluate(i => document.getElementById(i)?.classList.contains('hidden') ?? true, id);
 log('## Stage 3: main menu');
 const s3 = await open({ viewport: { width: 1280, height: 720 } }, '?debug=1&autostart=0');
 await s3.page.waitForTimeout(800);
@@ -572,6 +575,7 @@ try {
 } catch (e) { fail('coop', String(e).slice(0, 200)); log('coop error', String(e)); }
 log(`co-op errors host ${hostP.errors.length} client ${joinP.errors.length}`, [...hostP.errors, ...joinP.errors].slice(0, 6).join(' | '));
 
+} // end of the full run
 
 // -------------------------------------------------------------- online room over the internet, the big base, vehicles
 log('## Online: room through the PeerJS cloud server, link join, lobby, chat');
@@ -592,6 +596,8 @@ try {
   og = await open({ viewport: { width: 1280, height: 720 } }, `?debug=1&autostart=0&room=${room?.code}`);
   const lobbyH = await until(oh.page, () => { const s = window.__gd.online.state(); return s.lobby && s.slots[1] && s.startEnabled ? s : null; }, null, 60000, 500);
   const lobbyG = await until(og.page, () => { const s = window.__gd.online.state(); return s.lobby && s.slots[0] ? s : null; }, null, 30000, 500);
+  log('signal host', JSON.stringify((await oh.page.evaluate(() => window.__gd.online.state())).signal));
+  log('signal guest', JSON.stringify((await og.page.evaluate(() => window.__gd.online.state())).signal));
   log('lobby host', JSON.stringify(lobbyH && { slots: lobbyH.slots, start: lobbyH.startButton }), 'guest', JSON.stringify(lobbyG && { slots: lobbyG.slots, start: lobbyG.startButton }), 'guest status', await og.page.evaluate(() => window.__gd.online.state().status));
   lobbyH && lobbyG && !lobbyG.startButton ? pass('onlineLobby', 'joined from the share link; both slots live; only Player 1 has Start') : fail('onlineLobby', JSON.stringify({ host: !!lobbyH, guest: !!lobbyG, guestStart: lobbyG?.startButton }));
   // lobby chat both ways (Arabic and English)
@@ -727,6 +733,7 @@ try {
   await ip.page.click('.intro-gate button').catch(() => {});
   const t0 = Date.now();
   await ip.page.waitForTimeout(6000);
+  const logo = await ip.page.evaluate(() => { const i = document.querySelector('.intro-logo img'); return i ? { w: i.naturalWidth, src: i.src.slice(0, 22) } : null; });
   await ip.page.screenshot({ path: `${OUT}/intro-6s.png` });
   await ip.page.waitForTimeout(8000);
   await ip.page.screenshot({ path: `${OUT}/intro-14s.png` });
@@ -734,10 +741,10 @@ try {
   const menuAt = await until(ip.page, () => !document.getElementById('menu')?.classList.contains('hidden'), null, 20000, 200);
   const secs = (Date.now() - t0) / 1000;
   const voice = await ip.page.evaluate(() => window.__gd.voice());
-  const logo = await ip.page.evaluate(() => { const i = document.querySelector('.intro-logo img'); return i ? { w: i.naturalWidth, src: i.src.slice(0, 22) } : null; });
   log('intro gate', gate, 'menu after', secs.toFixed(1), 's', 'menu before 14 s', before, 'voice', JSON.stringify(voice), 'logo', JSON.stringify(logo));
   await ip.page.screenshot({ path: `${OUT}/intro-menu.png` });
-  menuAt && !before && secs >= 19 && secs < 26 && voice.spoken.some(l => l.includes('first Sudanese war game')) && logo?.w > 100 ? pass('intro20s', `menu after ${secs.toFixed(1)} s (cannot be skipped), narration sent to the ${voice.spoken[0].split(':')[0]} voice, official logo ${logo.w}px`) : fail('intro20s', JSON.stringify({ menuAt, before, secs, voice, logo }));
+  const ms = voice.introMs;
+  menuAt && ms >= 19500 && ms < 22500 && voice.spoken.some(l => l.includes('first Sudanese war game')) && logo?.w > 100 ? pass('intro20s', `menu after ${(ms / 1000).toFixed(1)} s of intro (cannot be skipped), narration sent to the ${voice.spoken[0].split(':')[0]} voice, official logo ${logo.w}px`) : fail('intro20s', JSON.stringify({ menuAt, before, secs, ms, voice, logo }));
   await ip.ctx.close().catch(() => {});
 } catch (e) { fail('intro20s', String(e).slice(0, 200)); }
 
@@ -749,8 +756,10 @@ try {
   await bp.page.screenshot({ path: `${OUT}/menu-three-options.png` });
   await bp.page.click('#menu [data-act="solo"]');
   await bp.page.waitForTimeout(1500);
-  await bp.page.evaluate(() => { window.__gd.god(true); window.__gd.teleport(0, 0.05, 0, 0); });
-  const shots = await until(bp.page, () => { const b = window.__gd.bot.state(); return b.enabled && b.shots > 3 ? b : null; }, null, 45000, 500);
+  await bp.page.evaluate(() => { window.__gd.god(true); window.__gd.killAll(); window.__gd.teleport(0, 0.05, 6, 0); });
+  await bp.page.waitForTimeout(1500);
+  await bp.page.evaluate(() => window.__gd.bot.target(16));
+  const shots = await until(bp.page, () => { const b = window.__gd.bot.state(); return b.enabled && (b.kills > 0 || b.shots > 8) ? b : null; }, null, 30000, 400);
   await bp.page.screenshot({ path: `${OUT}/solo-bot.png` });
   const bs = await bp.page.evaluate(() => window.__gd.bot.state());
   log('bot', JSON.stringify(bs), 'errors', bp.errors.length);

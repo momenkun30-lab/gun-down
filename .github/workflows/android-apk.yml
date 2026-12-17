@@ -7,6 +7,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      only:
+        description: 'Runtime test subset: empty = everything, "new" = online rooms, vehicles, intro, AI teammate'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -49,6 +54,8 @@ jobs:
       - name: Runtime test in Chrome (real engine and physics)
         continue-on-error: true
         timeout-minutes: 45
+        env:
+          GD_ONLY: ${{ github.event.inputs.only }}
         run: |
           npx playwright install --with-deps chromium
           node tools/ci-test.mjs

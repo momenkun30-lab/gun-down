@@ -60,7 +60,7 @@ import { tk } from './ui/i18n';
 import { Link, isLinkCode } from './net/link';
 import { qrCanvas, Scanner } from './net/qr';
 import { Coop } from './net/coop';
-import { OnlineRoom, parseRoom, shareUrl, type OnlineStatus } from './net/online';
+import { OnlineRoom, parseRoom, shareUrl, signalLog, type OnlineStatus } from './net/online';
 import { ChatPanel, LobbyScreen, OnlineScreen, onlineError } from './ui/online-ui';
 import { buildExpanse, openKestrelGates, type Expanse } from './world/expanse';
 import { MotorPool } from './game/motor-pool';
@@ -1215,7 +1215,7 @@ async function boot(): Promise<void> {
               startButton: !!lobby.el.querySelector('[data-act="start"]'), startEnabled: !!lobby.el.querySelector('[data-act="start"]:not([disabled])'),
               lobbyChat: [...lobby.el.querySelectorAll('.chat-line')].map(e => e.textContent), gameChat: [...chatHost.querySelectorAll('.chat-line')].map(e => e.textContent),
               toasts: chatHost.querySelectorAll('.chat-toast').length, chatVisible: !chatHost.classList.contains('hidden'),
-              online, onlineOn, mode, coop: !!coop, linkOpen: !!coop?.link.open,
+              online, onlineOn, mode, coop: !!coop, linkOpen: !!coop?.link.open, signal: [...signalLog],
             };
           },
         },
@@ -1234,8 +1234,13 @@ async function boot(): Promise<void> {
             return true;
           },
         },
-        bot: { on: (b: boolean) => { botWanted = b; menu.setBot(b); }, state: () => ({ enabled: bot.enabled, kills: bot.kills, shots: bot.shots }) },
-        voice: () => ({ native: hasNativeVoice(), web: typeof window.speechSynthesis !== 'undefined', spoken: [...spokenLines] }),
+        bot: {
+          on: (b: boolean) => { botWanted = b; menu.setBot(b); },
+          state: () => ({ enabled: bot.enabled, kills: bot.kills, shots: bot.shots }),
+          /** A trooper `dist` metres in front of the player (it is held still). */
+          target: (dist: number) => { const e = enemies.add(enemies.makeGround('trooper', player.x - Math.sin(player.yaw) * dist, player.z - Math.cos(player.yaw) * dist)); (e as unknown as { holdStill?: boolean }).holdStill = true; return true; },
+        },
+        voice: () => ({ native: hasNativeVoice(), web: typeof window.speechSynthesis !== 'undefined', spoken: [...spokenLines], introMs: introTimes.end && introTimes.start ? Math.round(introTimes.end - introTimes.start) : null }),
       },
     }, uiRoot);
     dynres.enabled = params.get('dynres') !== '0';
@@ -1252,15 +1257,16 @@ async function boot(): Promise<void> {
   overlays.progress(1, t('boot.ready'));
   overlays.hide(overlays.boot);
   const forceIntro = params.get('intro') === '1';
+  const introTimes = { start: 0, end: 0 };
   if (DEBUG && !forceIntro && params.get('autostart') !== '0' && !touchMode) { mode = 'solo'; startGame(); }
   else if (DEBUG && !forceIntro) { menu.open(); handleRoomLink(); }
   else {
     // SD GENESIS cinematic (cannot be skipped; debug / CI builds go straight to the game), then the main menu
     const intro = new Intro(uiRoot);
-    intro.onDone = () => { menu.open(); handleRoomLink(); };
+    intro.onDone = () => { introTimes.end = performance.now(); menu.open(); handleRoomLink(); };
     intro.onCue = cue => audio.play(cue === 'bullet' ? 'intro_bullet' : cue === 'burn' ? 'intro_burn' : 'intro_reveal', 'ui', 1);
     intro.onVoice = () => speak(t('intro.voice'));
-    const run = () => intro.play(() => { audio.unlock(); setTimeout(() => audio.play('intro_hum', 'ui', 1), 60); });
+    const run = () => (introTimes.start = performance.now(), intro.play(() => { audio.unlock(); setTimeout(() => audio.play('intro_hum', 'ui', 1), 60); }));
     // a browser lets the page make sound and speak only after a tap: a one-tap gate before the
     // cinematic (the Android app needs none: its WebView and the TTS bridge play straight away)
     if (hasNativeVoice()) run();

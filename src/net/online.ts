@@ -15,6 +15,10 @@ interface Envelope { type: string; src?: string; dst?: string; payload?: { gd?: 
 
 export type OnlineStatus = 'connecting' | 'waiting' | 'guest' | 'linking' | 'open' | 'error';
 
+/** Last signalling events (tests and the debug overlay). */
+export const signalLog: string[] = [];
+const note = (s: string) => { signalLog.push(`${(performance.now() / 1000).toFixed(1)} ${s}`); if (signalLog.length > 40) signalLog.shift(); };
+
 const rid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 export const peerIdFor = (room: string) => PREFIX + room.toLowerCase().replace(/[^a-z0-9]/g, '');
 
@@ -37,8 +41,14 @@ class Signal {
   private constructor(ws: WebSocket) {
     this.ws = ws;
     this.hb = window.setInterval(() => this.raw({ type: 'HEARTBEAT' }), 5000);
-    ws.onmessage = ev => { try { this.onMessage(JSON.parse(String(ev.data)) as Envelope); } catch { /* ignore */ } };
-    ws.onclose = () => { clearInterval(this.hb); this.onClose(); };
+    ws.onmessage = ev => {
+      try {
+        const m = JSON.parse(String(ev.data)) as Envelope;
+        if (m.type !== 'HEARTBEAT') note(`in ${m.type} ${m.src ?? ''} ${m.payload?.kind ?? m.payload?.msg ?? ''}`);
+        this.onMessage(m);
+      } catch { /* ignore */ }
+    };
+    ws.onclose = e => { note(`closed ${e.code}`); clearInterval(this.hb); this.onClose(); };
   }
 
   /** Connects as `id`; resolves when the server confirms (OPEN), rejects if the id is taken. */
@@ -49,6 +59,7 @@ class Signal {
       ws.onerror = () => { clearTimeout(timer); reject(new Error('signal-unreachable')); };
       ws.onmessage = ev => {
         let m: Envelope; try { m = JSON.parse(String(ev.data)) as Envelope; } catch { return; }
+        note(`open-phase ${m.type} ${m.payload?.msg ?? ''}`);
         if (m.type === 'OPEN') { clearTimeout(timer); resolve(new Signal(ws)); }
         else if (m.type === 'ID-TAKEN') { clearTimeout(timer); ws.close(); reject(new Error('id-taken')); }
         else if (m.type === 'ERROR') { clearTimeout(timer); ws.close(); reject(new Error(m.payload?.msg ?? 'signal-error')); }
@@ -58,6 +69,7 @@ class Signal {
 
   private raw(o: object): void { if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(o)); }
   send(dst: string, type: 'OFFER' | 'ANSWER' | 'CANDIDATE', kind: Kind, code = ''): void {
+    note(`out ${type} ${kind} -> ${dst}`);
     this.raw({ type, dst, payload: { gd: 1, kind, code } });
   }
   close(): void { clearInterval(this.hb); try { this.ws.close(); } catch { /* ignore */ } }
