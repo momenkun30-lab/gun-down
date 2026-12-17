@@ -84,7 +84,7 @@ export class Props {
     if (!places.length) return;
     const useLod1 = !!entry.lod1 && (this.tier.tier === 'LOW' || (this.tier.tier === 'MEDIUM' && places.length > 4));
     const near = await this.loader.loadAsync(assetUrl(useLod1 ? entry.lod1! : entry.lod0));
-    const far = !useLod1 && entry.lod1 && places.length <= 4 && this.tier.tier !== 'HIGH' ? await this.loader.loadAsync(assetUrl(entry.lod1)) : null;
+    const far = !useLod1 && entry.lod1 && places.length <= 4 && this.tier.tier !== 'HIGH' && this.tier.tier !== 'ULTRA' ? await this.loader.loadAsync(assetUrl(entry.lod1)) : null;
     if (places.length > 4) this.addInstanced(near.scene, places);
     else for (const p of places) this.addSingle(near.scene, far?.scene ?? null, p);
     for (const g of rule.groups) if (rule.hideGreybox) this.view.hideGroup(g, this.shadows);

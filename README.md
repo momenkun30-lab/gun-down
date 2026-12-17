@@ -137,3 +137,42 @@ Debug (`?debug=1&autostart=0`): `__gd.mission()`, `wave(n)`, `director()`, `heat
   held, with the firing torso layered on top; in low cover or below 60% HP when standing still),
   DEAD (death clip once, held, colliders off, fade after 6 s). 0.2 s cross-fades everywhere.
 - Debug: `__gd.soldierAnims()`, `__gd.hurtEnemy(i, amount)`.
+
+## Online play, the big base and vehicles
+
+- **Intro**: 20 s, cannot be skipped. Matrix rain, gold / silver titles with light sweeps, a
+  bullet, a top-to-bottom burn into the official SD GENESIS logo
+  (`src/assets/brand/sd-genesis-logo.png`, keyed from the supplied JPEG). English narration with a
+  caption: the Android app speaks through the phone's text-to-speech (`GDVoice` Capacitor plugin /
+  `window.GDNative`, `android-template/MainActivity.java`); browsers use the Web Speech API after
+  one "Tap to start" (a page may not make sound before a tap).
+- **Main menu**: Solo (AI teammate on/off, remembered on the device, `src/game/bot.ts`), Wi-Fi /
+  hotspot co-op (no internet, the QR handshake from stage 3), Play online.
+- **Play online** (`src/net/online.ts`, `src/ui/online-ui.ts`): the host gets a room code
+  (`GD-1234`), a share link (`…?room=GD-1234`) and a QR on a white card. The guest types the code,
+  pastes / opens the link or scans the QR. Signalling goes through the free PeerJS cloud server
+  (`wss://0.peerjs.com`) only to exchange the WebRTC offer / answer; the game itself runs device to
+  device (Google + Cloudflare STUN). There is no TURN relay: two very strict mobile networks
+  (symmetric NAT / CGNAT on both sides) may fail to link — switching one phone to Wi-Fi usually
+  fixes it. The lobby shows both players live; only Player 1 can start. Text chat (no microphone)
+  in the lobby and as a drawer in the match, with toasts; Arabic lines right-to-left, English
+  left-to-right. Desktop: Enter or T opens the chat.
+- **Share links** point at the web build on GitHub Pages
+  (`https://momenkun30-lab.github.io/gun-down/`). Room codes and the QR work without it inside the
+  app; the link opens in a browser only once that web build is published.
+- **The big base** (online only, `src/world/expanse.ts`): 1732 m × 1732 m (≈ 3 km²) around KESTREL
+  and NILE: fortified perimeter with watchtowers, two 1.5 km runways, 12 hangars, taxiways, ring
+  road, 16 bunkers, fuel depot, container yards, radar domes, barracks, a proving ground. Static
+  geometry merged per material and quadrant; Rapier box colliders; the ground plane and its
+  collider cover the whole area. KESTREL's four gates open.
+- **Vehicles** (`src/game/vehicle.ts`, `src/game/motor-pool.ts`, `src/game/mounted.ts`): the
+  combat vehicle (Toyota Type 93 model: wheels `wheel_FL/FR/RL/RR`, steering knuckles
+  `steer_FL/FR` ±32°, spin from speed, auto-centre, suspension pitch / roll / bounce, a steering
+  wheel that turns with the knuckles) and the tank (skid steer). E get in / out (driver seat
+  first), X swap seats, B cockpit / chase camera. In co-op the driver's device owns the motion and
+  the gunner's device owns the aim and the shots; both stream over the data channel. Combat
+  vehicle gunner: Dushka heavy machine gun (fire) and two rocket pods (right mouse / rocket
+  button) firing guided rockets at the crosshair with smoke trails, a whistle and 2.8× blasts.
+  Tank gunner: coaxial machine gun and the main gun.
+- **ULTRA** graphics tier (settings): 4096 shadow map (2048 on phones), PCF soft shadows, 1600 m
+  view distance, denser particles, drifting dust sheets and sun shafts, maximum texture filtering.

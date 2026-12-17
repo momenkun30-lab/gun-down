@@ -446,9 +446,9 @@ export class WorldView {
 
   private addGroundAndSurfaces(primary: boolean): void {
     if (primary) {
-      const ground = new THREE.PlaneGeometry(1400, 1400, 1, 1);
+      const ground = new THREE.PlaneGeometry(2800, 2800, 1, 1);
       ground.rotateX(-Math.PI / 2);
-      scaleUv(ground, 1400 / TILE.sand, 1400 / TILE.sand);
+      scaleUv(ground, 2800 / TILE.sand, 2800 / TILE.sand);
       colorize(ground, new THREE.Color(0xffffff));
       this.push('sand', 'ground', ground);
     }
@@ -617,8 +617,9 @@ export class WorldView {
       const a = (i / segs) * Math.PI * 2;
       const n = 0.5 + 0.5 * Math.sin(a * 3 + 1.3) * Math.cos(a * 5 + 0.4) + 0.25 * Math.sin(a * 11);
       for (let r = 0; r <= rings; r++) {
-        const rad = 230 + r * 90;
-        const h = r === 0 || r === rings ? (r === 0 ? -1 : -4) : (10 + n * 38) * Math.sin((r / rings) * Math.PI) * (r === 2 ? 1.35 : 1);
+        // the ring of hills stands beyond everything (the online base's perimeter is at 866 m)
+        const rad = 960 + r * 110;
+        const h = r === 0 || r === rings ? (r === 0 ? -1 : -4) : (22 + n * 70) * Math.sin((r / rings) * Math.PI) * (r === 2 ? 1.35 : 1);
         pos.push(Math.cos(a) * rad, h, Math.sin(a) * rad);
         uv.push((i / segs) * 80, r * 6);
       }

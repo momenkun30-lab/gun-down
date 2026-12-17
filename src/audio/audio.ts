@@ -11,6 +11,7 @@ export type SoundName =
   | 'whine' | 'rocket' | 'mortar' | 'incoming' | 'laser' | 'shield_hit' | 'beep' | 'helmet_ping'
   | 'grenade_blast' | 'spoon'
   | 'intro_bullet' | 'intro_burn' | 'intro_reveal'
+  | 'dushka' | 'rocket_whistle' | 'chat'
   | 'chaingun' | 'tank_fire' | 'explosion_big' | 'engine' | 'vehicle_bump' | 'gate' | 'radio' | 'tank_tracks'
   | 'buzz' | 'rotor' | 'siren' | 'jet' | 'lock_beep' | 'lock_tone' | 'missile' | 'stinger' | 'fury' | 'wave_start'
   | 'wave_clear' | 'card' | 'intro_hum' | 'boss_horn' | 'beam' | 'revive' | 'click' | 'knife_swing' | 'knife_hit';
@@ -344,6 +345,12 @@ const SYNTH: Record<SoundName, () => Float32Array> = {
   // AH-64 30 mm chain gun: a low cannon thud with a metallic ring
   chaingun: () => mix(0.6, [lowpass(gunshot({ crack: 0.7, blast: 1.3, blastDecay: 0.03, thump: 4, thumpDecay: 0.06, thumpHz: 70, tail: 0.35, tailLen: 0.45, slap: 0.4, bright: 0.7 }), 3200), 1], [tone(0.16, 920, 860, 0.05), 0.18, 0.01]),
   // 155 mm howitzer: a huge, slow boom with a rolling echo
+  // DShK 12.7 mm: a deep, slow-cycling boom with a long rolling tail
+  dushka: () => mix(1.1, [lowpass(gunshot({ crack: 0.9, blast: 1.6, blastDecay: 0.035, thump: 5, thumpDecay: 0.09, thumpHz: 52, tail: 0.5, tailLen: 0.85, slap: 0.5, bright: 0.55 }), 2600), 1.2], [tone(0.35, 70, 38, 0.18), 0.5]),
+  // rocket launch: ignition crack, rushing exhaust and a falling whistle
+  rocket_whistle: () => mix(2.2, [highpass(noise(0.05, 0.01, 0.0005), 1800), 1.1], [lowpass(noise(1.6, 0.55, 0.02), t => 2400 * Math.exp(-t * 1.6) + 260), 1], [tone(1.7, 1900, 720, 0.7), 0.14, 0.08]),
+  // chat message: two soft ticks
+  chat: () => mix(0.25, [tone(0.05, 1320, 1320, 0.03), 0.25], [tone(0.06, 1760, 1760, 0.03), 0.2, 0.08]),
   tank_fire: () => mix(3.0, [lowpass(noise(0.4, 0.06, 0.0005), t => 2600 * Math.exp(-t * 12) + 140), 1.4], [tone(1.4, 48, 24, 0.45), 1.6], [lowpass(noise(2.6, 0.8, 0.05), t => 700 * Math.exp(-t * 1.2) + 90), 0.7, 0.18]),
   // missile / shell / crash: the large blast, deeper and longer than a grenade
   explosion_big: () => mix(3.2, [highpass(noise(0.08, 0.012, 0.0002), 1200), 1.6], [lowpass(noise(3, 0.7, 0.01), t => 1700 * Math.exp(-t * 1.6) + 70), 1.3], [tone(1.6, 52, 22, 0.55), 1.8], [lowpass(noise(1.2, 0.3, 0.05), 3200), 0.25, 0.35]),

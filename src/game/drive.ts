@@ -218,6 +218,14 @@ export class DriveSequence {
     this.hooks.subtitle('', this.lang()); this.hooks.prompt('');
   }
 
+  /** Online base: both road gates stand open for the whole mission (vehicles come and go). */
+  openGates(): void {
+    this.gateOpen = 1; this.b2Gate = 1;
+    this.phys.removeWorldCollider('gate_e_door');
+    this.phys.removeWorldCollider('b2_gate_road_door');
+    this.placeDoors();
+  }
+
   /** Debug / tests: the whole drive in one step. */
   skip(): void {
     if (this.state === 'off') return;

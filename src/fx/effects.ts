@@ -53,8 +53,10 @@ class ParticleSystem {
   /** Graphics tier: share of emissions kept (1 HIGH, 0.7 MEDIUM, 0.45 LOW), thinned evenly. */
   detail = 1;
   private keep = 0;
+  private extra = false;
   emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, s0: number, s1: number, r: number, g: number, b: number, a0: number, grav: number, drag: number): void {
     if (this.detail < 1) { this.keep += this.detail; if (this.keep < 1) return; this.keep -= 1; }
+    else if (this.detail > 1 && Math.random() < this.detail - 1 && !this.extra) { this.extra = true; this.emit(x + (Math.random() - 0.5) * s0, y + (Math.random() - 0.5) * s0, z + (Math.random() - 0.5) * s0, vx * (0.8 + Math.random() * 0.4), vy * (0.8 + Math.random() * 0.4), vz * (0.8 + Math.random() * 0.4), life * 0.85, s0 * 0.8, s1 * 0.8, r, g, b, a0, grav, drag); this.extra = false; }
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % this.cap;
     const k = i * 3;
@@ -152,9 +154,11 @@ class PuffSystem {
 
   detail = 1;
   private keep = 0;
+  private extra = false;
   emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, s0: number, s1: number,
     r0: number, g0: number, b0: number, r1: number, g1: number, b1: number, a0: number, grav: number, drag: number, fadeIn = 0.08): void {
     if (this.detail < 1) { this.keep += this.detail; if (this.keep < 1) return; this.keep -= 1; }
+    else if (this.detail > 1 && Math.random() < this.detail - 1 && !this.extra) { this.extra = true; this.emit(x + (Math.random() - 0.5) * s0, y + (Math.random() - 0.5) * s0, z + (Math.random() - 0.5) * s0, vx * (0.8 + Math.random() * 0.4), vy * (0.8 + Math.random() * 0.4), vz * (0.8 + Math.random() * 0.4), life * 0.85, s0 * 0.8, s1 * 0.8, r0, g0, b0, r1, g1, b1, a0, grav, drag, fadeIn); this.extra = false; }
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % this.cap;
     const k = i * 3;

@@ -45,6 +45,8 @@ export interface CoopHooks {
   onRemoteBlast(x: number, y: number, z: number, scale: number): void;
   /** Drive to base 2: 'start' (wave 4 down), the partner's seat, 'arrive'. */
   onDrive(ev: 'start' | 'arrive' | 'seat', seat: 'driver' | 'passenger' | null): void;
+  /** Online extras the mission code does not own: lobby, chat, motor-pool vehicles. */
+  onExtra?(type: string, args: unknown[]): void;
 }
 
 export class Coop {
@@ -304,6 +306,7 @@ export class Coop {
         break;
       }
       case 'veh': { const [x, z, yaw, speed, steer] = a as number[]; this.remoteVehicle = { x, z, yaw, speed, steer, at: performance.now() }; break; }
+      default: this.hooks.onExtra?.(type, a);
     }
   }
 

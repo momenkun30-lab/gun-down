@@ -1,7 +1,7 @@
 // Pure layout for the touch buttons (no DOM) so it can be unit-tested for overlaps.
 import type { Action } from './actions';
 
-export type TouchButtonId = 'fire' | 'ads' | 'jump' | 'slide' | 'reload' | 'swap' | 'grenade' | 'fury' | 'melee' | 'interact' | 'pause' | 'settings' | 'gas' | 'brake' | 'steerL' | 'steerR' | 'exit';
+export type TouchButtonId = 'fire' | 'ads' | 'jump' | 'slide' | 'reload' | 'swap' | 'grenade' | 'fury' | 'melee' | 'interact' | 'pause' | 'settings' | 'gas' | 'brake' | 'steerL' | 'steerR' | 'exit' | 'seat' | 'cam' | 'rocket';
 
 export interface ButtonRect { id: TouchButtonId; action: Action | null; label: string; x: number; y: number; size: number }
 export interface Insets { top: number; right: number; bottom: number; left: number }
@@ -109,7 +109,7 @@ export function validateTouchLayout(L: TouchLayout, viewW: number, viewH: number
  * Driving layout (icons only): gas pedal bottom-right with the brake / reverse pedal beside it,
  * steering arrows bottom-left, the get-out button top-right under pause / settings.
  */
-export function layoutDrive(viewW: number, viewH: number, inset: Insets, requestedScale: number): TouchLayout {
+export function layoutDrive(viewW: number, viewH: number, inset: Insets, requestedScale: number, extra = false): TouchLayout {
   const scale = Math.max(MIN_BUTTON / BASE, Math.min(requestedScale, (viewH - inset.top - inset.bottom) / 330));
   const S = Math.max(MIN_BUTTON, Math.round(BASE * scale));
   const P = Math.round(S * 1.45);                     // pedals and arrows are bigger
@@ -123,5 +123,30 @@ export function layoutDrive(viewW: number, viewH: number, inset: Insets, request
   add('pause', 'pause', right - S, top, S, 'PAUSE');
   add('settings', null, right - S * 2 - GAP, top, S, 'SET');
   add('exit', 'interact', right - S, top + S + GAP, S, 'EXIT');
+  if (extra) {
+    // online vehicles: swap seat and cockpit / chase camera, under the get-out button
+    add('seat', 'seat', right - S, top + (S + GAP) * 2, S, 'SEAT');
+    add('cam', 'cam', right - S * 2 - GAP, top + S + GAP, S, 'CAM');
+  }
+  return { buttons: b, scale, leftZoneWidth: 0, joystickRadius: 0 };
+}
+
+/**
+ * Gunner layout (online vehicles): the whole screen aims the mount (no joystick); machine-gun
+ * fire bottom-right, rockets / cannon beside it, get-out and seat buttons top-right.
+ */
+export function layoutGunner(viewW: number, viewH: number, inset: Insets, requestedScale: number): TouchLayout {
+  const scale = Math.max(MIN_BUTTON / BASE, Math.min(requestedScale, (viewH - inset.top - inset.bottom) / 330));
+  const S = Math.max(MIN_BUTTON, Math.round(BASE * scale));
+  const P = Math.round(S * 1.45);
+  const right = viewW - inset.right - MARGIN, bottom = viewH - inset.bottom - MARGIN, top = inset.top + MARGIN;
+  const b: ButtonRect[] = [];
+  const add = (id: TouchButtonId, action: Action | null, x: number, y: number, size: number, label: string) => b.push({ id, action, x: Math.round(x), y: Math.round(y), size, label });
+  add('fire', 'fire', right - P, bottom - P * 1.2, P, 'FIRE');
+  add('rocket', 'ads', right - P * 2 - GAP * 1.5, bottom - P * 0.9, P, 'RKT');
+  add('pause', 'pause', right - S, top, S, 'PAUSE');
+  add('settings', null, right - S * 2 - GAP, top, S, 'SET');
+  add('exit', 'interact', right - S, top + S + GAP, S, 'EXIT');
+  add('seat', 'seat', right - S, top + (S + GAP) * 2, S, 'SEAT');
   return { buttons: b, scale, leftZoneWidth: 0, joystickRadius: 0 };
 }

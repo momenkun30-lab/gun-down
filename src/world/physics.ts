@@ -41,7 +41,7 @@ export async function createPhysics(layout: WorldLayout): Promise<Physics> {
   const worldColliders = new Map<number, WorldColliderInfo>();
   const byId = new Map<string, RAPIER.Collider>();
 
-  const ground = world.createCollider(RAPIER.ColliderDesc.cuboid(420, 1, 420).setTranslation(0, -1, 0).setFriction(0.8).setCollisionGroups(groups(GROUP_WORLD)));
+  const ground = world.createCollider(RAPIER.ColliderDesc.cuboid(1400, 1, 1400).setTranslation(0, -1, 0).setFriction(0.8).setCollisionGroups(groups(GROUP_WORLD)));
   worldColliders.set(ground.handle, { data: null, mat: 'sand', collider: ground });
 
   const addOne = (c: Collider) => {

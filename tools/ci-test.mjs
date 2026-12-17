@@ -506,7 +506,7 @@ await s4.ctx.close().catch(() => {});
 
 log('## Stage 4: graphics tiers');
 const tiers = {};
-for (const t of ['LOW', 'HIGH']) {
+for (const t of ['LOW', 'HIGH', 'ULTRA']) {
   const tp = await open({ viewport: { width: 1280, height: 720 } }, `?debug=1&tier=${t}&dynres=0`);
   await tp.page.waitForTimeout(2500);
   tiers[t] = await tp.page.evaluate(() => window.__gd.gfx());
@@ -515,6 +515,8 @@ for (const t of ['LOW', 'HIGH']) {
   await tp.ctx.close().catch(() => {});
 }
 const L = tiers.LOW, H = tiers.HIGH;
+const U = tiers.ULTRA;
+U && H && U.haze && !H.haze && U.far > H.far && U.particles > H.particles && U.shadowMap >= H.shadowMap && /Soft/i.test(String(U.shadowType)) ? pass('ultraTier', `ULTRA: shadow map ${U.shadowMap} ${U.shadowType}, far ${U.far}, particles ${U.particles}, haze + sun shafts, tone ${U.toneMapping}, env ${U.envMap}`) : fail('ultraTier', JSON.stringify(U));
 L && H && !L.shadows && H.shadows && H.far > L.far && H.particles > L.particles && H.dust > L.dust && H.antialias && !L.antialias ? pass('graphicsTiers', `LOW: no shadows, far ${L.far}, particles ${L.particles}; HIGH: shadows ${H.shadowMap}, far ${H.far}, particles ${H.particles}, AA`) : fail('graphicsTiers', JSON.stringify(tiers));
 
 // -------------------------------------------------------------- co-op: two pages, one browser
@@ -569,6 +571,192 @@ try {
   guestBrief && hostSeated && guestSeesMove && guestBase2 ? pass('coopVehicle', 'guest saw the order, the host drove, the guest saw the truck move and arrived at base 2') : fail('coopVehicle', JSON.stringify({ guestBrief: !!guestBrief, hostSeated: !!hostSeated, guestSeesMove, guestBase2: !!guestBase2 }));
 } catch (e) { fail('coop', String(e).slice(0, 200)); log('coop error', String(e)); }
 log(`co-op errors host ${hostP.errors.length} client ${joinP.errors.length}`, [...hostP.errors, ...joinP.errors].slice(0, 6).join(' | '));
+
+
+// -------------------------------------------------------------- online room over the internet, the big base, vehicles
+log('## Online: room through the PeerJS cloud server, link join, lobby, chat');
+const oh = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');   // host on a phone in landscape
+let og = null;
+try {
+  await oh.page.evaluate(() => window.__gd.online.host());
+  const room = await until(oh.page, () => { const s = window.__gd.online.state(); return s.code ? s : null; }, null, 40000, 400);
+  await oh.page.waitForTimeout(400);
+  await oh.page.screenshot({ path: `${OUT}/online-room-phone.png` });
+  log('room', JSON.stringify(room));
+  const q = room?.qr, b = room?.qrBox, v = room?.view;
+  const qrOk = !!(q && b && v && q.w >= 120 && Math.abs(q.w - q.h) <= 1 && q.x >= b.x && q.y >= b.y && q.x + q.w <= b.x + b.w && q.y + q.h <= b.y + b.h && b.x >= 0 && b.y >= 0 && b.x + b.w <= v.w && b.y + b.h <= v.h);
+  const codeOk = /^GD-\d{4}$/.test(room?.code ?? '') && (room?.link ?? '').includes(`?room=${room?.code}`);
+  codeOk ? pass('onlineRoomCode', `${room.code}, link ${room.link}`) : fail('onlineRoomCode', JSON.stringify(room));
+  qrOk ? pass('onlineQrVisible', `QR ${q.w}x${q.h}px fully inside its white card, card fully on a 844x390 screen`) : fail('onlineQrVisible', JSON.stringify({ q, b, v }));
+  // the guest opens the shared link
+  og = await open({ viewport: { width: 1280, height: 720 } }, `?debug=1&autostart=0&room=${room?.code}`);
+  const lobbyH = await until(oh.page, () => { const s = window.__gd.online.state(); return s.lobby && s.slots[1] && s.startEnabled ? s : null; }, null, 60000, 500);
+  const lobbyG = await until(og.page, () => { const s = window.__gd.online.state(); return s.lobby && s.slots[0] ? s : null; }, null, 30000, 500);
+  log('lobby host', JSON.stringify(lobbyH && { slots: lobbyH.slots, start: lobbyH.startButton }), 'guest', JSON.stringify(lobbyG && { slots: lobbyG.slots, start: lobbyG.startButton }), 'guest status', await og.page.evaluate(() => window.__gd.online.state().status));
+  lobbyH && lobbyG && !lobbyG.startButton ? pass('onlineLobby', 'joined from the share link; both slots live; only Player 1 has Start') : fail('onlineLobby', JSON.stringify({ host: !!lobbyH, guest: !!lobbyG, guestStart: lobbyG?.startButton }));
+  // lobby chat both ways (Arabic and English)
+  await og.page.evaluate(() => window.__gd.online.chat('السلام عليكم، جاهز؟'));
+  await oh.page.evaluate(() => window.__gd.online.chat('Ready — starting now'));
+  const chatH = await until(oh.page, () => { const c = window.__gd.online.state().lobbyChat; return c.some(l => l.includes('جاهز')) && c.some(l => l.includes('Ready')) ? c : null; }, null, 10000, 300);
+  const chatG = await until(og.page, () => { const c = window.__gd.online.state().lobbyChat; return c.some(l => l.includes('جاهز')) && c.some(l => l.includes('Ready')) ? c : null; }, null, 10000, 300);
+  await oh.page.screenshot({ path: `${OUT}/online-lobby-host-phone.png` });
+  await og.page.screenshot({ path: `${OUT}/online-lobby-guest.png` });
+  chatH && chatG ? pass('onlineLobbyChat', 'Arabic and English lines on both sides') : fail('onlineLobbyChat', JSON.stringify({ chatH, chatG }));
+  // the guest cannot start; the host can
+  await og.page.evaluate(() => window.__gd.online.start());
+  await og.page.waitForTimeout(600);
+  const guestStillLobby = await og.page.evaluate(() => window.__gd.online.state().lobby);
+  await oh.page.evaluate(() => window.__gd.online.start());
+  const goH = await until(oh.page, () => { const s = window.__gd.online.state(); return s.mode === 'host' && s.onlineOn ? s : null; }, null, 20000, 300);
+  const goG = await until(og.page, () => { const s = window.__gd.online.state(); return s.mode === 'client' && s.onlineOn ? s : null; }, null, 20000, 300);
+  goH && goG && guestStillLobby ? pass('onlineStart', 'host started; guest followed; the guest could not start it') : fail('onlineStart', JSON.stringify({ host: !!goH, guest: !!goG, guestStillLobby }));
+
+  log('## Online: the 3 km² base');
+  await oh.page.evaluate(() => window.__gd.god(true));
+  await og.page.evaluate(() => window.__gd.god(true));
+  await oh.page.waitForTimeout(3000);
+  const wH = await oh.page.evaluate(() => window.__gd.world());
+  const wG = await og.page.evaluate(() => window.__gd.world());
+  log('world host', JSON.stringify(wH), 'guest', JSON.stringify(wG));
+  // walk out through the open east gate onto the base and check nobody falls through
+  await og.page.evaluate(() => window.__gd.teleport(300, 0.05, -300, 0));
+  await og.page.waitForTimeout(2500);
+  const far = await og.page.evaluate(() => window.__gd.world());
+  await og.page.screenshot({ path: `${OUT}/online-base-guest.png` });
+  wH?.expanse && wH.visible && wG?.visible && far.y > -0.5 && far.grounded ? pass('onlineBase', `${JSON.stringify(wH.expanse)}, camera far ${wH.far}; standing at (300, -300) y ${far.y}`) : fail('onlineBase', JSON.stringify({ wH, wG, far }));
+
+  log('## Online: vehicles (driver + gunner across the two devices)');
+  await og.page.evaluate(() => window.__gd.teleport(70, 0.05, 0, 0));
+  await oh.page.evaluate(() => window.__gd.pool.to(0));
+  await oh.page.waitForTimeout(400);
+  await oh.page.evaluate(() => window.__gd.press('interact', 200));
+  const hostIn = await until(oh.page, () => { const p = window.__gd.pool.state(); return p.mine ? p : null; }, null, 8000, 200);
+  await og.page.evaluate(() => window.__gd.pool.to(0));
+  await og.page.waitForTimeout(800);
+  await og.page.evaluate(() => window.__gd.press('interact', 200));
+  const guestIn = await until(og.page, () => { const p = window.__gd.pool.state(); return p.mine ? p : null; }, null, 8000, 200);
+  const hostSeesGunner = await until(oh.page, () => { const p = window.__gd.pool.state(); return p.partner?.seat === 'passenger' ? p.partner : null; }, null, 8000, 200);
+  log('seats host', JSON.stringify(hostIn?.mine), 'touch', hostIn?.touch, 'guest', JSON.stringify(guestIn?.mine), 'host sees', JSON.stringify(hostSeesGunner));
+  hostIn?.mine?.seat === 'driver' && guestIn?.mine?.seat === 'passenger' && hostSeesGunner && hostIn.touch === 'drive' ? pass('vehicleSeats', 'host drives the combat vehicle, guest mans the Dushka / rockets, both phones agree') : fail('vehicleSeats', JSON.stringify({ host: hostIn?.mine, guest: guestIn?.mine, hostSeesGunner, touch: hostIn?.touch }));
+  // drive and steer right: knuckles turn, wheels spin, steering wheel turns, the guest's copy moves
+  const g0 = (await og.page.evaluate(() => window.__gd.pool.state())).vehicles[0];
+  await oh.page.evaluate(() => { window.__gd.hold('gas', true); window.__gd.hold('steerR', true); });
+  await oh.page.waitForTimeout(1500);
+  const rig1 = await oh.page.evaluate(() => window.__gd.pool.rig(0));
+  await oh.page.screenshot({ path: `${OUT}/vehicle-chase.png` });
+  await oh.page.waitForTimeout(600);
+  const rig2 = await oh.page.evaluate(() => window.__gd.pool.rig(0));
+  await oh.page.evaluate(() => window.__gd.release('steerR'));
+  await oh.page.waitForTimeout(1200);
+  const rig3 = await oh.page.evaluate(() => window.__gd.pool.rig(0));
+  await oh.page.evaluate(() => window.__gd.release('gas'));
+  const g1 = await until(og.page, x0 => { const v = window.__gd.pool.state().vehicles[0]; return Math.hypot(v.x - x0.x, v.z - x0.z) > 3 ? v : null; }, g0, 10000, 300);
+  log('rig steering', JSON.stringify(rig1), 'later', JSON.stringify(rig2), 'released', JSON.stringify(rig3), 'guest copy', JSON.stringify(g0), '->', JSON.stringify(g1));
+  const knOk = rig1 && rig1.knuckles.join() === 'steer_FL,steer_FR' && rig1.wheels.join() === 'wheel_FL,wheel_FR,wheel_RL,wheel_RR' && Math.abs(rig1.steerDeg) > 4 && Math.abs(rig1.steerDeg) <= 32.01 && rig1.knuckleY.every(k => Math.abs(k) > 0.05);
+  const spinOk = rig1 && rig2 && rig1.wheelSpin !== rig2.wheelSpin;
+  const wheelOk = rig1 && Math.abs(rig1.steeringWheel ?? 0) > 0.2;
+  const centreOk = rig3 && Math.abs(rig3.steerDeg) < Math.abs(rig1?.steerDeg ?? 0) * 0.3;
+  knOk && spinOk && wheelOk && centreOk ? pass('vehiclePivots', `steer ${rig1.steerDeg}° on steer_FL/FR (max 32), wheels spin, steering wheel ${rig1.steeringWheel} rad, auto-centre to ${rig3.steerDeg}°, body pitch ${rig1.bodyPitch}`) : fail('vehiclePivots', JSON.stringify({ rig1, rig2, rig3 }));
+  g1 ? pass('vehicleSync', 'the gunner\'s phone sees the truck move as the driver drives') : fail('vehicleSync', JSON.stringify({ g0, g1 }));
+  // cockpit camera: inside the cab, close to the driver's seat
+  await oh.page.evaluate(() => window.__gd.press('cam', 150));
+  await oh.page.waitForTimeout(700);
+  const ck = await oh.page.evaluate(() => { const p = window.__gd.pool.state(); const c = window.__gd.pool.cam(); const v = p.vehicles[0]; return { cam: p.cam, c, d: Math.hypot(c.x - v.x, c.z - v.z), y: c.y }; });
+  await oh.page.screenshot({ path: `${OUT}/vehicle-cockpit.png` });
+  await oh.page.evaluate(() => window.__gd.press('cam', 150));
+  await oh.page.waitForTimeout(500);
+  const ch = await oh.page.evaluate(() => { const p = window.__gd.pool.state(); const c = window.__gd.pool.cam(); const v = p.vehicles[0]; return { cam: p.cam, d: Math.hypot(c.x - v.x, c.z - v.z) }; });
+  log('cockpit', JSON.stringify(ck), 'chase', JSON.stringify(ch));
+  ck.cam === 'cockpit' && ck.d < 2.2 && ck.y > 1.2 && ck.y < 2.6 && ch.cam === 'chase' && ch.d > 4 ? pass('cockpitCamera', `cockpit eye ${ck.d.toFixed(2)} m from the hull centre at ${ck.y} m; chase ${ch.d.toFixed(1)} m behind`) : fail('cockpitCamera', JSON.stringify({ ck, ch }));
+  // gunner: aim, the driver's phone follows; Dushka hits a soldier; rockets explode
+  await og.page.evaluate(() => window.__gd.pool.aim(0.4, 0.02));
+  await og.page.waitForTimeout(700);
+  const gAim = (await og.page.evaluate(() => window.__gd.pool.state())).vehicles[0].aimYaw;
+  const hAim = await until(oh.page, a => { const v = window.__gd.pool.state().vehicles[0]; return Math.abs(v.aimYaw - a) < 0.08 ? v.aimYaw : null; }, gAim, 6000, 200);
+  hAim != null ? pass('gunnerAimSync', `gunner ${gAim} rad, driver's phone ${hAim} rad`) : fail('gunnerAimSync', JSON.stringify({ gAim, hAim }));
+  await oh.page.evaluate(() => window.__gd.killAll());
+  await og.page.evaluate(() => window.__gd.pool.spawnTarget(22));
+  await oh.page.evaluate(() => window.__gd.pool.spawnTarget?.(22));
+  await og.page.waitForTimeout(600);
+  await og.page.evaluate(() => window.__gd.hold('fire', true));
+  await og.page.waitForTimeout(1800);
+  await og.page.screenshot({ path: `${OUT}/vehicle-gunner-dushka.png` });
+  await og.page.evaluate(() => window.__gd.release('fire'));
+  await og.page.evaluate(() => window.__gd.hold('ads', true));
+  await og.page.waitForTimeout(2200);
+  await og.page.screenshot({ path: `${OUT}/vehicle-gunner-rockets.png` });
+  await og.page.evaluate(() => window.__gd.release('ads'));
+  await og.page.waitForTimeout(2500);
+  const gs = await og.page.evaluate(() => window.__gd.pool.state());
+  const hs = await oh.page.evaluate(() => window.__gd.pool.state());
+  const rxH = (await oh.page.evaluate(() => window.__gd.coopState()))?.rx ?? {};
+  log('gunner stats', JSON.stringify(gs.stats), 'status', JSON.stringify(gs.status), 'driver side', JSON.stringify(hs.stats), 'host rx', JSON.stringify(rxH));
+  gs.stats.mg >= 8 && gs.stats.hits >= 1 ? pass('dushka', `${gs.stats.mg} rounds, ${gs.stats.hits} hits`) : fail('dushka', JSON.stringify(gs.stats));
+  gs.stats.rockets >= 2 && gs.stats.blasts >= 1 && (rxH.vfire ?? 0) > 0 ? pass('rockets', `${gs.stats.rockets} rockets, ${gs.stats.blasts} blasts; the driver's phone got ${rxH.vfire} fire events`) : fail('rockets', JSON.stringify({ gs: gs.stats, vfire: rxH.vfire }));
+  // in-game chat: toasts on the closed drawer
+  await og.page.evaluate(() => window.__gd.online.chat('دبابة جاية من الشمال!'));
+  const toast = await until(oh.page, () => { const s = window.__gd.online.state(); return s.toasts > 0 && s.gameChat.some(l => l.includes('دبابة')) ? s : null; }, null, 8000, 200);
+  await oh.page.screenshot({ path: `${OUT}/online-chat-toast-phone.png` });
+  toast?.chatVisible ? pass('matchChat', 'Arabic message reached the other phone as a toast with the drawer closed') : fail('matchChat', JSON.stringify(toast));
+  // the tank: both get out, the host takes the tank
+  await oh.page.evaluate(() => window.__gd.press('interact', 200));
+  await og.page.evaluate(() => window.__gd.press('interact', 200));
+  await oh.page.waitForTimeout(600);
+  await oh.page.evaluate(() => window.__gd.pool.to(1));
+  await oh.page.waitForTimeout(400);
+  await oh.page.evaluate(() => window.__gd.press('interact', 200));
+  const tank = await until(oh.page, () => { const p = window.__gd.pool.state(); return p.mine?.i === 1 ? p : null; }, null, 6000, 200);
+  await oh.page.evaluate(() => window.__gd.hold('gas', true));
+  await oh.page.waitForTimeout(1500);
+  await oh.page.evaluate(() => window.__gd.release('gas'));
+  const tr = await oh.page.evaluate(() => window.__gd.pool.rig(1));
+  await oh.page.screenshot({ path: `${OUT}/vehicle-tank.png` });
+  log('tank', JSON.stringify(tank?.mine), JSON.stringify(tank?.status), JSON.stringify(tr));
+  tank?.mine?.seat === 'driver' && tr?.kind === 'tank' ? pass('tankSeat', `host drives the tank (${tank.status?.speed?.toFixed?.(1)} km/h)`) : fail('tankSeat', JSON.stringify({ tank: tank?.mine, tr }));
+} catch (e) { fail('online', String(e).slice(0, 200)); log('online error', String(e)); }
+log(`online errors host ${oh.errors.length} guest ${og?.errors.length ?? '-'}`, [...oh.errors, ...(og?.errors ?? [])].slice(0, 8).join(' | '));
+(oh.errors.length + (og?.errors.length ?? 0)) === 0 ? pass('onlineErrors') : fail('onlineErrors', [...oh.errors, ...(og?.errors ?? [])][0]);
+await oh.ctx.close().catch(() => {});
+await og?.ctx.close().catch(() => {});
+
+// -------------------------------------------------------------- the 20-second intro with the English narration
+log('## Intro (20 s, logo, narration)');
+try {
+  const ip = await open({ viewport: { width: 1280, height: 720 } }, '?debug=1&intro=1');
+  const gate = await ip.page.evaluate(() => !!document.querySelector('.intro-gate button'));
+  await ip.page.click('.intro-gate button').catch(() => {});
+  const t0 = Date.now();
+  await ip.page.waitForTimeout(6000);
+  await ip.page.screenshot({ path: `${OUT}/intro-6s.png` });
+  await ip.page.waitForTimeout(8000);
+  await ip.page.screenshot({ path: `${OUT}/intro-14s.png` });
+  const before = await ip.page.evaluate(() => !document.getElementById('menu')?.classList.contains('hidden'));
+  const menuAt = await until(ip.page, () => !document.getElementById('menu')?.classList.contains('hidden'), null, 20000, 200);
+  const secs = (Date.now() - t0) / 1000;
+  const voice = await ip.page.evaluate(() => window.__gd.voice());
+  const logo = await ip.page.evaluate(() => { const i = document.querySelector('.intro-logo img'); return i ? { w: i.naturalWidth, src: i.src.slice(0, 22) } : null; });
+  log('intro gate', gate, 'menu after', secs.toFixed(1), 's', 'menu before 14 s', before, 'voice', JSON.stringify(voice), 'logo', JSON.stringify(logo));
+  await ip.page.screenshot({ path: `${OUT}/intro-menu.png` });
+  menuAt && !before && secs >= 19 && secs < 26 && voice.spoken.some(l => l.includes('first Sudanese war game')) && logo?.w > 100 ? pass('intro20s', `menu after ${secs.toFixed(1)} s (cannot be skipped), narration sent to the ${voice.spoken[0].split(':')[0]} voice, official logo ${logo.w}px`) : fail('intro20s', JSON.stringify({ menuAt, before, secs, voice, logo }));
+  await ip.ctx.close().catch(() => {});
+} catch (e) { fail('intro20s', String(e).slice(0, 200)); }
+
+// -------------------------------------------------------------- solo with the AI teammate
+log('## Solo with AI teammate');
+try {
+  const bp = await open({ viewport: { width: 1280, height: 720 } }, '?debug=1&autostart=0');
+  await bp.page.evaluate(() => window.__gd.bot.on(true));
+  await bp.page.screenshot({ path: `${OUT}/menu-three-options.png` });
+  await bp.page.click('#menu [data-act="solo"]');
+  await bp.page.waitForTimeout(1500);
+  await bp.page.evaluate(() => { window.__gd.god(true); window.__gd.teleport(0, 0.05, 0, 0); });
+  const shots = await until(bp.page, () => { const b = window.__gd.bot.state(); return b.enabled && b.shots > 3 ? b : null; }, null, 45000, 500);
+  await bp.page.screenshot({ path: `${OUT}/solo-bot.png` });
+  const bs = await bp.page.evaluate(() => window.__gd.bot.state());
+  log('bot', JSON.stringify(bs), 'errors', bp.errors.length);
+  shots ? pass('aiTeammate', `AI teammate fired ${bs.shots} rounds, ${bs.kills} kills`) : fail('aiTeammate', JSON.stringify(bs));
+  await bp.ctx.close().catch(() => {});
+} catch (e) { fail('aiTeammate', String(e).slice(0, 200)); }
 
 await browser.close();
 server.close();

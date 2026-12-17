@@ -112,3 +112,12 @@ drop to the kneel) and **Death From Right**, retargeted at load time onto the TR
 GUNNER rigs (`src/enemies/mocap.ts`). Mixamo animations are licensed by Adobe for use in games
 (check the account's Adobe terms). The sprint still uses the code-built run cycle, since none of the
 four files is a run.
+
+## Online, intro and vehicles (2026-12-17)
+
+- SD GENESIS logo: supplied by SD Genesis (the black background keyed to transparency).
+- Room signalling: the free public PeerJS cloud server (0.peerjs.com), used only to exchange the
+  WebRTC offer and answer; no PeerJS code is bundled (the protocol is spoken directly).
+- STUN: stun.l.google.com, stun.cloudflare.com.
+- The big base, the Dushka, rocket pods, steering wheel and haze are built in code (no new assets,
+  nothing generated on Customuse or Higgsfield).

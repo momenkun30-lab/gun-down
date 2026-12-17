@@ -28,6 +28,12 @@ export const ICONS: Record<string, string> = {
   steerL: `<path d="M40 12L20 32l20 20" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M52 18L38 32l14 14" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity=".5"/>`,
   steerR: `<path d="M28 12l20 20-20 20" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 18l14 14-14 14" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" opacity=".5"/>`,
   exit: `<g fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"><rect x="12" y="12" width="26" height="40" rx="3"/><path d="M30 32h26M48 24l8 8-8 8" stroke="#00E5FF"/></g>`,
+  // two seats with a swap arrow
+  seat: `<g fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"><path d="M10 50V28c0-3 2-5 5-5h8v27M10 42h16"/><path d="M58 50V28c0-3-2-5-5-5h-8v27M58 42H42"/><path d="M26 14h16M36 8l6 6-6 6" stroke="#00E5FF"/></g>`,
+  // steering wheel inside a windshield frame
+  cam: `<g fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"><path d="M8 14h52l-6 18H14z" stroke="#00E5FF"/><circle cx="34" cy="46" r="12"/><path d="M22 46h24M34 46v12"/></g>`,
+  // a rocket with its exhaust
+  rocket: `<g stroke-linejoin="round" stroke-linecap="round"><path d="M44 12l8 0 0 8-20 20-8-8z" fill="currentColor"/><path d="M24 32l-6 2-4 8 8-2M32 40l-2 6-8 4 2-8" fill="none" stroke="currentColor" stroke-width="3"/><path d="M18 46l-8 8M22 50l-6 6M14 42l-6 6" stroke="#FF8A2A" stroke-width="3.5"/></g>`,
 };
 
 export function iconSvg(id: string): string {

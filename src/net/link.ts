@@ -7,6 +7,11 @@ export type LinkRole = 'host' | 'join';
 type Msg = [string, ...unknown[]];
 
 const PREFIX = { offer: 'GD1H.', answer: 'GD1J.' };
+/** Public STUN servers for online play (no TURN relay: see README for networks that need one). */
+export const ONLINE_ICE: RTCIceServer[] = [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+];
 
 async function pack(text: string): Promise<string> {
   let bytes = new TextEncoder().encode(text);
@@ -50,9 +55,13 @@ export class Link {
   onMessage: (m: Msg) => void = () => {};
   private closed = false;
 
-  constructor(role: LinkRole) {
+  /**
+   * `online`: also gather public (STUN) candidates so two phones on different networks can meet;
+   * the Wi-Fi mode keeps host candidates only (works with no internet at all).
+   */
+  constructor(role: LinkRole, online = false) {
     this.role = role;
-    this.pc = new RTCPeerConnection({ iceServers: [] });
+    this.pc = new RTCPeerConnection({ iceServers: online ? ONLINE_ICE : [] });
     if (role === 'host') {
       this.bind(this.pc.createDataChannel('rel', { ordered: true }));
       this.bind(this.pc.createDataChannel('snap', { ordered: false, maxRetransmits: 0 }));

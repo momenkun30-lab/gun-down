@@ -47,7 +47,7 @@ export class SettingsPanel {
         <label class="toggle"><span data-i18n="set.autoFire"></span> <input type="checkbox" data-bool="autoFire" ${s.autoFire ? 'checked' : ''}></label>
         <label class="toggle"><span data-i18n="set.crouchToggle"></span> <input type="checkbox" data-bool="crouchToggle" ${(s.crouchToggle ?? document.body.classList.contains('touch')) ? 'checked' : ''}></label>
         <div class="group-title" data-i18n="set.graphics"></div>
-        <div class="seg">${(['LOW', 'MEDIUM', 'HIGH'] as Tier[]).map(t => `<button data-tier="${t}" class="${t === currentTier ? 'on' : ''}">${t}</button>`).join('')}</div>
+        <div class="seg">${(['LOW', 'MEDIUM', 'HIGH', 'ULTRA'] as Tier[]).map(t => `<button data-tier="${t}" class="${t === currentTier ? 'on' : ''}">${t}</button>`).join('')}</div>
         <div class="row" style="margin-top:18px"><button class="btn primary" data-act="close" data-i18n="set.done"></button></div>
       </div>`;
     root.appendChild(this.el);

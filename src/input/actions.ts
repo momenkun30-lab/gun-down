@@ -6,6 +6,8 @@ export const ACTIONS = [
   'weapon1', 'weapon2', 'weapon3', 'swap', 'pause',
   // vehicles: enter / leave, and the pedal + steering buttons of the touch driving layout
   'interact', 'gas', 'brake', 'steerL', 'steerR',
+  // online vehicles: driver <-> gunner seat, chase <-> cockpit camera
+  'seat', 'cam',
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 

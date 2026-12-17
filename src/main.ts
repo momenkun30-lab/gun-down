@@ -12,7 +12,7 @@ import { setArena } from './enemies/air';
 import type { WorldLayout } from './world/layout-types';
 import { loadManifest } from './core/assets';
 import { GameLoop } from './core/loop';
-import { chooseTier, DynamicResolution, isTouchDevice, storeTier, tierSpec, type Tier } from './core/quality';
+import { chooseTier, DynamicResolution, isHigh, isTouchDevice, particleDensity, storeTier, tierSpec, type Tier } from './core/quality';
 import { SettingsStore } from './core/settings';
 import { installDebug, type PerfSample } from './core/debug';
 import { ActionLayer, Source } from './input/actions';
@@ -27,6 +27,8 @@ import { Environment, LIGHTING_STATES, type LightingName } from './world/environ
 import { Props } from './world/props';
 import { Dust } from './fx/dust';
 import { DustShafts } from './fx/shafts';
+import { Haze } from './fx/haze';
+import { hasNativeVoice, primeVoice, speak, spoken as spokenLines } from './audio/voice';
 import { Player } from './player/player';
 import { CameraRig } from './player/camera-rig';
 import { Overlays } from './ui/overlays';
@@ -58,6 +60,13 @@ import { tk } from './ui/i18n';
 import { Link, isLinkCode } from './net/link';
 import { qrCanvas, Scanner } from './net/qr';
 import { Coop } from './net/coop';
+import { OnlineRoom, parseRoom, shareUrl, type OnlineStatus } from './net/online';
+import { ChatPanel, LobbyScreen, OnlineScreen, onlineError } from './ui/online-ui';
+import { buildExpanse, openKestrelGates, type Expanse } from './world/expanse';
+import { MotorPool } from './game/motor-pool';
+import { BotTeammate } from './game/bot';
+import type { FireEvent } from './game/mounted';
+import type { Collider } from './world/layout-types';
 import type { Enemy } from './enemies/enemy';
 
 const layout = layoutJson as unknown as WorldLayout;
@@ -93,7 +102,7 @@ async function boot(): Promise<void> {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = tier.shadowMapSize > 0;
-  renderer.shadowMap.type = tier.tier === 'HIGH' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  renderer.shadowMap.type = isHigh(tier.tier) ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
   renderer.info.autoReset = false; // two passes per frame (world + view model); reset manually
   const baseDpr = Math.min(window.devicePixelRatio || 1, tier.maxDpr);
   const dynres = new DynamicResolution(touchMode ? 1000 / 45 : 1000 / 58);
@@ -143,6 +152,9 @@ async function boot(): Promise<void> {
   scene.add(dust.points);
   const shafts = new DustShafts();
   scene.add(shafts.group);
+  // ULTRA: volumetric dust sheets and open-air sun shafts around the camera
+  const haze = tier.haze ? new Haze() : null;
+  if (haze) scene.add(haze.group);
 
   // ---------------------------------------------------------------- player + input
   overlays.progress(0.7, t('boot.weapons'));
@@ -177,11 +189,11 @@ async function boot(): Promise<void> {
 
   // ---------------------------------------------------------------- combat
   overlays.progress(0.82, t('boot.weapons'));
-  const audio = new AudioMixer(tier.tier === 'HIGH');
+  const audio = new AudioMixer(isHigh(tier.tier));
   const fx = new Effects(shadows);
   // graphics tier: particle density and texture filtering on the imported models
-  fx.setDetail(tier.tier === 'HIGH' ? 1 : tier.tier === 'MEDIUM' ? 0.7 : 0.45);
-  setModelAnisotropy(tier.tier === 'HIGH' ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : tier.tier === 'MEDIUM' ? 4 : 1);
+  fx.setDetail(particleDensity(tier.tier));
+  setModelAnisotropy(tier.tier === 'ULTRA' ? renderer.capabilities.getMaxAnisotropy() : tier.tier === 'HIGH' ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : tier.tier === 'MEDIUM' ? 4 : 1);
   scene.add(fx.root);
   // shell casings land silently: nothing plays alongside a shot but the shot itself
   const hud = new Hud(uiRoot);
@@ -190,7 +202,7 @@ async function boot(): Promise<void> {
   const soldierCap = tier.tier === 'LOW' ? 6 : tier.tier === 'MEDIUM' ? 8 : 12;
   const ctx = {
     physics, player, fx, audio, nav, layout, settings, camera, scene, feel, targets,
-    hits: new HitRegistry(), tokens: new AttackTokens(3), time: 0, shadows: shadows && tier.tier === 'HIGH', tierSoldierCap: soldierCap,
+    hits: new HitRegistry(), tokens: new AttackTokens(3), time: 0, shadows: shadows && isHigh(tier.tier), tierSoldierCap: soldierCap,
     mods: defaultMods(), difficulty: DIFFICULTY[settings.value.difficulty], enemyTimeScale: 1, players: [], visualOnly: false,
   } as unknown as CombatCtx;
   const mods = ctx.mods;
@@ -460,7 +472,12 @@ async function boot(): Promise<void> {
     if (m !== 'client') director.begin(1);
     if (m === 'host') coop?.sendStart(diff);
     health.onDown = coop ? () => !coop!.partner.dead && !coop!.partner.downed && coop!.link.open : null;
-    menu.close(); coopScreen.close(); results.close(); cards.close();
+    menu.close(); coopScreen.close(); results.close(); cards.close(); lobby.close(); onlineScreen.close();
+    if (m === 'solo') { online = false; if (coop) { coop.dispose(); coop = null; } }
+    applyOnline(online);
+    showGameChat(!!coop);
+    bot.enabled = m === 'solo' && botWanted;
+    if (bot.enabled) bot.spawn(layout.playerSpawn.pos.x, layout.playerSpawn.pos.y, layout.playerSpawn.pos.z, layout.playerSpawn.yaw); else bot.hide();
     startGame();
     // the guest starts two metres to the side of the host, not inside them
     if (m === 'client') player.teleport(layout.playerSpawn.pos.x + 2.2, layout.playerSpawn.pos.y, layout.playerSpawn.pos.z, layout.playerSpawn.yaw);
@@ -497,6 +514,8 @@ async function boot(): Promise<void> {
     loop.timeScale = 1; ctx.enemyTimeScale = 1; env.stormTarget = 0;
     ctx.visualOnly = false; enemies.puppets = false;
     if (coop) { coop.dispose(); coop = null; }
+    room?.close(); room = null;
+    online = false; applyOnline(false); showGameChat(false); bot.hide(); gameChat.clear(); lobby.chat.clear(); lobby.close();
     health.onDown = null;
     results.close(); cards.close(); coopScreen.close();
     overlays.hide(overlays.pause);
@@ -516,6 +535,10 @@ async function boot(): Promise<void> {
   menu.show(settings.value.difficulty, settings.value.fpsCap);
   menu.onSolo = () => { requestImmersive(touchMode); audio.unlock(); startMission('solo'); };
   menu.onCoop = () => { audio.unlock(); menu.close(); coopScreen.choose(); coopScreen.open(); };
+  // Solo: optional AI teammate (remembered on this device)
+  let botWanted = (() => { try { return localStorage.getItem('gd.bot') === '1'; } catch { return false; } })();
+  menu.setBot(botWanted);
+  menu.onBot = () => { botWanted = !botWanted; menu.setBot(botWanted); try { localStorage.setItem('gd.bot', botWanted ? '1' : '0'); } catch { /* ignore */ } audio.play('card', 'ui', 0.5); };
   menu.onSettings = () => panel.open();
   menu.onDifficulty = d => settings.update({ difficulty: d });
   menu.onFps = f => { settings.update({ fpsCap: f }); loop.maxFps = f; };
@@ -536,6 +559,13 @@ async function boot(): Promise<void> {
     onPicked: () => { clientPicked = true; },
     onRevived: () => { player.frozen = false; stageHud.setCoop(''); audio.play('revive', 'ui', 1); },
     onLost: () => {
+      motorPool.setPartner(null);
+      if (mode === 'menu') {
+        // still in the lobby: the slot empties, the host keeps the room screen
+        if (coop) { coop.dispose(); coop = null; }
+        if (lobby.isOpen) { lobby.set(true, false); lobby.chat.note(t('lobby.left')); }
+        return;
+      }
       hud.alert('coop.lost', true);
       if (mode === 'client') { setTimeout(() => toMenu(false), 1500); return; }
       // the host carries on alone
@@ -546,6 +576,7 @@ async function boot(): Promise<void> {
       if (mode === 'host') mode = 'solo';
     },
     onRemoteBlast: (x: number, y: number, z: number, scale: number) => blastFeel(x, y, z, 6, scale),
+    onExtra: (type: string, a: unknown[]) => onlineExtra(type, a),
     onDrive: (ev: 'start' | 'arrive' | 'seat') => {
       if (ev === 'start' && drive.state === 'off') startDrive();
       if (ev === 'arrive' && drive.state !== 'arrived' && drive.state !== 'off') drive.skip();
@@ -554,6 +585,8 @@ async function boot(): Promise<void> {
   const coopFail = (e: unknown) => { console.warn('co-op', e); coopScreen.setStatus(t('coop.failed'), true); };
   let link: Link | null = null;
   const beginCoop = (l: Link) => {
+    online = false;
+    setChatSide(l.role === 'host');
     coop = new Coop(l, ctx, enemies, player, health, arsenal, heat, director, input, coopHooks);
     coopScreen.connected(l.role === 'host');
     audio.play('card', 'ui', 0.8);
@@ -600,6 +633,195 @@ async function boot(): Promise<void> {
     coopScreen.onPaste = c => { if (isLinkCode(c)) void offer(c); };
   };
   coopScreen.onStart = () => { if (coop?.isHost) startMission('host'); };
+
+  // ---------------------------------------------------------------- online: rooms over the internet, lobby, chat
+  const onlineScreen = new OnlineScreen(uiRoot);
+  const lobby = new LobbyScreen(uiRoot);
+  const chatHost = document.createElement('div');
+  chatHost.className = 'chat-ingame hidden';
+  uiRoot.appendChild(chatHost);
+  const gameChat = new ChatPanel(chatHost, false);
+  const showGameChat = (on: boolean) => { chatHost.classList.toggle('hidden', !on); if (!on) gameChat.toggle(false); };
+  const setChatSide = (host: boolean) => { lobby.chat.me = gameChat.me = host ? 1 : 2; };
+  let room: OnlineRoom | null = null;
+  /** This mission is an online room: the 3 km² base and the motor pool. */
+  let online = false;
+  const scanWork = document.createElement('canvas');
+  const chatSend = (text: string) => {
+    const msg = text.replace(/\s+/g, ' ').trim().slice(0, 160);
+    if (!msg || !coop) return;
+    coop.link.send('chat', msg);
+    lobby.chat.add(lobby.chat.me, msg); gameChat.add(gameChat.me, msg);
+  };
+  lobby.chat.onSend = chatSend;
+  gameChat.onSend = chatSend;
+  const onlineStatus = (s: OnlineStatus, detail?: string) => {
+    if (s === 'error') { onlineScreen.setStatus(onlineError(detail), true); return; }
+    onlineScreen.setStatus(s === 'open' ? t('online.open') : t(`online.${s}` as 'online.waiting'));
+  };
+  const beginOnline = (l: Link) => {
+    const host = l.role === 'host';
+    link = l;
+    online = true;
+    setChatSide(host);
+    coop = new Coop(l, ctx, enemies, player, health, arsenal, heat, director, input, coopHooks);
+    scanner.stop();
+    onlineScreen.close();
+    lobby.chat.clear(); gameChat.clear();
+    lobby.open(host, room?.code ?? '');
+    room?.close(true); room = null;
+    coop.link.send('hi');
+    audio.play('card', 'ui', 0.8);
+  };
+  const joinRoom = (text: string) => {
+    const code = parseRoom(text);
+    if (!code) { onlineScreen.setStatus(t('online.bad'), true); return; }
+    room?.close();
+    const r = (room = new OnlineRoom());
+    r.onStatus = onlineStatus;
+    r.onLink = beginOnline;
+    r.join(code).catch(e => onlineStatus('error', (e as Error).message));
+  };
+  menu.onOnline = () => { audio.unlock(); menu.close(); onlineScreen.open(); };
+  onlineScreen.onBack = () => { scanner.stop(); room?.close(); room = null; onlineScreen.close(); menu.open(); };
+  onlineScreen.onCreate = async () => {
+    room?.close();
+    const r = (room = new OnlineRoom());
+    r.onStatus = onlineStatus;
+    r.onLink = beginOnline;
+    try {
+      const code = await r.host();
+      const url = shareUrl(code);
+      onlineScreen.showRoom(code, url, qrCanvas(url, 6));
+      onlineStatus('waiting');
+    } catch (e) { onlineStatus('error', (e as Error).message); }
+  };
+  onlineScreen.onJoin = joinRoom;
+  onlineScreen.onScan = () => {
+    const v = onlineScreen.video;
+    if (!v) return;
+    v.classList.remove('hidden');
+    scanner.start(v, scanWork, s => !!parseRoom(s))
+      .then(s => { v.classList.add('hidden'); joinRoom(s); })
+      .catch(() => { v.classList.add('hidden'); onlineScreen.setStatus(t('coop.cameraDenied'), true); });
+  };
+  lobby.onStart = () => { if (coop?.isHost && coop.link.open) startMission('host'); };
+  lobby.onLeave = () => {
+    if (coop) { coop.dispose(); coop = null; }
+    room?.close(); room = null; link = null; online = false;
+    lobby.close(); menu.open();
+  };
+  /** A shared link (…?room=GD-1234) or a scanned one: straight to joining that room. */
+  const handleRoomLink = () => {
+    const code = parseRoom(params.get('room') ?? '');
+    if (!code) return;
+    params.delete('room');
+    try { history.replaceState(null, '', location.pathname + (params.toString() ? `?${params}` : '') + location.hash); } catch { /* ignore */ }
+    menu.close(); onlineScreen.open(); onlineScreen.showJoin(code);
+    joinRoom(code);
+  };
+
+  // ---------------------------------------------------------------- the online base: 3 km² expanse and the motor pool
+  const bot = new BotTeammate(scene, shadows, ctx, enemies);
+  const motorPool = new MotorPool(physics, audio, shadows, ctx, input);
+  scene.add(motorPool.group);
+  let expanse: Expanse | null = null;
+  let onlineOn = false;
+  const original = new Map<string, Collider>([...layout.colliders, ...roadColliders()].map(c => [c.id, c]));
+  /** Vehicles go by their place in the pool on the wire (ids differ between the two phones). */
+  const vIndex = (id: number) => motorPool.vehicles.findIndex(v => v.id === id);
+  const vId = (i: number) => motorPool.vehicles[i]?.id ?? -1;
+  let vsT = 0;
+  motorPool.net = {
+    seat: o => coop?.link.send('vseat', o ? vIndex(o.id) : -1, o?.seat ?? ''),
+    drive: (id, st) => { if ((vsT++ & 1) === 0) coop?.link.sendSnap('vs', vIndex(id), +st.x.toFixed(2), +st.z.toFixed(2), +st.yaw.toFixed(3), +st.speed.toFixed(2), +st.steer.toFixed(3)); },
+    aim: (id, yaw, pitch) => { if ((vsT & 1) === 0) coop?.link.sendSnap('va', vIndex(id), +yaw.toFixed(3), +pitch.toFixed(3)); },
+    fire: ev => { const e = ev.slice() as FireEvent; e[0] = vIndex(ev[0]); coop?.link.send('vfire', e); },
+  };
+  const applyOnline = (on: boolean) => {
+    if (on) {
+      if (!expanse) { expanse = buildExpanse(shadows); scene.add(expanse.root); }
+      expanse.root.visible = true;
+      const gates = openKestrelGates();
+      if (!onlineOn) physics.addWorldColliders(expanse.colliders);
+      for (const id of gates.remove) physics.removeWorldCollider(id);
+      physics.addWorldColliders(gates.add);
+      drive.openGates();
+      if (!onlineOn) {
+        motorPool.clear();
+        // outside KESTREL's east gate, facing out into the base
+        motorPool.spawn('truck', 75, -14, Math.PI / 2);
+        motorPool.spawn('tank', 79, 16, Math.PI / 2);
+      }
+      onlineOn = true;
+    } else if (onlineOn) {
+      if (motorPool.mine) { const ex = motorPool.exit(); if (ex) player.unride(ex.x, ex.z); }
+      motorPool.clear();
+      touch.setDriving(false);
+      if (expanse) { expanse.root.visible = false; for (const c of expanse.colliders) physics.removeWorldCollider(c.id); }
+      const gates = openKestrelGates();
+      for (const c of gates.add) if (c.id !== 'bound_e_n' && c.id !== 'bound_e_s') physics.removeWorldCollider(c.id);
+      physics.addWorldColliders(['bound_n', 'bound_s', 'bound_w', 'road_wall_-1', 'road_wall_1'].map(id => original.get(id)).filter((c): c is Collider => !!c));
+      drive.reset();
+      onlineOn = false;
+    }
+  };
+  const poolSeat = new THREE.Vector3();
+  /** Get in / out, seat and camera, the vehicles' simulation. Returns true when it used the E press. */
+  const poolTick = (dt: number): boolean => {
+    if (!motorPool.active) return false;
+    const alive = !health.dead && !health.downed;
+    let used = false;
+    if (input.wasPressed('interact') && alive) {
+      if (motorPool.mine) { const ex = motorPool.exit(); if (ex) player.unride(ex.x, ex.z); used = true; }
+      else if (motorPool.canEnter(player.x, player.z) && !drive.canEnter(player.x, player.z)) {
+        if (motorPool.enter(player.x, player.z)) { used = true; if (arsenal.ads) touch.clearAds(); }
+      }
+    }
+    if (motorPool.mine && !alive) { const ex = motorPool.exit(); if (ex) player.unride(ex.x, ex.z); }
+    if (motorPool.mine && input.wasPressed('seat')) motorPool.switchSeat();
+    if (motorPool.mine && input.wasPressed('cam')) motorPool.toggleCam();
+    const p = motorPool.tick(dt, poolSeat);
+    if (p) player.ride(p.x, p.y - player.eye + 0.05, p.z);
+    if (motorPool.mine) touch.setDriving(true, motorPool.mine.seat === 'passenger' ? 'gunner' : 'drive');
+    else if (!drive.seated) touch.setDriving(false);
+    return used;
+  };
+  // seat / speed / rockets line and the get-in hint
+  const vehHud = document.createElement('div');
+  vehHud.className = 'veh-hud';
+  hud.el.appendChild(vehHud);
+  let vehHudText = '';
+  const vehicleHud = () => {
+    const st = motorPool.status();
+    let html = '';
+    if (st) {
+      const name = t(st.kind === 'tank' ? 'veh.tank' : 'veh.truck'), seat = t(st.seat === 'driver' ? 'veh.driver' : 'veh.gunner');
+      const ammo = st.kind === 'tank' ? t('veh.cannon') : st.reload > 0 ? `${t('veh.reload')} ${st.reload.toFixed(1)}s` : `${t('veh.rockets')} ${st.rockets}/8`;
+      const help = touchMode ? '' : `<div class="veh-help">${t(st.seat === 'driver' ? 'veh.help.driver' : st.kind === 'tank' ? 'veh.help.tank' : 'veh.help.gunner')}</div>`;
+      html = `<div class="veh-line"><b>${name}</b><span>${seat}</span><span dir="ltr">${Math.round(st.speed)} km/h</span>${st.seat === 'passenger' ? `<span>${ammo}</span>` : ''}</div>${help}`;
+      vehHud.classList.toggle('gun', st.seat === 'passenger');
+    } else if (motorPool.canEnter(player.x, player.z) && !health.dead) html = `<div class="veh-hint">${t(touchMode ? 'veh.enterTouch' : 'veh.enter')}</div>`;
+    if (html !== vehHudText) { vehHudText = html; vehHud.innerHTML = html; }
+    vehHud.classList.toggle('on', !!html);
+  };
+  /** Messages that are not part of the mission: chat, lobby, vehicles. */
+  const onlineExtra = (type: string, a: unknown[]) => {
+    switch (type) {
+      case 'hi': if (lobby.isOpen) lobby.set(true, true); break;
+      case 'chat': {
+        const text = String(a[0] ?? '').slice(0, 160);
+        const from = coop?.isHost ? 2 : 1;
+        lobby.chat.add(from, text); gameChat.add(from, text);
+        audio.play('chat', 'ui', 0.6);
+        break;
+      }
+      case 'vseat': { const i = a[0] as number; motorPool.setPartner(i < 0 ? null : { id: vId(i), seat: a[1] as 'driver' | 'passenger' }); break; }
+      case 'vs': { const [i, x, z, yaw, speed, steer] = a as number[]; motorPool.remoteState(vId(i), { x, z, yaw, speed, steer }); break; }
+      case 'va': { const [i, yaw, pitch] = a as number[]; motorPool.remoteAim(vId(i), yaw, pitch); break; }
+      case 'vfire': { const e = (a[0] as FireEvent).slice() as FireEvent; e[0] = vId(e[0]); if (e[0] >= 0) motorPool.remoteFire(e); break; }
+    }
+  };
   let adsBlend = 0;
   let lastCritAlert = 0;
   let heartbeat = 0;
@@ -658,6 +880,7 @@ async function boot(): Promise<void> {
     if (player.riding) player.unride(layout.playerSpawn.pos.x, layout.playerSpawn.pos.z);
     drive.reset(); touch.setDriving(false);
     setBase(1);
+    if (onlineOn) { motorPool.exitAll(); drive.openGates(); motorPool.home(); }
     player.teleport(layout.playerSpawn.pos.x, layout.playerSpawn.pos.y, layout.playerSpawn.pos.z, layout.playerSpawn.yaw);
     player.pitch = 0;
     player.frozen = false;
@@ -730,7 +953,21 @@ async function boot(): Promise<void> {
   touch.onFirstTouch = () => requestImmersive(true);
   panel.onClose = () => panel.close();
   panel.onTier = (t: Tier) => { storeTier(t); const u = new URL(location.href); u.searchParams.delete('tier'); location.href = u.toString(); };
-  kbm.onUnlock = () => { if (!DEBUG && !health.dead && !cards.isOpen && !ended) pauseGame(); };
+  let chatUnlock = false;
+  kbm.onUnlock = () => { if (chatUnlock) { chatUnlock = false; return; } if (!DEBUG && !health.dead && !cards.isOpen && !ended) pauseGame(); };
+  // desktop: Enter (or T) opens the in-game chat; the mouse is freed without pausing, Enter sends,
+  // Escape closes it and the mouse is captured again on the next click
+  window.addEventListener('keydown', e => {
+    if (chatHost.classList.contains('hidden') || e.target instanceof HTMLInputElement) return;
+    if (e.code === 'Enter' || e.code === 'KeyT') {
+      e.preventDefault();
+      if (document.pointerLockElement) { chatUnlock = true; document.exitPointerLock(); }
+      gameChat.toggle(true);
+    }
+  });
+  chatHost.addEventListener('keydown', e => {
+    if (e.code === 'Escape') { e.stopPropagation(); gameChat.toggle(false); canvas.focus(); }
+  });
   canvas.addEventListener('click', () => { if (started && !paused && !touchMode && !kbm.locked && !health.dead) kbm.requestLock(); });
 
   // a touch anywhere switches to touch mode (e.g. a touchscreen laptop)
@@ -777,7 +1014,8 @@ async function boot(): Promise<void> {
       if (input.wasPressed('fury')) activateFury();
       if (pausedOverlayOnly) { lookScratch.fill(0); }
       if (!paused && !health.dead && !health.downed && !pausedOverlayOnly) {
-        player.applyLook(lookScratch[0], lookScratch[1]);
+        if (motorPool.mine?.seat === 'passenger') motorPool.look(lookScratch[0], lookScratch[1]);
+        else player.applyLook(lookScratch[0], lookScratch[1]);
         enemies.aimPoints(assist.points);
         const assisted = input.lastSource === Source.Touch || input.lastSource === Source.Gamepad;
         assist.apply(player, lookScratch[2], lookScratch[3], dt, settings.value.aimAssist && assisted, arsenal.ads);
@@ -804,7 +1042,8 @@ async function boot(): Promise<void> {
           if (director.wave === 4 && base === 1) { if (drive.state === 'off') { startDrive(); coop?.sendDrive('start'); } }
           else if (director.wave < 10) director.begin(director.wave + 1);
         }
-        driveTick(dt);
+        if (!poolTick(dt)) driveTick(dt);
+        if (started && !ended) bot.update(dt, player.x, player.y, player.z, player.yaw, player.riding);
         heat.update(dt);
         // co-op: both players down = mission failed (host decides)
         if (coop && mode === 'host' && health.downed && coop.partner.downed && !ended) endMission(false);
@@ -826,11 +1065,13 @@ async function boot(): Promise<void> {
       rig.shake = feel.shake;
       if (player.landedThisTick) vm.land(player.landingImpact);
       rig.update(alpha, frameDt);
-      if (player.riding && drive.vehicle) drive.vehicle.updateCamera(frameDt, camera);
+      if (player.riding && drive.vehicle && !motorPool.mine) drive.vehicle.updateCamera(frameDt, camera);
+      if (motorPool.active) motorPool.render(frameDt, camera);
       camPos.copy(camera.position);
       env.update(frameDt, camPos);
       dust.update(loop.frameCount / 60, camPos, env.params.dustColor, env.params.dustOpacity);
       shafts.update(loop.frameCount / 60, camPos, env.sunDirection, env.params.dustColor, env.params.dustOpacity);
+      haze?.update(loop.frameCount / 60, camPos, env.sunDirection, env.params.dustColor, env.params.dustOpacity);
       vm.update(frameDt, {
         lookYaw: lookScratch[0] + lookScratch[2], lookPitch: lookScratch[1] + lookScratch[3],
         speed: Math.hypot(player.vx, player.vz), grounded: player.groundedStable, sprinting: player.sprinting,
@@ -840,8 +1081,10 @@ async function boot(): Promise<void> {
       try {
         coop?.update(frameDt);
         drive.render(frameDt, player.x, player.z, touchMode ? t('drive.promptTouch') : t('drive.prompt'));
-        touch.setInteract(drive.canEnter(player.x, player.z));
+        touch.setInteract(drive.canEnter(player.x, player.z) || motorPool.canEnter(player.x, player.z));
+        vehicleHud();
         enemies.render(frameDt);
+        bot.render(frameDt);
         fx.setViewport(renderer.domElement.height, camera.fov);
         fx.update(frameDt);
       } catch (e) { showError(e); }
@@ -933,7 +1176,7 @@ async function boot(): Promise<void> {
           const enemyGuns = list.filter(e => ['trooper', 'rusher'].includes(e.type)).map(e => !!(e as unknown as { rig?: { weapon: THREE.Object3D } }).rig?.weapon.children.some(c => c.name.startsWith('glb_')));
           return { slots, air, tanks, enemyGuns, fireballs: fx.fireballs.activeCount, crate: !!pickups.root.getObjectByName('supply_crate_glb') };
         },
-        gfx: () => ({ geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, heapMB: Math.round(((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1048576), tier: tier.tier, shadows: renderer.shadowMap.enabled, shadowMap: tier.shadowMapSize, far: camera.far, dpr: +renderer.getPixelRatio().toFixed(2), antialias: tier.antialias, particles: tier.tier === 'HIGH' ? 1 : tier.tier === 'MEDIUM' ? 0.7 : 0.45, dust: tier.dustCount }),
+        gfx: () => ({ geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, heapMB: Math.round(((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1048576), tier: tier.tier, shadows: renderer.shadowMap.enabled, shadowMap: tier.shadowMapSize, far: camera.far, dpr: +renderer.getPixelRatio().toFixed(2), antialias: tier.antialias, particles: particleDensity(tier.tier), dust: tier.dustCount, haze: tier.haze, shadowType: renderer.shadowMap.type, toneMapping: renderer.toneMapping === THREE.ACESFilmicToneMapping ? 'ACES' : String(renderer.toneMapping), envMap: !!scene.environment }),
         /** What the melee ray would hit straight ahead (world collider id, enemy type, distance). */
         probe: (dist = 3) => {
           const hit: RayHit = { toi: 0, nx: 0, ny: 0, nz: 0, handle: -1 };
@@ -951,6 +1194,45 @@ async function boot(): Promise<void> {
           toVehicle: () => { const v = drive.vehicle; if (!v) return false; const e = v.exitPoint('driver'); player.teleport(e.x, 0.05, e.z); return true; },
           skip: () => drive.skip(),
         },
+        online: {
+          host: () => { menu.onOnline(); return onlineScreen.onCreate(); },
+          join: (code: string) => { menu.onOnline(); onlineScreen.showJoin(code); joinRoom(code); },
+          start: () => lobby.onStart(),
+          chat: (text: string) => chatSend(text),
+          state: () => {
+            const vis = (el: Element | null) => { if (!el) return null; const r = el.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; };
+            const qr = onlineScreen.el.querySelector('.room-qr canvas');
+            return {
+              screen: !onlineScreen.el.classList.contains('hidden'), lobby: lobby.isOpen,
+              code: onlineScreen.el.querySelector('.room-code')?.textContent ?? '', link: onlineScreen.el.querySelector('.room-link')?.textContent ?? '',
+              status: onlineScreen.el.querySelector('.online-status')?.textContent ?? '',
+              qr: vis(qr), qrBox: vis(onlineScreen.el.querySelector('.room-qr')), card: vis(onlineScreen.el.querySelector('.online-card')), view: { w: innerWidth, h: innerHeight },
+              qrPixels: qr ? (qr as HTMLCanvasElement).width : 0,
+              slots: [...lobby.el.querySelectorAll('.lobby-slot')].map(e => e.classList.contains('on')),
+              startButton: !!lobby.el.querySelector('[data-act="start"]'), startEnabled: !!lobby.el.querySelector('[data-act="start"]:not([disabled])'),
+              lobbyChat: [...lobby.el.querySelectorAll('.chat-line')].map(e => e.textContent), gameChat: [...chatHost.querySelectorAll('.chat-line')].map(e => e.textContent),
+              toasts: chatHost.querySelectorAll('.chat-toast').length, chatVisible: !chatHost.classList.contains('hidden'),
+              online, onlineOn, mode, coop: !!coop, linkOpen: !!coop?.link.open,
+            };
+          },
+        },
+        world: () => ({ expanse: expanse?.stats ?? null, visible: !!expanse?.root.visible, far: camera.far, y: +player.y.toFixed(2), x: +player.x.toFixed(1), z: +player.z.toFixed(1), grounded: player.groundedStable }),
+        pool: {
+          state: () => ({ mine: motorPool.mine && { i: vIndex(motorPool.mine.id), seat: motorPool.mine.seat }, partner: motorPool.partner && { i: vIndex(motorPool.partner.id), seat: motorPool.partner.seat }, cam: motorPool.camMode, status: motorPool.status(), stats: { ...motorPool.weapons.stats }, riding: player.riding, touch: touch.vehicleMode, vehicles: motorPool.vehicles.map(v => ({ kind: v.kind, x: +v.x.toFixed(2), z: +v.z.toFixed(2), yaw: +v.yaw.toFixed(3), speed: +v.speed.toFixed(2), aimYaw: +v.aimYaw.toFixed(3) })) }),
+          rig: (i: number) => motorPool.vehicles[i]?.rigState() ?? null,
+          to: (i: number) => { const v = motorPool.vehicles[i]; if (!v) return false; const e = v.exitPoint('driver'); player.teleport(e.x, 0.05, e.z); return true; },
+          aim: (dYaw: number, dPitch: number) => motorPool.look(dYaw, dPitch),
+          cam: () => ({ x: +camera.position.x.toFixed(2), y: +camera.position.y.toFixed(2), z: +camera.position.z.toFixed(2) }),
+          spawnTarget: (dist: number) => {
+            // a soldier in front of the gunner's mount, for the weapon checks
+            const v = motorPool.myVehicle; if (!v) return false;
+            const d = v.aimDir(new THREE.Vector3());
+            enemies.add(enemies.makeGround('trooper', v.x + d.x * dist, v.z + d.z * dist));
+            return true;
+          },
+        },
+        bot: { on: (b: boolean) => { botWanted = b; menu.setBot(b); }, state: () => ({ enabled: bot.enabled, kills: bot.kills, shots: bot.shots }) },
+        voice: () => ({ native: hasNativeVoice(), web: typeof window.speechSynthesis !== 'undefined', spoken: [...spokenLines] }),
       },
     }, uiRoot);
     dynres.enabled = params.get('dynres') !== '0';
@@ -968,13 +1250,24 @@ async function boot(): Promise<void> {
   overlays.hide(overlays.boot);
   const forceIntro = params.get('intro') === '1';
   if (DEBUG && !forceIntro && params.get('autostart') !== '0' && !touchMode) { mode = 'solo'; startGame(); }
-  else if (DEBUG && !forceIntro) menu.open();
+  else if (DEBUG && !forceIntro) { menu.open(); handleRoomLink(); }
   else {
     // SD GENESIS cinematic (cannot be skipped; debug / CI builds go straight to the game), then the main menu
     const intro = new Intro(uiRoot);
-    intro.onDone = () => menu.open();
+    intro.onDone = () => { menu.open(); handleRoomLink(); };
     intro.onCue = cue => audio.play(cue === 'bullet' ? 'intro_bullet' : cue === 'burn' ? 'intro_burn' : 'intro_reveal', 'ui', 1);
-    intro.play(() => { audio.unlock(); setTimeout(() => audio.play('intro_hum', 'ui', 1), 60); });
+    intro.onVoice = () => speak(t('intro.voice'));
+    const run = () => intro.play(() => { audio.unlock(); setTimeout(() => audio.play('intro_hum', 'ui', 1), 60); });
+    // a browser lets the page make sound and speak only after a tap: a one-tap gate before the
+    // cinematic (the Android app needs none: its WebView and the TTS bridge play straight away)
+    if (hasNativeVoice()) run();
+    else {
+      const gate = document.createElement('div');
+      gate.className = 'intro-gate';
+      gate.innerHTML = `<button type="button">${t('intro.tap')}</button>`;
+      uiRoot.appendChild(gate);
+      gate.addEventListener('click', () => { audio.unlock(); primeVoice(); gate.remove(); run(); }, { once: true });
+    }
   }
   checkOrientation();
 

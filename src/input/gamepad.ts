@@ -12,6 +12,8 @@ const BUTTON_ACTIONS: [number, Action][] = [
   [5, 'fury'],      // RB
   [11, 'melee'],    // R3
   [12, 'interact'], // d-pad up: get in / out of a vehicle
+  [14, 'seat'],     // d-pad left: driver <-> gunner (online vehicles)
+  [8, 'cam'],       // View / Share: chase <-> cockpit camera
   [6, 'ads'],       // LT (also read as analog)
   [7, 'fire'],      // RT
   [9, 'pause'],     // Start / Options

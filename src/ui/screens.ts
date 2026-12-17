@@ -1,18 +1,19 @@
 // Stage 3 screens: SD GENESIS studio intro, main menu (solo / co-op / difficulty / frame rate /
 // language), the co-op connection screen (QR codes), field-upgrade cards, and the results screen.
 // Plain DOM over the canvas; all text from i18n so Arabic switches the whole UI.
+import logoUrl from '../assets/brand/sd-genesis-logo.png';
 import { applyI18n, getLang, t, tk, type I18nKey } from './i18n';
 import { UPGRADES, type UpgradeDef, type UpgradeId } from '../game/upgrades';
 import { TIERS } from '../game/heat';
 
-function el(root: HTMLElement, id: string, cls: string, html: string): HTMLDivElement {
+export function el(root: HTMLElement, id: string, cls: string, html: string): HTMLDivElement {
   const d = document.createElement('div');
   d.id = id; d.className = cls; d.innerHTML = html;
   root.appendChild(d);
   applyI18n(d);
   return d;
 }
-const tap = (node: HTMLElement, f: (target: HTMLElement) => void) => {
+export const tap = (node: HTMLElement, f: (target: HTMLElement) => void) => {
   let last = 0;
   const h = (e: Event) => {
     const now = performance.now();
@@ -41,14 +42,15 @@ export function emblemSvg(size: number): string {
 }
 
 /**
- * SD GENESIS cinematic (about 12.5 s, cannot be skipped):
- *   0.0-1.2  matte black, glowing green 0/1 binary rain fades in
- *   1.2-6.2  "FROM SUDAN" / "SD GENESIS FOR MODERN TECHNOLOGY" / "PRESENTS" / "THE FIRST SUDANESE WAR GAME"
- *            in bold metallic gold and silver, line by line
- *   6.4-7.1  a blazing bullet streaks across the screen trailing fire
- *   7.1-8.9  the screen burns away from top to bottom, revealing the SD GENESIS emblem and
- *            wordmark over the falling binary
- *   8.9-11.8 the logo holds (light sweep), then everything fades into the main menu
+ * SD GENESIS cinematic (20 s, cannot be skipped):
+ *   0.0-1.6   matte black, glowing green 0/1 binary rain fades in
+ *   1.6-10.0  "FROM SUDAN" / "SD GENESIS FOR MODERN TECHNOLOGY" / "PRESENTS" / "THE FIRST SUDANESE
+ *             WAR GAME" in metallic gold and silver, two light sweeps across them; the English
+ *             narration plays from 2 s with a caption
+ *  10.2-11.0  a blazing bullet streaks across the screen trailing fire
+ *  11.0-13.0  the screen burns away from top to bottom, revealing the official SD GENESIS logo and
+ *             wordmark over the falling binary
+ *  13.0-19.4  the logo holds (shine, lens flare), then everything fades into the main menu
  */
 export class Intro {
   readonly el: HTMLDivElement;
@@ -59,17 +61,20 @@ export class Intro {
   onDone: () => void = () => {};
   /** Sound cues (bullet, burn, reveal), wired by the game. */
   onCue: (cue: 'bullet' | 'burn' | 'reveal') => void = () => {};
-  static readonly LENGTH = 12.4;
+  static readonly LENGTH = 20;
+  /** Narration (English) and its caption timing. */
+  onVoice: () => void = () => {};
 
   constructor(root: HTMLElement) {
     this.el = el(root, 'intro', 'intro', `
       <canvas class="matrix"></canvas>
       <div class="intro-center">
-        <div class="intro-emblem">${emblemSvg(168)}<i class="shine"></i></div>
+        <div class="intro-emblem intro-logo"><img src="${logoUrl}" alt="SD GENESIS" draggable="false"><i class="shine"></i><i class="flare"></i></div>
         <div class="intro-word"><span class="gold">SD</span> <span class="silver">GENESIS</span></div>
         <div class="intro-sub">FOR MODERN TECHNOLOGY</div>
       </div>
-      <canvas class="intro-front"></canvas>`);
+      <canvas class="intro-front"></canvas>
+      <div class="intro-caption" dir="ltr"></div>`);
     this.rain = this.el.querySelector('canvas.matrix')!;
     this.front = this.el.querySelector('canvas.intro-front')!;
   }
@@ -112,10 +117,10 @@ export class Intro {
       return grd;
     };
     const LINES: { text: string; at: number; size: number; kind: 'gold' | 'silver'; spacing: number }[] = [
-      { text: 'FROM SUDAN —', at: 1.2, size: 0.05, kind: 'silver', spacing: 0.32 },
-      { text: 'SD GENESIS FOR MODERN TECHNOLOGY', at: 2.3, size: 0.062, kind: 'gold', spacing: 0.12 },
-      { text: 'PRESENTS', at: 3.6, size: 0.04, kind: 'silver', spacing: 0.5 },
-      { text: 'THE FIRST SUDANESE WAR GAME', at: 4.6, size: 0.075, kind: 'gold', spacing: 0.08 },
+      { text: 'FROM SUDAN —', at: 1.6, size: 0.05, kind: 'silver', spacing: 0.32 },
+      { text: 'SD GENESIS FOR MODERN TECHNOLOGY', at: 3.3, size: 0.062, kind: 'gold', spacing: 0.12 },
+      { text: 'PRESENTS', at: 5.2, size: 0.04, kind: 'silver', spacing: 0.5 },
+      { text: 'THE FIRST SUDANESE WAR GAME', at: 6.6, size: 0.075, kind: 'gold', spacing: 0.08 },
     ];
     // every line is sized to fit the screen width (phones in portrait and landscape)
     let fitted: { px: number[]; top: number } | null = null;
@@ -138,6 +143,9 @@ export class Intro {
     const t0 = performance.now();
     let cues = 0;
     let revealed = false;
+    let voiced = false;
+    let capShown = '';
+    const caption = this.el.querySelector('.intro-caption') as HTMLElement;
     let last = t0;
     const frame = (now: number) => {
       if (this.done) return;
@@ -146,7 +154,7 @@ export class Intro {
       // ---- back layer: binary rain behind the logo
       rainStep(rg, back, rc.height, 0.12, 10, Math.min(1, tt / 1.2));
       // ---- front page: black, binary rain, the four lines
-      const burnStart = 7.1, burnLen = 1.8;
+      const burnStart = 11.0, burnLen = 2.0;
       const burn = tt < burnStart ? 0 : Math.min(1, (tt - burnStart) / burnLen);
       if (burn < 1) {
         fg.globalCompositeOperation = 'source-over';
@@ -173,8 +181,26 @@ export class Intro {
       } else {
         fg.clearRect(0, 0, W, H);
       }
+      // ---- two light sweeps glide across the title (a lit metal sheen)
+      if (burn < 1) for (const [s0, dur] of [[8.0, 1.1], [9.1, 0.9]] as const) {
+        const k = (tt - s0) / dur;
+        if (k > 0 && k < 1) {
+          const x = -W * 0.3 + k * W * 1.6;
+          // a soft, slanted streak of light (an ellipse, no hard edges)
+          fg.save(); fg.globalCompositeOperation = 'lighter';
+          fg.translate(x, H * 0.5); fg.rotate(0.38); fg.scale(1, 3.2);
+          const r = Math.min(W, H) * 0.16;
+          const g = fg.createRadialGradient(0, 0, 0, 0, 0, r);
+          g.addColorStop(0, 'rgba(255,240,205,0.22)'); g.addColorStop(0.45, 'rgba(255,232,180,0.08)'); g.addColorStop(1, 'rgba(255,232,180,0)');
+          fg.fillStyle = g; fg.fillRect(-r, -r, r * 2, r * 2); fg.restore();
+        }
+      }
+      // ---- narration (English) with a caption, sentence by sentence
+      if (tt >= 2.0 && cues === 0 && !voiced) { voiced = true; this.onVoice(); }
+      const cap = tt < 2.0 ? '' : tt < 5.2 ? 'Welcome to the gameplay.' : tt < 10.0 ? 'Welcome to the first Sudanese war game, presented by SD Genesis.' : '';
+      if (cap !== capShown) { capShown = cap; caption.textContent = cap; caption.classList.toggle('on', !!cap); }
       // ---- the bullet and its fire trail
-      const bStart = 6.4, bLen = 0.7;
+      const bStart = 10.2, bLen = 0.8;
       if (tt >= bStart && cues === 0) { cues = 1; this.onCue('bullet'); }
       if (tt >= bStart && tt < bStart + bLen + 0.6) {
         const k = Math.min(1, (tt - bStart) / bLen);
@@ -262,6 +288,8 @@ export class MainMenu {
   readonly el: HTMLDivElement;
   onSolo: () => void = () => {};
   onCoop: () => void = () => {};
+  onOnline: () => void = () => {};
+  onBot: () => void = () => {};
   onSettings: () => void = () => {};
   onLanguage: () => void = () => {};
   onDifficulty: (d: Difficulty) => void = () => {};
@@ -272,9 +300,13 @@ export class MainMenu {
       <div class="card menu-card">
         <div class="brand"><h1>GUN <b>DOWN</b></h1></div>
         <div class="sub" data-i18n="brand.sub"></div>
-        <div class="menu-main">
-          <button class="btn primary big" data-act="solo" data-i18n="menu.solo"></button>
-          <button class="btn ghost big" data-act="coop" data-i18n="menu.coop"></button>
+        <div class="play-grid">
+          <div class="play-col">
+            <button class="play-opt solo" data-act="solo"><svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 8a7 7 0 0 1 14 0z"/></svg><b data-i18n="play.solo"></b><span data-i18n="play.soloSub"></span></button>
+            <button class="play-chip" data-act="bot"></button>
+          </div>
+          <button class="play-opt wifi" data-act="coop"><svg viewBox="0 0 24 24"><path d="M12 18a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM4.9 12.9l1.4 1.4a8 8 0 0 1 11.4 0l1.4-1.4a10 10 0 0 0-14.2 0zM1.4 9.4l1.4 1.4a13 13 0 0 1 18.4 0l1.4-1.4a15 15 0 0 0-21.2 0z"/></svg><b data-i18n="play.wifi"></b><span data-i18n="play.wifiSub"></span></button>
+          <button class="play-opt online" data-act="online"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.9 6h-2.9a15 15 0 0 0-1.4-3.6A8 8 0 0 1 18.9 8zM12 4a13 13 0 0 1 1.9 4h-3.8A13 13 0 0 1 12 4zM4.3 14a8 8 0 0 1 0-4h3.4a16 16 0 0 0 0 4zm.8 2h2.9a15 15 0 0 0 1.4 3.6A8 8 0 0 1 5.1 16zM8 8H5.1a8 8 0 0 1 4.3-3.6A15 15 0 0 0 8 8zm4 12a13 13 0 0 1-1.9-4h3.8A13 13 0 0 1 12 20zm2.3-6H9.7a14 14 0 0 1 0-4h4.6a14 14 0 0 1 0 4zm.3 5.6a15 15 0 0 0 1.4-3.6h2.9a8 8 0 0 1-4.3 3.6zm1.7-5.6a16 16 0 0 0 0-4h3.4a8 8 0 0 1 0 4z"/></svg><b data-i18n="play.online"></b><span data-i18n="play.onlineSub"></span></button>
         </div>
         <div class="menu-opts">
           <div class="opt"><div class="group-title" data-i18n="menu.difficulty"></div>
@@ -293,6 +325,8 @@ export class MainMenu {
       const act = target.closest('[data-act]')?.getAttribute('data-act');
       if (act === 'solo') this.onSolo();
       if (act === 'coop') this.onCoop();
+      if (act === 'online') this.onOnline();
+      if (act === 'bot') this.onBot();
       if (act === 'settings') this.onSettings();
       if (act === 'lang') this.onLanguage();
       const d = target.closest('[data-diff]')?.getAttribute('data-diff') as Difficulty | null;
@@ -313,6 +347,11 @@ export class MainMenu {
     if (fps) this.el.querySelectorAll<HTMLElement>('[data-fps]').forEach(b => b.classList.toggle('on', b.dataset.fps === String(fps)));
   }
 
+  /** AI teammate chip under Solo. */
+  setBot(on: boolean): void {
+    const b = this.el.querySelector('[data-act="bot"]') as HTMLElement | null;
+    if (b) { b.textContent = t(on ? 'play.botOn' : 'play.botOff'); b.classList.toggle('on', on); }
+  }
   open(): void { this.el.classList.remove('hidden'); }
   close(): void { this.el.classList.add('hidden'); }
   get isOpen(): boolean { return !this.el.classList.contains('hidden'); }

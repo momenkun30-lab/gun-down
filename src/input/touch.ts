@@ -3,7 +3,7 @@
 import { type ActionLayer, Source } from './actions';
 import { t, type I18nKey } from '../ui/i18n';
 import { iconSvg } from './touch-icons';
-import { layoutDrive, layoutTouch, type Insets, type TouchLayout } from './touch-layout';
+import { layoutDrive, layoutGunner, layoutTouch, type Insets, type TouchLayout } from './touch-layout';
 import type { SettingsStore } from '../core/settings';
 
 const TOUCH_RAD = 0.004; // radians per CSS px at sensitivity 1
@@ -14,7 +14,7 @@ const TOUCH_KEYS: Partial<Record<string, I18nKey>> = {
   swap: 'btn.swap', grenade: 'btn.grenade', fury: 'btn.fury',
 };
 // stage 2: everything but FURY (stage 3) is live
-const ACTIVE = new Set(['fire', 'ads', 'jump', 'slide', 'reload', 'swap', 'grenade', 'fury', 'melee', 'interact', 'pause', 'settings', 'gas', 'brake', 'steerL', 'steerR', 'exit']);
+const ACTIVE = new Set(['fire', 'ads', 'jump', 'slide', 'reload', 'swap', 'grenade', 'fury', 'melee', 'interact', 'pause', 'settings', 'gas', 'brake', 'steerL', 'steerR', 'exit', 'seat', 'cam', 'rocket']);
 
 type Finger =
   | { kind: 'joy'; ox: number; oy: number }
@@ -67,11 +67,16 @@ export class TouchControls {
 
   /** Driving: pedals + steering + get-out, no joystick or look zone. */
   driving = false;
-  setDriving(on: boolean): void {
-    if (this.driving === on) return;
+  /** Online vehicles: 'drive' adds the seat / camera buttons, 'gunner' is the turret layout. */
+  vehicleMode: 'drive' | 'gunner' | null = null;
+  setDriving(on: boolean, mode: 'drive' | 'gunner' | null = null): void {
+    const m = on ? mode : null;
+    if (this.driving === on && this.vehicleMode === m) return;
     this.releaseAll();
     this.driving = on;
-    this.root.classList.toggle('driving', on);
+    this.vehicleMode = m;
+    this.root.classList.toggle('driving', on && m !== 'gunner');
+    this.root.classList.toggle('gunner', m === 'gunner');
     this.relayout();
   }
   /** Shows the get-in button (near a vehicle) in the combat layout. */
@@ -95,7 +100,9 @@ export class TouchControls {
   relayout(): void {
     const w = window.innerWidth, h = window.innerHeight;
     const s = this.settings.value;
-    this.layout = this.driving ? layoutDrive(w, h, this.insets(), s.buttonScale) : layoutTouch(w, h, this.insets(), s.buttonScale);
+    this.layout = this.vehicleMode === 'gunner' ? layoutGunner(w, h, this.insets(), s.buttonScale)
+      : this.driving ? layoutDrive(w, h, this.insets(), s.buttonScale, this.vehicleMode === 'drive')
+      : layoutTouch(w, h, this.insets(), s.buttonScale);
     const seen = new Set<string>();
     for (const b of this.layout.buttons) {
       seen.add(b.id);
@@ -178,7 +185,8 @@ export class TouchControls {
       return;
     }
     const ins = this.insets();
-    if (this.driving) return;   // driving: only the buttons
+    if (this.driving && this.vehicleMode !== 'gunner') return;   // driving: only the buttons
+    if (this.vehicleMode === 'gunner') { this.fingers.set(e.pointerId, { kind: 'look', lx: e.clientX, ly: e.clientY }); return; }
     if (e.clientX < this.layout.leftZoneWidth && this.joyId === -1) {
       const r = this.layout.joystickRadius;
       // keep the whole base on screen and clear of the notch
