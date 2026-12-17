@@ -445,10 +445,14 @@ auOk(au1) && auOk(au2) ? pass('colliders', `base 1: ${au1.points} points, base 2
 log('## Stage 4: motion-captured soldier animations');
 // waits count game (simulation) time: software rendering runs the game at a fraction of real time
 const waitSim = async (sec, cap = 240000) => { const t0 = await S.evaluate(() => window.__gd.simTime()), r0 = Date.now(); while (Date.now() - r0 < cap) { await S.waitForTimeout(400); if ((await S.evaluate(() => window.__gd.simTime())) - t0 >= sec) return true; } return false; };
-await S.evaluate(() => { window.__gd.killAll(); window.__gd.freezeEnemies(false); window.__gd.god(true); window.__gd.spawn('trooper', 1); window.__gd.spawnInFront('trooper', 9); window.__gd.spawnInFront('rusher', 20); window.__gd.spawnInFront('gunner', 16); });
+// out in the open at base 2's spawn (the audit leaves the player against a berm, with no line of sight)
+await S.evaluate(() => { window.__gd.killAll(); window.__gd.toBase(2); });
+await waitSim(0.5, 20000);
+await S.evaluate(() => { window.__gd.freezeEnemies(false); window.__gd.god(true); window.__gd.spawn('trooper', 1); window.__gd.spawnInFront('trooper', 14); window.__gd.spawnInFront('rusher', 22); window.__gd.spawnInFront('gunner', 12); });
 // one trooper held on the spot (it keeps aiming and shooting) for the stance checks
-const holdIdx = await S.evaluate(() => { let best = null; for (const a of window.__gd.soldierAnims()) if (a.type === 'trooper' && a.alive && (!best || a.dist < best.dist)) best = a; return best ? best.index : -1; });
-log('held trooper index', holdIdx);
+// the GUNNER is held: it stands, lays its laser and fires long bursts, so stance changes are easy to see
+const holdIdx = await S.evaluate(() => { let best = null; for (const a of window.__gd.soldierAnims()) if (a.type === 'gunner' && a.alive && (!best || a.dist < best.dist)) best = a; return best ? best.index : -1; });
+log('held gunner index', holdIdx);
 await S.evaluate(i => window.__gd.holdEnemy(i, true), holdIdx);
 const seen = new Set(), walkErr = [], feet = [];
 const simStart = await S.evaluate(() => window.__gd.simTime());
@@ -472,7 +476,7 @@ await S.evaluate(() => { const a = window.__gd.soldierAnims().find(x => x.held);
 let knelt = null;
 for (let k = 0; k < 60 && !knelt; k++) { await waitSim(0.5, 20000); const a = await S.evaluate(() => window.__gd.soldierAnims().find(x => x.held)); if (a && a.alive && a.state.startsWith('kneel')) knelt = a; }
 let kneelFire = null;
-for (let k = 0; k < 40 && knelt && !kneelFire; k++) { await waitSim(0.3, 20000); const a = await S.evaluate(() => window.__gd.soldierAnims().find(x => x.held)); if (a && a.state === 'kneel_fire') kneelFire = a; }
+for (let k = 0; k < 80 && knelt && !kneelFire; k++) { await waitSim(0.3, 20000); const a = await S.evaluate(() => window.__gd.soldierAnims().find(x => x.held)); if (a && a.state === 'kneel_fire') kneelFire = a; }
 await S.screenshot({ path: `${OUT}/s4-soldier-kneel.png` });
 await S.evaluate(() => window.__gd.hurtHeld(9999));
 await waitSim(0.05, 10000);
