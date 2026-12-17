@@ -605,6 +605,8 @@ try {
   await oh.page.evaluate(() => window.__gd.online.chat('Ready — starting now'));
   const chatH = await until(oh.page, () => { const c = window.__gd.online.state().lobbyChat; return c.some(l => l.includes('جاهز')) && c.some(l => l.includes('Ready')) ? c : null; }, null, 10000, 300);
   const chatG = await until(og.page, () => { const c = window.__gd.online.state().lobbyChat; return c.some(l => l.includes('جاهز')) && c.some(l => l.includes('Ready')) ? c : null; }, null, 10000, 300);
+  log('phone lobby element', JSON.stringify(await oh.page.evaluate(() => { const l = document.getElementById('lobby'); if (!l) return null; const cs = getComputedStyle(l); const r = l.getBoundingClientRect(); const top = document.elementFromPoint(innerWidth / 2, innerHeight / 2); return { cls: l.className, vis: cs.visibility, op: cs.opacity, disp: cs.display, z: cs.zIndex, r: [r.x, r.y, r.width, r.height], parentHidden: l.parentElement?.className, top: top ? `${top.tagName}#${top.id}.${String(top.className).slice(0, 40)}` : null, mode: window.__gd.online.state().mode }; })));
+  await oh.page.waitForTimeout(500);
   await oh.page.screenshot({ path: `${OUT}/online-lobby-host-phone.png` });
   await og.page.screenshot({ path: `${OUT}/online-lobby-guest.png` });
   chatH && chatG ? pass('onlineLobbyChat', 'Arabic and English lines on both sides') : fail('onlineLobbyChat', JSON.stringify({ chatH, chatG }));
@@ -682,12 +684,12 @@ try {
   hAim != null ? pass('gunnerAimSync', `gunner ${gAim} rad, driver's phone ${hAim} rad`) : fail('gunnerAimSync', JSON.stringify({ gAim, hAim }));
   // the host owns the enemies: a soldier 22 m out along the gunner's aim, then the gunner lays the gun on it
   await oh.page.evaluate(() => { window.__gd.killAll(); window.__gd.pool.spawnTarget(22); });
-  const lay = await until(og.page, () => window.__gd.pool.aimAtNearest(), null, 8000, 300);
+  const lay = await until(og.page, () => { const r = window.__gd.pool.aimAtNearest(); return r && r.dist < 40 ? r : null; }, null, 10000, 300);
   await og.page.waitForTimeout(500);
   await og.page.evaluate(() => window.__gd.pool.aimAtNearest());
   log('gunner laid on target', JSON.stringify(lay));
   await og.page.evaluate(() => window.__gd.hold('fire', true));
-  await og.page.waitForTimeout(1800);
+  for (let i = 0; i < 6; i++) { await og.page.waitForTimeout(300); await og.page.evaluate(() => window.__gd.pool.aimAtNearest()); }
   await og.page.screenshot({ path: `${OUT}/vehicle-gunner-dushka.png` });
   await og.page.evaluate(() => window.__gd.release('fire'));
   await og.page.evaluate(() => window.__gd.hold('ads', true));

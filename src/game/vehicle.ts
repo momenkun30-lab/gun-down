@@ -286,8 +286,14 @@ export class DriveVehicle {
       const acc = (this.speed - this.lastSpeed) / dt;
       this.lastSpeed = this.speed;
       const pitchT = THREE.MathUtils.clamp(-acc * 0.006, -0.05, 0.05);
-      this.pitchV += ((pitchT - this.pitchS) * 60 - this.pitchV * 9) * dt;
-      this.pitchS += this.pitchV * dt;
+      // the spring in small fixed steps (stable at any frame rate), and never past ±7°
+      for (let rem = Math.min(dt, 0.1); rem > 1e-6; rem -= 1 / 120) {
+        const h = Math.min(rem, 1 / 120);
+        this.pitchV += ((pitchT - this.pitchS) * 60 - this.pitchV * 9) * h;
+        this.pitchS += this.pitchV * h;
+      }
+      this.pitchS = THREE.MathUtils.clamp(this.pitchS, -0.12, 0.12);
+      this.pitchV = THREE.MathUtils.clamp(this.pitchV, -3, 3);
       const lat = this.speed * this.speed * Math.tan(this.steer) / S.wheelbase;
       const rollT = S.skid > 0 ? -this.steer * Math.abs(this.speed) * 0.004 : THREE.MathUtils.clamp(-lat * 0.006, -0.06, 0.06);
       this.rollS += (rollT - this.rollS) * Math.min(1, dt * 6);

@@ -548,3 +548,4 @@ html[lang="ar"] .veh-line, html[lang="ar"] .veh-hint, html[lang="ar"] .veh-help 
 .touch-layer.gunner .tbtn.tb-rocket { color: #ff8a2a; }
 .touch-layer .tbtn.tb-seat, .touch-layer .tbtn.tb-cam { color: var(--cyan); }
 .scan-video.hidden { display: none; }
+.chat-ingame.hidden { display: none; }
