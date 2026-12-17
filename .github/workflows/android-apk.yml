@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: write
+  pages: write
 
 jobs:
   apk:
@@ -67,6 +68,21 @@ jobs:
           cp android/app/build/outputs/apk/debug/app-debug.apk gun-down.apk
           cp dist/index.html gun-down-offline.html
           ls -la gun-down.apk gun-down-offline.html
+
+      # the web build behind the room share links (https://<owner>.github.io/<repo>/?room=GD-1234):
+      # pushed to the gh-pages branch; Pages is switched on for that branch if it is not yet
+      - name: Web build for share links (gh-pages)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p pages && cp dist/index.html pages/index.html && touch pages/.nojekyll
+          cd pages
+          git init -q && git checkout -q -b gh-pages && git add -A
+          git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" commit -qm "web build ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" gh-pages
+          gh api -X POST "repos/${{ github.repository }}/pages" -f "source[branch]=gh-pages" -f "source[path]=/" >/dev/null 2>&1 && echo "Pages switched on" || echo "Pages: already on, or the owner must switch it on once (Settings > Pages > gh-pages)"
+          gh api "repos/${{ github.repository }}/pages" --jq '.html_url + " " + (.status // "")' || true
 
       - uses: actions/upload-artifact@v4
         with:

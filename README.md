@@ -160,7 +160,8 @@ Debug (`?debug=1&autostart=0`): `__gd.mission()`, `wave(n)`, `director()`, `heat
   left-to-right. Desktop: Enter or T opens the chat.
 - **Share links** point at the web build on GitHub Pages
   (`https://momenkun30-lab.github.io/gun-down/`). Room codes and the QR work without it inside the
-  app; the link opens in a browser only once that web build is published.
+  app. Every CI build pushes the offline single file to the `gh-pages` branch and switches Pages on
+  for it, so the link opens the current web build.
 - **The big base** (online only, `src/world/expanse.ts`): 1732 m × 1732 m (≈ 3 km²) around KESTREL
   and NILE: fortified perimeter with watchtowers, two 1.5 km runways, 12 hangars, taxiways, ring
   road, 16 bunkers, fuel depot, container yards, radar domes, barracks, a proving ground. Static
