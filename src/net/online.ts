@@ -70,7 +70,7 @@ class MqttRelay implements Relay {
   }
 
   /** Connects and subscribes to `addr`; rejects if the broker cannot be reached in time. */
-  static open(url: string, addr: string, timeoutMs = 9000): Promise<MqttRelay> {
+  static open(url: string, addr: string, timeoutMs = 20000): Promise<MqttRelay> {
     const name = `mqtt:${new URL(url).hostname.split('.').slice(-2, -1)[0] ?? url}`;
     return new Promise((resolve, reject) => {
       let ws: WebSocket;
@@ -147,7 +147,7 @@ class PeerRelay implements Relay {
   }
 
   /** Registers `addr`; rejects if the address is taken ('id-taken') or the server is unreachable. */
-  static open(addr: string, timeoutMs = 9000): Promise<PeerRelay> {
+  static open(addr: string, timeoutMs = 20000): Promise<PeerRelay> {
     return new Promise((resolve, reject) => {
       let ws: WebSocket;
       try { ws = new WebSocket(`${PEERJS}?key=peerjs&id=${encodeURIComponent(PREFIX + addr)}&token=${rid()}&version=1.5.4`); } catch { reject(new Error('peerjs-unreachable')); return; }
@@ -178,20 +178,37 @@ class Hub {
   private seen = new Set<string>();
   onMessage: (m: Msg) => void = () => {};
 
-  /** Opens every relay that answers; resolves once all have answered or failed (rejects if none works). */
-  static async open(addr: string, host = false): Promise<Hub> {
+  /**
+   * Opens every relay; resolves as soon as one is ready (the others join when they are), rejects
+   * if none is. A host whose code is already held on PeerJS gets 'id-taken' and picks another code.
+   */
+  static open(addr: string, host = false): Promise<Hub> {
     const h = new Hub();
-    const tries: Promise<Relay>[] = [...MQTT_BROKERS.map(u => MqttRelay.open(u, addr)), PeerRelay.open(addr)];
-    const settled = await Promise.allSettled(tries.map(p => p.then(r => { h.add(r); return r; })));
-    const peer = settled[settled.length - 1];
-    // a host whose code is already held on PeerJS picks another code
-    if (host && peer.status === 'rejected' && (peer.reason as Error).message === 'id-taken') { h.close(); throw new Error('id-taken'); }
-    for (const s of settled) if (s.status === 'rejected') note(`relay failed: ${(s.reason as Error).message}`);
-    if (!h.relays.length) throw new Error('signal');
-    return h;
+    return new Promise((resolve, reject) => {
+      let pending = MQTT_BROKERS.length + 1, done = false;
+      const fail = (e: unknown) => {
+        const msg = (e as Error).message;
+        note(`relay failed: ${msg}`);
+        if (host && msg === 'id-taken' && !done) { done = true; h.close(); reject(new Error('id-taken')); return; }
+        if (--pending === 0 && !done) { done = true; if (h.relays.length) resolve(h); else reject(new Error('signal')); }
+      };
+      const ok = (r: Relay) => {
+        if (h.closed) { r.close(); return; }
+        h.add(r); pending--;
+        // the host waits for PeerJS (it is the only relay that can say the code is taken), or for every relay
+        if (!done && (!host || r.name === 'peerjs' || pending === 0)) { done = true; resolve(h); }
+      };
+      for (const u of MQTT_BROKERS) MqttRelay.open(u, addr).then(ok, fail);
+      PeerRelay.open(addr).then(ok, fail);
+    });
   }
+  private closed = false;
+  /** Sent on every relay, including those that are ready later (the guest's hello). */
+  private greeting: { to: string; m: Msg } | null = null;
+  greet(to: string, m: Msg): void { this.greeting = { to, m }; this.send(to, m); }
   private add(r: Relay): void {
     this.relays.push(r);
+    if (this.greeting) r.send(this.greeting.to, this.greeting.m);
     r.onMessage = m => {
       const key = `${m.kind}|${m.from}|${(m.code ?? '').length}`;
       if (this.seen.has(key)) return;
@@ -201,9 +218,7 @@ class Hub {
   }
   get names(): string[] { return this.relays.map(r => r.name); }
   send(to: string, m: Msg): void { for (const r of this.relays) r.send(to, m); }
-  /** Lets a repeated message through again (a guest saying hello a second time). */
-  forget(kind: Kind, from: string): void { for (const k of [...this.seen]) if (k.startsWith(`${kind}|${from}|`)) this.seen.delete(k); }
-  close(): void { for (const r of this.relays) r.close(); this.relays.length = 0; }
+  close(): void { this.closed = true; for (const r of this.relays) r.close(); this.relays.length = 0; }
 }
 
 export class OnlineRoom {
@@ -275,10 +290,10 @@ export class OnlineRoom {
         try { this.hub?.send(host, { gd: 1, kind: 'answer', from: this.me, code: await l.acceptOffer(m.code) }); } catch (e) { this.onStatus('error', (e as Error).message); }
       }
     };
-    // one hello now (through every relay); the duplicates are dropped on the host
-    this.hub.send(host, { gd: 1, kind: 'hello', from: this.me });
+    // hello through every relay (and those that are ready later); duplicates are dropped on the host
+    this.hub.greet(host, { gd: 1, kind: 'hello', from: this.me });
     // if nobody answers, the room does not exist (or the host left)
-    setTimeout(() => { if (!answered && !this.closed && !this.link?.open) this.onStatus('error', 'room-not-found'); }, 16000);
+    setTimeout(() => { if (!answered && !this.closed && !this.link?.open) this.onStatus('error', 'room-not-found'); }, 20000);
     setTimeout(() => { if (!this.closed && !this.link?.open && answered) this.onStatus('error', 'p2p-failed'); }, 32000);
   }
 
