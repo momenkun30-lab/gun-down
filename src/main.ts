@@ -1,6 +1,7 @@
 // GUN DOWN entry: studio intro, main menu, solo and Wi-Fi co-op missions on Airbase KESTREL
 // (10-wave ASSAULT with the SKYBREAKER boss), HEAT / FURY / field upgrades, results.
 import { preloadModels } from './world/models';
+import { createSoldierRig } from './enemies/soldier-rig';
 import * as THREE from 'three';
 import layoutJson from './world/kestrel-layout.json';
 import type { WorldLayout } from './world/layout-types';
@@ -832,6 +833,14 @@ async function boot(): Promise<void> {
     dynres.enabled = params.get('dynres') !== '0';
   }
 
+  // compile the imported soldier / glove shaders now, not on the first spawn (no hitch mid-fight)
+  {
+    const warm = new THREE.Group();
+    for (const ty of ['trooper', 'rusher', 'gunner'] as const) { const r = createSoldierRig(ty, shadows); r.mesh.position.set(0, -50, 0); warm.add(r.mesh); }
+    scene.add(warm);
+    try { renderer.compile(scene, camera); renderer.compile(vm.scene, vm.camera); } catch { /* compile is only a warm-up */ }
+    scene.remove(warm);
+  }
   overlays.progress(1, t('boot.ready'));
   overlays.hide(overlays.boot);
   if (DEBUG && params.get('autostart') !== '0' && !touchMode) { mode = 'solo'; startGame(); }

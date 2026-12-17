@@ -38,7 +38,7 @@ async function open(opts, hash = '#debug') {
   const errors = [];
   page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error') errors.push(`console: ${m.text().slice(0, 300)}`); });
-  await page.goto(`http://localhost:8787/${hash}`);
+  await page.goto(`http://localhost:8787/${hash}`, { timeout: 120000 }); // the game file is ~10 MB with the models
   await page.waitForFunction(() => !!window.__gd, null, { timeout: 120000 });
   await page.waitForTimeout(1500);
   return { ctx, page, errors };
@@ -263,6 +263,8 @@ await am.page.evaluate(() => { window.__gd.god?.(true); window.__gd.spawnInFront
 await am.page.waitForTimeout(2500);
 const a1 = await am.page.evaluate(() => window.__gd.assets());
 await am.page.screenshot({ path: `${OUT}/glb-soldiers.png` });
+await am.page.waitForTimeout(1500);
+await am.page.screenshot({ path: `${OUT}/glb-soldiers-2.png` });
 log('enemy rigs', JSON.stringify(a1.enemyRigs));
 a1.enemyRigs.length && a1.enemyRigs.every(r => r === 'model') ? pass('glbSoldier', `${a1.enemyRigs.length} soldiers on the imported body`) : fail('glbSoldier', JSON.stringify(a1.enemyRigs));
 await am.page.evaluate(() => window.__gd.killAll());
@@ -282,6 +284,8 @@ meleeRes && back ? pass('melee', `trooper ${target.hp} hp -> ${meleeAfter.alive 
 log(`imported-model page errors: ${am.errors.length}`, am.errors.slice(0, 5).join(' | '));
 am.errors.length ? fail('modelErrors', am.errors.slice(0, 3).join(' | ')) : pass('modelErrors');
 
+// free the CPU before two more game pages start (software rendering on a shared runner)
+for (const pg of [am, s3]) await pg.ctx.close().catch(() => {});
 // -------------------------------------------------------------- co-op: two pages, one browser
 log('## Co-op (two pages, WebRTC on the local machine)');
 const hostP = await open({ viewport: { width: 960, height: 540 } }, '?debug=1&autostart=0');
