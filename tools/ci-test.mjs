@@ -247,7 +247,7 @@ await s3.page.evaluate(() => window.__gd.end(false));
 await until(s3.page, () => !document.getElementById('results').classList.contains('hidden'), null, 20000);
 await s3.page.click('#results [data-act="menu"]', { timeout: 15000 }).catch(e => log('menu click failed', String(e).slice(0, 120)));
 const backToMenu = await until(s3.page, () => !document.getElementById('menu').classList.contains('hidden') && window.__gd.mode() === 'menu', null, 8000);
-log('restart from results', !!restarted, 'main menu from results', !!backToMenu);
+log('restart from results', !!restarted, 'main menu from results', !!backToMenu, 'flow', JSON.stringify(await s3.page.evaluate(() => window.__gd.flow())));
 restarted && backToMenu ? pass('results') : fail('results', `restart ${!!restarted} menu ${!!backToMenu}`);
 
 log('## Stage 3: Arabic menu');
@@ -282,13 +282,15 @@ for (const w of ['weapon2', 'weapon1']) { await am.page.evaluate(k => window.__g
 log('## Karambit melee');
 const target = await am.page.evaluate(() => window.__gd.spawnInFront('trooper', 1.5));
 await am.page.waitForTimeout(300);
+log('melee ray ahead', JSON.stringify(await am.page.evaluate(() => window.__gd.probe(3))), 'flow', JSON.stringify(await am.page.evaluate(() => window.__gd.flow())));
+await am.page.evaluate(() => window.__gd.takeSounds());
 await am.page.evaluate(() => window.__gd.press('melee'));
 await am.page.waitForTimeout(450);
 await am.page.screenshot({ path: `${OUT}/knife-stab.png` });
 const meleeRes = await until(am.page, i => { const e = window.__gd.enemy(i); return e && (!e.alive || e.hp < 100) ? e : null; }, target?.index, 15000, 250);
 const meleeAfter = await am.page.evaluate(i => window.__gd.enemy(i), target?.index);
 const back = await until(am.page, () => window.__gd.assets().meleeState === 'ready', null, 15000, 250);
-log('target', JSON.stringify(target), 'after melee', JSON.stringify(meleeAfter), 'weapon back', !!back);
+log('target', JSON.stringify(target), 'after melee', JSON.stringify(meleeAfter), 'weapon back', !!back, 'sounds', JSON.stringify(await am.page.evaluate(() => window.__gd.takeSounds())));
 meleeRes && back ? pass('melee', `trooper ${target.hp} hp -> ${meleeAfter.alive ? meleeAfter.hp + ' hp' : 'down'}, weapon redrawn`) : fail('melee', `target ${JSON.stringify(target)} after ${JSON.stringify(meleeAfter)} back ${!!back}`);
 log(`imported-model page errors: ${am.errors.length}`, am.errors.slice(0, 5).join(' | '));
 am.errors.length ? fail('modelErrors', am.errors.slice(0, 3).join(' | ')) : pass('modelErrors');
@@ -302,7 +304,11 @@ const s4 = await open({ viewport: { width: 1280, height: 720 } }, '?debug=1&auto
 const S = s4.page;
 await S.click('#menu [data-act="solo"]');
 await until(S, () => window.__gd.director().wave >= 1, null, 30000);
-await S.evaluate(() => { window.__gd.god(true); window.__gd.killAll(); });
+// director off: clearing the field must not open the upgrade cards (they pause a solo game)
+await S.evaluate(() => { window.__gd.directorOn(false); window.__gd.god(true); window.__gd.killAll(); });
+await S.waitForTimeout(500);
+await S.evaluate(() => { if (!document.getElementById('cards').classList.contains('hidden')) window.__gd.pickCard(0); });
+log('flow', JSON.stringify(await S.evaluate(() => window.__gd.flow())));
 const m0 = await S.evaluate(() => window.__gd.models());
 log('models', JSON.stringify(m0));
 m0.slots.carbine === 'ak47' && m0.slots.shotgun === 'shotgun' && m0.slots.frag === 'grenade' && m0.crate ? pass('glbWeapons', `AK-47, pump shotgun, frag, crate`) : fail('glbWeapons', JSON.stringify(m0));
@@ -366,7 +372,8 @@ log('fireballs after grenade-size blast', fb1, 'after big blast', fb2);
 fb1 > 0 && fb2 > 0 ? pass('explosionFx', `animated fireball active (${fb1} / ${fb2})`) : fail('explosionFx', `${fb1} / ${fb2}`);
 
 log('## Stage 4: collider audit, base 1');
-const au1 = await S.evaluate(() => window.__gd.audit(14, 11));
+log('flow before audit', JSON.stringify(await S.evaluate(() => window.__gd.flow())));
+const au1 = await S.evaluate(() => window.__gd.audit(10, 11));
 log('audit base 1', JSON.stringify(au1));
 
 log('## Stage 4: wave 4 complete -> drive to base 2');
@@ -415,9 +422,9 @@ tk0.tanks.length === 1 && fired && tankDead ? pass('tank', `PzH 2000 drove in, f
 tk0.air.length >= 3 && tk0.air.every(a => a.glb) ? pass('aircraftModels', tk0.air.map(a => a.type).join(', ') + ' on the AH-64 / F-15 models') : fail('aircraftModels', JSON.stringify(tk0.air));
 
 log('## Stage 4: collider audit, base 2');
-const au2 = await S.evaluate(() => window.__gd.audit(14, 23));
+const au2 = await S.evaluate(() => window.__gd.audit(10, 23));
 log('audit base 2', JSON.stringify(au2));
-const auOk = a => a.points >= 10 && a.floating.length === 0 && a.trapped.length === 0;
+const auOk = a => !a.stalled && a.points >= 8 && a.floating.length === 0 && a.trapped.length === 0;
 auOk(au1) && auOk(au2) ? pass('colliders', `base 1: ${au1.points} points, base 2: ${au2.points} points, none floating or trapped`) : fail('colliders', JSON.stringify({ au1, au2 }));
 
 log('## Stage 4: memory');

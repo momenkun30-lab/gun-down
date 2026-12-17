@@ -205,6 +205,10 @@ export function installDebug(ctx: DebugContext, uiRoot: HTMLElement): void {
     drive(cmd: 'start' | 'state' | 'toVehicle' | 'skip' = 'state') { return ctx.game.drive[cmd](); },
     toBase(b: 1 | 2) { ctx.game.toBase(b); return ctx.game.base(); },
     models() { return ctx.game.models(); },
+    probe(dist = 3) { return ctx.game.probe(dist); },
+    flow() { return ctx.game.paused(); },
+    /** Tests: switch the wave director on or off (off = killAll never opens the upgrade cards). */
+    directorOn(on: boolean) { ctx.game.director.enabled = on; return on; },
     /**
      * Collider audit on the active base: n walkable points (seeded), teleport, settle, then try to
      * walk four ways. Floating = not grounded after settling; trapped = could not move any way.
@@ -214,7 +218,9 @@ export function installDebug(ctx: DebugContext, uiRoot: HTMLElement): void {
       let s = seed;
       const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
       const waitSim = async (sec: number) => { const t0 = ctx.simTime(), r0 = performance.now(); while (ctx.simTime() - t0 < sec && performance.now() - r0 < 20000) await wait(40); };
-      const out = { base: ctx.game.base(), points: 0, floating: [] as number[][], trapped: [] as number[][], worstMove: 99 };
+      const out = { base: ctx.game.base(), points: 0, floating: [] as number[][], trapped: [] as number[][], worstMove: 99, stalled: false };
+      const s0 = ctx.simTime(); await wait(1500);
+      if (ctx.simTime() - s0 < 0.05) { out.stalled = true; return out; }   // game paused: nothing to measure
       for (let i = 0, tries = 0; i < n && tries < n * 40; tries++) {
         const x = L.bounds.min.x + rnd() * (L.bounds.max.x - L.bounds.min.x), z = L.bounds.min.z + rnd() * (L.bounds.max.z - L.bounds.min.z);
         if (!nav.isWalkable(x, z)) continue;

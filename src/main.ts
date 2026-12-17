@@ -43,7 +43,7 @@ import { ExplosiveProps } from './combat/explosive-props';
 import { AimAssist } from './combat/aim-assist';
 import { EnemyManager } from './director/enemy-manager';
 import { Skirmish } from './director/skirmish';
-import { GROUP_WORLD } from './world/physics';
+import { GROUP_WORLD, GROUP_ENEMY, type RayHit } from './world/physics';
 import type { Damageable } from './combat/types';
 import { WEAPONS } from './combat/weapon-defs';
 import { SettingsPanel } from './ui/settings-panel';
@@ -933,6 +933,15 @@ async function boot(): Promise<void> {
           return { slots, air, tanks, enemyGuns, fireballs: fx.fireballs.activeCount, crate: !!pickups.root.getObjectByName('supply_crate_glb') };
         },
         gfx: () => ({ geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, heapMB: Math.round(((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1048576), tier: tier.tier, shadows: renderer.shadowMap.enabled, shadowMap: tier.shadowMapSize, far: camera.far, dpr: +renderer.getPixelRatio().toFixed(2), antialias: tier.antialias, particles: tier.tier === 'HIGH' ? 1 : tier.tier === 'MEDIUM' ? 0.7 : 0.45, dust: tier.dustCount }),
+        /** What the melee ray would hit straight ahead (world collider id, enemy type, distance). */
+        probe: (dist = 3) => {
+          const hit: RayHit = { toi: 0, nx: 0, ny: 0, nz: 0, handle: -1 };
+          const ok = physics.rayHit(player.x, player.y + player.eye, player.z, -Math.sin(player.yaw) * Math.cos(player.pitch), Math.sin(player.pitch), -Math.cos(player.yaw) * Math.cos(player.pitch), dist, GROUP_WORLD | GROUP_ENEMY, hit, player.body);
+          if (!ok) return null;
+          const t = ctx.hits.get(hit.handle), w = physics.worldColliders.get(hit.handle);
+          return { toi: +hit.toi.toFixed(2), enemy: t ? (t.target as unknown as { type?: string }).type ?? 'target' : null, world: w ? (w.data?.id ?? w.mat) : null, player: { x: +player.x.toFixed(2), z: +player.z.toFixed(2), yaw: +player.yaw.toFixed(2), pitch: +player.pitch.toFixed(2) } };
+        },
+        paused: () => ({ paused, cards: cards.isOpen, started, ended, mode, menuHidden: menu.el.classList.contains('hidden'), resultsHidden: results.el.classList.contains('hidden') }),
         explode: (scale: number) => { const p = player; ctx.explode(p.x - Math.sin(p.yaw) * 12, 0.3, p.z - Math.cos(p.yaw) * 12, 3, 0, true, scale); },
         drive: {
           start: () => startDrive(),
