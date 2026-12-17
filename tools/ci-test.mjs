@@ -472,7 +472,7 @@ while (Date.now() - r0s < 180000) {
 }
 await S.screenshot({ path: `${OUT}/s4-soldiers-moving.png` });
 // hurt the held trooper below 60 %: standing still, it drops to a kneel (and fires from it)
-await S.evaluate(() => { const a = window.__gd.soldierAnims().find(x => x.held); window.__gd.hurtHeld(a.hp * 0.5); });
+await S.evaluate(() => { const a = window.__gd.soldierAnims().find(x => x.held); window.__gd.hurtHeld(a.hp * 0.7); }); // the GUNNER armour takes 0.8x: this leaves ~44 %
 let knelt = null;
 for (let k = 0; k < 60 && !knelt; k++) { await waitSim(0.5, 20000); const a = await S.evaluate(() => window.__gd.soldierAnims().find(x => x.held)); if (a && a.alive && a.state.startsWith('kneel')) knelt = a; }
 let kneelFire = null;
