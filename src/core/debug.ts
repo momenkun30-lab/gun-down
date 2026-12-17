@@ -206,7 +206,12 @@ export function installDebug(ctx: DebugContext, uiRoot: HTMLElement): void {
     toBase(b: 1 | 2) { ctx.game.toBase(b); return ctx.game.base(); },
     models() { return ctx.game.models(); },
     /** Soldier animation states (mocap state machine). */
-    soldierAnims() { return cb.enemies.enemies.filter(e => 'debugAnim' in e).map(e => (e as unknown as { debugAnim(): Record<string, unknown> }).debugAnim()); },
+    soldierAnims() { return cb.enemies.enemies.map((e, index) => ({ e, index })).filter(o => 'debugAnim' in o.e).map(o => ({ index: o.index, dist: +o.e.dist.toFixed(1), ...(o.e as unknown as { debugAnim(): Record<string, unknown> }).debugAnim() })); },
+    simTime() { return ctx.simTime(); },
+    /** Keeps one soldier on the spot (it still aims, shoots and reacts). */
+    holdEnemy(i: number, on = true) { const e = cb.enemies.enemies[i] as unknown as { holdStill?: boolean }; if (!e || !('holdStill' in e)) return false; e.holdStill = on; return true; },
+    /** Damages the soldier held with holdEnemy (stable across list changes). */
+    hurtHeld(amount: number) { const e = cb.enemies.enemies.find(x => (x as unknown as { holdStill?: boolean }).holdStill); if (!e) return null; e.damage(amount, 'body', 'bullet', 0, 0, 1, true); return e.hp; },
     /** Damages one enemy (by list index) as a body hit from the player. */
     hurtEnemy(i: number, amount: number) { const e = cb.enemies.enemies[i]; if (!e) return null; e.damage(amount, 'body', 'bullet', 0, 0, 1, true); return e.hp; },
     probe(dist = 3) { return ctx.game.probe(dist); },

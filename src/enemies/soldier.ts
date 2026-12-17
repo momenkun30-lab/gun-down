@@ -49,6 +49,8 @@ export class Soldier extends Enemy {
   private lastX = 0; private lastZ = 0; private moveSpd = 0; private moveDir = 0;
   private bodyYaw = 0;   // lower body turned toward the direction of travel (strafing / backing up)
   private kick = 0;      // flinch when hit (additive on the spine)
+  /** Debug / tests: the soldier keeps thinking and shooting but does not move. */
+  holdStill = false;
   private ai: AI = 'approach';
   private t = 0;           // time in the current AI state
   private cd = 1 + Math.random() * 1.5; // attack cooldown
@@ -167,6 +169,7 @@ export class Soldier extends Enemy {
       case 'rusher': this.rusher(dt); break;
       case 'gunner': this.gunner(dt, tgtX, tgtZ); break;
     }
+    if (this.holdStill) { this.vx = 0; this.vz = 0; }   // tests: keep the AI, stop the feet
     if (this.alive) this.animState();
     // aim offset toward the player (spine)
     const dx = p.x - this.x, dz = p.z - this.z;
@@ -576,7 +579,7 @@ export class Soldier extends Enemy {
     const fl = this.rig.bones.get('LeftFoot')!.getWorldPosition(this.tmpV).y, fr = this.rig.bones.get('RightFoot')!.getWorldPosition(this.tmpV).y;
     const hips = this.rig.bones.get('Hips')!.getWorldPosition(this.tmpV).y;
     return {
-      type: this.type, ai: this.ai, state: this.anim, crouch: this.crouch, alive: this.alive, hp: Math.round(this.hp),
+      type: this.type, held: this.holdStill, ai: this.ai, state: this.anim, crouch: this.crouch, alive: this.alive, hp: Math.round(this.hp),
       speed: +this.moveSpd.toFixed(2), walkRate: +this.actions.get('mo_walk')!.getEffectiveTimeScale().toFixed(2), walkSpeed: +this.walkSpeed.toFixed(2),
       feet: +(Math.min(fl, fr) - this.y).toFixed(3), hips: +(hips - this.y).toFixed(3), colliders: this.colliders.length, deadTime: +this.deadTime.toFixed(1),
     };

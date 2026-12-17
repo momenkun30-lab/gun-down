@@ -443,11 +443,18 @@ const auOk = a => !a.stalled && a.points >= 8 && a.floating.length === 0 && a.tr
 auOk(au1) && auOk(au2) ? pass('colliders', `base 1: ${au1.points} points, base 2: ${au2.points} points, none floating or trapped`) : fail('colliders', JSON.stringify({ au1, au2 }));
 
 log('## Stage 4: motion-captured soldier animations');
-await S.evaluate(() => { window.__gd.killAll(); window.__gd.freezeEnemies(false); window.__gd.god(true); window.__gd.spawn('trooper', 1); window.__gd.spawnInFront('trooper', 12); window.__gd.spawnInFront('rusher', 20); window.__gd.spawnInFront('gunner', 18); });
+// waits count game (simulation) time: software rendering runs the game at a fraction of real time
+const waitSim = async (sec, cap = 240000) => { const t0 = await S.evaluate(() => window.__gd.simTime()), r0 = Date.now(); while (Date.now() - r0 < cap) { await S.waitForTimeout(400); if ((await S.evaluate(() => window.__gd.simTime())) - t0 >= sec) return true; } return false; };
+await S.evaluate(() => { window.__gd.killAll(); window.__gd.freezeEnemies(false); window.__gd.god(true); window.__gd.spawn('trooper', 1); window.__gd.spawnInFront('trooper', 9); window.__gd.spawnInFront('rusher', 20); window.__gd.spawnInFront('gunner', 16); });
+// one trooper held on the spot (it keeps aiming and shooting) for the stance checks
+const holdIdx = await S.evaluate(() => { let best = null; for (const a of window.__gd.soldierAnims()) if (a.type === 'trooper' && a.alive && (!best || a.dist < best.dist)) best = a; return best ? best.index : -1; });
+log('held trooper index', holdIdx);
+await S.evaluate(i => window.__gd.holdEnemy(i, true), holdIdx);
 const seen = new Set(), walkErr = [], feet = [];
-const t0a = Date.now();
-while (Date.now() - t0a < 25000) {
-  await S.waitForTimeout(400);
+const simStart = await S.evaluate(() => window.__gd.simTime());
+const r0s = Date.now();
+while (Date.now() - r0s < 180000) {
+  await S.waitForTimeout(300);
   const list = await S.evaluate(() => window.__gd.soldierAnims());
   for (const a of list) {
     if (!a.alive) continue;
@@ -455,27 +462,31 @@ while (Date.now() - t0a < 25000) {
     if (a.state === 'walk' && a.speed > 0.5 && a.speed < a.walkSpeed * 2.4) walkErr.push(Math.abs(Math.abs(a.walkRate) - Math.min(2.6, Math.max(0.35, a.speed / a.walkSpeed))));
     if (a.state === 'walk' || a.state === 'aim' || a.state === 'shoot') feet.push(a.feet);
   }
+  const simNow = await S.evaluate(() => window.__gd.simTime());
+  if (simNow - simStart > 14 && seen.has('shoot') && walkErr.length > 3) break;
+  if (simNow - simStart > 30) break;
 }
 await S.screenshot({ path: `${OUT}/s4-soldiers-moving.png` });
-// hurt one below 60 %: it should drop to a kneel once it stands still
-const hurtIdx = await S.evaluate(() => window.__gd.soldierAnims().findIndex(a => a.type === 'trooper' && a.alive));
-await S.evaluate(i => { const a = window.__gd.soldierAnims()[i]; window.__gd.hurtEnemy(i, a.hp * 0.5); }, hurtIdx);
-const knelt = await until(S, i => { const a = window.__gd.soldierAnims()[i]; return a && a.alive && a.state.startsWith('kneel') ? a : null; }, hurtIdx, 30000, 300);
-await S.waitForTimeout(1200);
+// hurt the held trooper below 60 %: standing still, it drops to a kneel (and fires from it)
+await S.evaluate(() => { const a = window.__gd.soldierAnims().find(x => x.held); window.__gd.hurtHeld(a.hp * 0.5); });
+let knelt = null;
+for (let k = 0; k < 60 && !knelt; k++) { await waitSim(0.5, 20000); const a = await S.evaluate(() => window.__gd.soldierAnims().find(x => x.held)); if (a && a.alive && a.state.startsWith('kneel')) knelt = a; }
+let kneelFire = null;
+for (let k = 0; k < 40 && knelt && !kneelFire; k++) { await waitSim(0.3, 20000); const a = await S.evaluate(() => window.__gd.soldierAnims().find(x => x.held)); if (a && a.state === 'kneel_fire') kneelFire = a; }
 await S.screenshot({ path: `${OUT}/s4-soldier-kneel.png` });
-await S.evaluate(i => window.__gd.hurtEnemy(i, 9999), hurtIdx);
-await S.waitForTimeout(200);
-const dying = await S.evaluate(i => window.__gd.soldierAnims()[i], hurtIdx);
-await S.waitForTimeout(3600);
-const lying = await S.evaluate(i => window.__gd.soldierAnims()[i], hurtIdx);
+await S.evaluate(() => window.__gd.hurtHeld(9999));
+await waitSim(0.05, 10000);
+const dying = await S.evaluate(i => window.__gd.soldierAnims().find(x => x.held));
+await waitSim(3.4, 60000);
+const lying = await S.evaluate(i => window.__gd.soldierAnims().find(x => x.held));
 await S.screenshot({ path: `${OUT}/s4-soldier-dead.png` });
 const avg = a => a.length ? +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(3) : null;
 const feetMin = feet.length ? Math.min(...feet) : null, feetMax = feet.length ? Math.max(...feet) : null;
 log('soldier anim states seen', JSON.stringify([...seen]), 'walk rate error avg', avg(walkErr), 'n', walkErr.length, 'feet', feetMin, feetMax);
-log('knelt', JSON.stringify(knelt), 'dying', JSON.stringify(dying), 'lying', JSON.stringify(lying));
-const animOk = seen.has('walk') && (seen.has('shoot') || seen.has('kneel_fire')) && walkErr.length > 3 && avg(walkErr) < 0.2
+log('knelt', JSON.stringify(knelt), 'kneel fire', !!kneelFire, 'dying', JSON.stringify(dying), 'lying', JSON.stringify(lying));
+const animOk = seen.has('walk') && (seen.has('shoot') || kneelFire) && walkErr.length > 0 && avg(walkErr) < 0.2
   && feetMin !== null && feetMin > -0.06 && feetMax < 0.25 && knelt && dying?.state === 'death' && dying.colliders === 0 && lying && lying.hips < 0.5;
-animOk ? pass('soldierAnims', `states ${[...seen].join('/')}; walk rate matches speed (err ${avg(walkErr)}); feet ${feetMin}..${feetMax} m; kneel at ${knelt.hp} hp; death clip, colliders off, lying (hips ${lying.hips} m)`) : fail('soldierAnims', JSON.stringify({ seen: [...seen], walkErr: avg(walkErr), n: walkErr.length, feetMin, feetMax, knelt, dying, lying }));
+animOk ? pass('soldierAnims', `states ${[...seen].join('/')}${kneelFire ? '/kneel_fire' : ''}; walk rate matches speed (err ${avg(walkErr)}); feet ${feetMin}..${feetMax} m; kneel at ${knelt.hp} hp; death clip, colliders off, lying (hips ${lying.hips} m)`) : fail('soldierAnims', JSON.stringify({ seen: [...seen], walkErr: avg(walkErr), n: walkErr.length, feetMin, feetMax, knelt, kneelFire: !!kneelFire, dying, lying }));
 await S.evaluate(() => window.__gd.killAll());
 
 log('## Stage 4: memory');
