@@ -11,7 +11,7 @@ export type SoundName =
   | 'whine' | 'rocket' | 'mortar' | 'incoming' | 'laser' | 'shield_hit' | 'beep' | 'helmet_ping'
   | 'grenade_blast' | 'spoon'
   | 'buzz' | 'rotor' | 'siren' | 'jet' | 'lock_beep' | 'lock_tone' | 'missile' | 'stinger' | 'fury' | 'wave_start'
-  | 'wave_clear' | 'card' | 'intro_hum' | 'boss_horn' | 'beam' | 'revive' | 'click';
+  | 'wave_clear' | 'card' | 'intro_hum' | 'boss_horn' | 'beam' | 'revive' | 'click' | 'knife_swing' | 'knife_hit';
 
 const SR = 44100; // full bandwidth: the crack of a shot lives above 8 kHz
 
@@ -319,6 +319,9 @@ const SYNTH: Record<SoundName, () => Float32Array> = {
   beam: () => loopBuf(1, t => Math.sin(TAU * 110 * t) * 0.4 + Math.sin(TAU * 220 * t + Math.sin(TAU * 6 * t) * 2) * 0.3 + Math.sign(Math.sin(TAU * 55 * t)) * 0.15),
   revive: () => mix(0.8, [tone(0.6, 300, 900, 0.3), 0.5], [tone(0.5, 450, 1200, 0.25), 0.3, 0.1]),
   click: () => mix(0.06, [click(2500, 0.03), 1]),
+  // karambit: a short air swish (band-passed noise sweeping down) and a dull cut thud
+  knife_swing: () => mix(0.22, [lowpass(highpass(noise(0.22, 0.07, 0.03), 900), t => 5200 - t * 14000), 1]),
+  knife_hit: () => mix(0.2, [lowpass(noise(0.18, 0.04), 1400), 0.9], [tone(0.12, 180, 90, 0.05), 0.6], [click(3200, 0.015), 0.4]),
   grenade_blast: grenadeBlast,
   spoon: () => mix(0.3, [tone(0.22, 4100, 3700, 0.05), 0.5], [tone(0.18, 6300, 6000, 0.03), 0.25], [click(2500, 0.02), 0.8]),
   carbine: () => gunshot(CARBINE),

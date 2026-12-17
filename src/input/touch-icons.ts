@@ -15,6 +15,8 @@ export const ICONS: Record<string, string> = {
   swap: `<g fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22h40M42 12l10 10-10 10"/><path d="M56 42H16M26 32L16 42l10 10"/></g>`,
   // M67 frag grenade: body, fuze, spoon, ring
   grenade: `<ellipse cx="32" cy="38" rx="13" ry="15" fill="currentColor"/><rect x="27" y="17" width="10" height="7" rx="1.5" fill="currentColor"/><path d="M37 20l8 5-3 18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="22" cy="18" r="5" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M22 34h20M22 42h20" stroke="#0b0d10" stroke-width="2" opacity=".5"/>`,
+  // karambit: curved claw blade with a finger ring
+  melee: `<path d="M18 50c6-2 12-8 16-16 5-10 6-18 14-24-2 9-3 17-7 25-5 9-12 15-23 15z" fill="currentColor"/><circle cx="20" cy="46" r="7" fill="none" stroke="currentColor" stroke-width="3.5"/><path d="M27 40l6-7" stroke="#0b0d10" stroke-width="2" opacity=".55"/>`,
   // flaming skull with an overdrive bolt
   fury: `<path d="M34 6c3 6 9 6 9 14 3-3 4-6 4-9 6 6 9 13 7 21H14c-2-8 1-15 7-21 0 3 1 6 4 9 0-8 6-8 9-14z" fill="currentColor" opacity=".55"/><path d="M34 22c-10 0-16 7-16 15 0 5 3 9 6 11v6h20v-6c3-2 6-6 6-11 0-8-6-15-16-15z" fill="currentColor"/><circle cx="27" cy="37" r="4" fill="#0b0d10"/><circle cx="41" cy="37" r="4" fill="#0b0d10"/><path d="M36 43l-4 5h4l-2 4" fill="none" stroke="#0b0d10" stroke-width="2"/>`,
   pause: `<g fill="currentColor"><rect x="22" y="16" width="8" height="32" rx="2"/><rect x="38" y="16" width="8" height="32" rx="2"/></g>`,

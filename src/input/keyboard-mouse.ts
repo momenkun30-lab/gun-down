@@ -6,7 +6,7 @@ const KEY_ACTIONS: Record<string, Action> = {
   Space: 'jump',
   ShiftLeft: 'sprint', ShiftRight: 'sprint',
   KeyC: 'slide', ControlLeft: 'slide', ControlRight: 'slide',
-  KeyR: 'reload', KeyG: 'grenade', KeyF: 'fury', KeyQ: 'swap',
+  KeyR: 'reload', KeyG: 'grenade', KeyF: 'fury', KeyQ: 'swap', KeyV: 'melee',
   Digit1: 'weapon1', Digit2: 'weapon2', Digit3: 'weapon3',
 };
 const MOVE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);

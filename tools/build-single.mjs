@@ -17,7 +17,7 @@ const result = await build({
   minify: true,
   legalComments: 'none',
   write: false,
-  loader: { '.json': 'json' },
+  loader: { '.json': 'json', '.glb': 'binary' },
   define: { __OFFLINE__: 'true' },
   external,
   logLevel: 'warning',

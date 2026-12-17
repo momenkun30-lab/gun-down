@@ -109,3 +109,13 @@ export function falloff(def: WeaponDef, dist: number): number {
   const s = t * t * (3 - 2 * t);
   return 1 + (def.falloffMin - 1) * s;
 }
+
+/** Karambit quick melee. */
+export const MELEE = {
+  damage: 160,          // one stab drops a trooper or rusher; a gunner takes two
+  reach: 2.3,           // metres from the eye
+  speed: 1.35,          // animation playback (the authored clips are ~1 s)
+  cooldown: 0.45,       // after the attack ends the weapon redraws; this only stops key mashing
+  /** Ray fan (yaw, pitch offsets in radians): centre first, then a little wider and lower. */
+  fan: [[0, 0], [0.12, -0.05], [-0.12, -0.05], [0, -0.16], [0.22, -0.1], [-0.22, -0.1]] as [number, number][],
+};

@@ -8,11 +8,12 @@ import { GROUP_ENEMY, GROUP_WORLD, type RayHit } from '../world/physics';
 import type { CombatCtx } from './context';
 import type { Projectiles } from './projectiles';
 import type { ViewModel, WeaponId } from './viewmodel';
-import { falloff, GRENADE, SKYLANCE, WEAPONS, type WeaponDef } from './weapon-defs';
+import { falloff, GRENADE, MELEE, SKYLANCE, WEAPONS, type WeaponDef } from './weapon-defs';
+import type { KnifeMove } from './knife';
 import type { Lockable } from './projectiles';
 import type { ImpactSurface } from './types';
 
-type State = 'drawing' | 'ready' | 'reloading' | 'holstering' | 'throwing';
+type State = 'drawing' | 'ready' | 'reloading' | 'holstering' | 'throwing' | 'melee';
 
 export const SURFACE: Record<string, ImpactSurface> = {
   sand: 'sand', concrete: 'dust', tWall: 'dust', barrier: 'dust', sandbag: 'sand', hangar: 'metal', metal: 'metal',
@@ -63,6 +64,8 @@ export class Arsenal {
   private pendingSwap: WeaponId | null = null;
   private stopReload = false;
   private grenadeCd = 0;
+  private meleeCd = 0;
+  private meleeNext: KnifeMove = 'stab';
   private fireHeldPrev = false;
   private hit: RayHit = { toi: 0, nx: 0, ny: 0, nz: 0, handle: 0 };
   private dir = new THREE.Vector3(); private right = new THREE.Vector3(); private up = new THREE.Vector3();
@@ -92,6 +95,8 @@ export class Arsenal {
     this.shotsFired = 0; this.shotsHit = 0; this.critHits = 0;
     this.current = 'carbine';
     this.state = 'drawing';
+    this.vm.knife.cancel();
+    this.meleeCd = 0;
     this.vm.equip('carbine', () => { this.state = 'ready'; });
     this.events.ammo();
   }
@@ -115,7 +120,7 @@ export class Arsenal {
       if (this.recoilPitch < 0.0005) { this.recoilPitch = 0; this.recoilYaw = 0; }
     }
 
-    this.ads = inp.isDown('ads') && this.state !== 'holstering' && this.state !== 'throwing' && !this.ctx.player.sliding;
+    this.ads = inp.isDown('ads') && this.state !== 'holstering' && this.state !== 'throwing' && this.state !== 'melee' && !this.ctx.player.sliding;
     if (!firingAllowed) return;
 
     // weapon select
@@ -127,7 +132,7 @@ export class Arsenal {
       const order: WeaponId[] = this.skylanceUnlocked ? ['carbine', 'shotgun', 'skylance'] : ['carbine', 'shotgun'];
       want = order[(order.indexOf(this.current) + 1) % order.length];
     }
-    if (want && want !== this.current && this.state !== 'holstering' && this.state !== 'throwing') this.swapTo(want);
+    if (want && want !== this.current && this.state !== 'holstering' && this.state !== 'throwing' && this.state !== 'melee') this.swapTo(want);
 
     // aim direction
     this.aim(yaw, pitch);
@@ -145,6 +150,10 @@ export class Arsenal {
     const fireHeld = inp.isDown('fire') || this.onTarget;
     const firePressed = inp.wasPressed('fire') || (this.onTarget && !this.fireHeldPrev);
     this.fireHeldPrev = fireHeld;
+
+    // karambit quick melee (V / R3 / knife button)
+    this.meleeCd -= dt;
+    if (inp.wasPressed('melee') && (this.state === 'ready' || this.state === 'reloading') && this.meleeCd <= 0 && this.vm.knife.available) this.melee();
 
     // grenade
     if (inp.wasPressed('grenade') && !this.grenadesLocked && this.grenades > 0 && this.state === 'ready' && this.grenadeCd <= 0) this.throwGrenade();
@@ -455,6 +464,56 @@ export class Arsenal {
         });
       },
     });
+  }
+
+  /**
+   * Quick melee with the karambit: the weapon drops, the glove hands stab (or slash on the next
+   * press), a short fan of rays checks 2.3 m ahead at the hit frame, then the weapon comes back.
+   */
+  private melee(): void {
+    if (this.state === 'reloading') { this.vm.stop(); this.reloadProgress = 0; }
+    this.state = 'melee';
+    this.meleeCd = MELEE.cooldown;
+    const move: KnifeMove = this.meleeNext;
+    this.meleeNext = move === 'stab' ? 'slash' : 'stab';
+    this.vm.play('holster', {
+      duration: 0.1,
+      onEnd: () => {
+        if (this.state !== 'melee') return;
+        this.vm.setWeaponVisible(false);
+        this.ctx.audio.play('knife_swing', 'weapons', 0.8);
+        const ok = this.vm.knife.attack(move, MELEE.speed, () => this.meleeHit(), () => {
+          if (this.state !== 'melee') return;
+          this.state = 'drawing';
+          this.vm.equip(this.current, () => { this.state = 'ready'; this.cooldown = 0; });
+        });
+        if (!ok) { this.state = 'drawing'; this.vm.equip(this.current, () => { this.state = 'ready'; }); }
+      },
+    });
+  }
+
+  private meleeHit(): void {
+    const c = this.ctx, pl = c.player;
+    const ex = pl.x, ey = pl.y + pl.eye, ez = pl.z;
+    for (const [dy, dp] of MELEE.fan) {
+      this.aim(pl.yaw + dy, pl.pitch + dp);
+      if (!c.physics.rayHit(ex, ey, ez, this.dir.x, this.dir.y, this.dir.z, MELEE.reach, GROUP_WORLD | GROUP_ENEMY, this.hit, pl.body)) continue;
+      const hx = ex + this.dir.x * this.hit.toi, hy = ey + this.dir.y * this.hit.toi, hz = ez + this.dir.z * this.hit.toi;
+      const t = c.hits.get(this.hit.handle);
+      if (!t) {
+        // the blade strikes a wall: a spark and a scrape, nothing else
+        c.fx.impact(hx, hy, hz, this.hit.nx, this.hit.ny, this.hit.nz, 'metal', false);
+        c.audio.play('click', 'weapons', 0.6);
+        return;
+      }
+      if (!t.target.alive) continue;
+      const r = t.target.damage(MELEE.damage * c.mods.damage, t.part, 'melee', this.dir.x, this.dir.y, this.dir.z, true);
+      c.fx.impact(hx, hy, hz, this.hit.nx, this.hit.ny, this.hit.nz, r.surface, false);
+      c.audio.play('knife_hit', 'weapons', 0.9);
+      if (r.killed) c.onKill(t.target, r.crit, 'bullet');
+      this.events.hitMarker(r.blocked ? 'block' : r.killed ? 'kill' : r.crit ? 'crit' : 'hit');
+      return;
+    }
   }
 
   private launch(ex: number, ey: number, ez: number, yaw: number, pitch: number): void {

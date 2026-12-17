@@ -70,3 +70,18 @@ GLB replacements plug in through `src/world/AssetRegistry.ts`.
 |---|---|---|
 | Customuse | 0 | 0 |
 | Higgsfield | 0 | 0 |
+
+## Imported models (supplied by SD Genesis, 2026-12-15)
+
+| Model | File supplied | Used for | Processing |
+|---|---|---|---|
+| US special forces soldier | `us_military_special_forces_soldier.glb` (Sketchfab export) | TROOPER / RUSHER / GUNNER bodies (`src/assets/models/soldier.glb`) | 500,000 → 12,000 triangles with meshoptimizer; textures 1024/512 JPEG; auto-rigged to the game's 17-bone enemy skeleton (geodesic skin weights, `tools/asset-pipeline/soldier_rig.py`) |
+| Gloved hands + karambit ("KARMA CS2" pack) | `karma--carambit.zip` → `KARMA_ CARAMBİT.glb` | First-person hands on every weapon (`combat/vm-hands.ts`) and the karambit quick melee (`combat/knife.ts`, its own CS2_Heavy_Stab / CS2_Slash_Inward clips) | used as supplied |
+
+**Licence check needed before a public or paid release.** Neither file carried a licence. Sketchfab
+models usually need an attribution line (CC-BY) or a paid licence, and the hands/karambit pack is named
+after Counter-Strike 2 — if it was extracted from the game it is Valve's property and cannot ship in a
+commercial product. Replace or license both before publishing; the game falls back to its code-built
+models with `?models=0` or by removing the two files from `src/assets/models/`.
+
+Decimation library: meshoptimizer (MIT, https://github.com/zeux/meshoptimizer), used offline only.

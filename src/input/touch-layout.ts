@@ -1,7 +1,7 @@
 // Pure layout for the touch buttons (no DOM) so it can be unit-tested for overlaps.
 import type { Action } from './actions';
 
-export type TouchButtonId = 'fire' | 'ads' | 'jump' | 'slide' | 'reload' | 'swap' | 'grenade' | 'fury' | 'pause' | 'settings';
+export type TouchButtonId = 'fire' | 'ads' | 'jump' | 'slide' | 'reload' | 'swap' | 'grenade' | 'fury' | 'melee' | 'pause' | 'settings';
 
 export interface ButtonRect { id: TouchButtonId; action: Action | null; label: string; x: number; y: number; size: number }
 export interface Insets { top: number; right: number; bottom: number; left: number }
@@ -20,6 +20,7 @@ const MARGIN = 14;
  *             [fury ][swap ]
  *   [grenade][reload][ ads ]
  *   [slide][jump]   [  FIRE  ]
+ *   (knife one arc further out, above slide)
  *
  * If the requested scale does not fit the viewport height or would cross into the
  * joystick zone, the scale is reduced (never below the 56 px minimum).
@@ -46,17 +47,20 @@ function place(viewW: number, viewH: number, inset: Insets, scale: number, leftZ
   // so every button sits a thumb's sweep from FIRE
   const fx = right - F / 2, fy = bottom - F / 2;
   b.push({ id: 'fire', action: 'fire', label: 'FIRE', x: fx - F / 2, y: fy - F / 2, size: F });
-  const ring = (ids: [TouchButtonId, Action][], r: number) => {
+  const ring = (ids: [TouchButtonId, Action][], r: number, start = 0) => {
     const step = 2 * Math.asin(Math.min(1, (S + GAP + 2) / (2 * r)));
     ids.forEach(([id, action], i) => {
-      const a = Math.PI - i * step;
+      const a = Math.PI - start - i * step;
       const cx = fx + Math.cos(a) * r, cy = fy - Math.sin(a) * r;
       b.push({ id, action, label: id.toUpperCase(), x: cx - S / 2, y: cy - S / 2, size: S });
     });
   };
   const r1 = F / 2 + GAP + S / 2 + 2;
   ring([['jump', 'jump'], ['reload', 'reload'], ['ads', 'ads']], r1);
-  ring([['slide', 'slide'], ['grenade', 'grenade'], ['swap', 'swap'], ['fury', 'fury']], r1 + S + GAP + 2);
+  const r2 = r1 + S + GAP + 2;
+  ring([['slide', 'slide'], ['grenade', 'grenade'], ['swap', 'swap'], ['fury', 'fury']], r2);
+  // knife: one step further out, just above 9 o'clock (between slide and grenade, a short reach)
+  ring([['melee', 'melee']], r2 + S + GAP + 2, 0.32);
   b.push({ id: 'pause', action: 'pause', label: 'II', x: right - S, y: top, size: S });
   b.push({ id: 'settings', action: null, label: '⚙', x: right - 2 * S - GAP, y: top, size: S });
   return { buttons: b, scale: S / BASE, leftZoneWidth, joystickRadius: Math.round(58 * Math.max(1, scale)) };

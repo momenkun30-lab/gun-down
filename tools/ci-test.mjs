@@ -251,6 +251,37 @@ arMenu.lang === 'ar' && /[؀-ۿ]/.test(arMenu.solo ?? '') ? pass('arabicMenu', a
 log(`stage 3 errors: ${s3.errors.length}`, s3.errors.slice(0, 6).join(' | '));
 s3.errors.length ? fail('stage3Errors', s3.errors.slice(0, 3).join(' | ')) : pass('stage3Errors');
 
+
+// -------------------------------------------------------------- imported models (GLB soldier, glove hands, karambit)
+log('## Imported models');
+const am = await open({ viewport: { width: 1280, height: 720 } }, '#debug');
+await am.page.waitForTimeout(1500);
+const a0 = await am.page.evaluate(() => window.__gd.assets());
+log('assets', JSON.stringify(a0));
+a0.soldier && a0.hands && a0.knife && ['carbine', 'shotgun', 'skylance', 'frag'].every(w => a0.gloves.includes(w)) ? pass('glbLoaded', `gloves on ${a0.gloves.join(', ')}`) : fail('glbLoaded', JSON.stringify(a0));
+await am.page.evaluate(() => { window.__gd.god?.(true); window.__gd.spawnInFront('trooper', 3.2); window.__gd.spawnInFront('gunner', 5.5); });
+await am.page.waitForTimeout(2500);
+const a1 = await am.page.evaluate(() => window.__gd.assets());
+await am.page.screenshot({ path: `${OUT}/glb-soldiers.png` });
+log('enemy rigs', JSON.stringify(a1.enemyRigs));
+a1.enemyRigs.length && a1.enemyRigs.every(r => r === 'model') ? pass('glbSoldier', `${a1.enemyRigs.length} soldiers on the imported body`) : fail('glbSoldier', JSON.stringify(a1.enemyRigs));
+await am.page.evaluate(() => window.__gd.killAll());
+await am.page.waitForTimeout(800);
+for (const w of ['weapon2', 'weapon1']) { await am.page.evaluate(k => window.__gd.press(k), w); await am.page.waitForTimeout(1500); await am.page.screenshot({ path: `${OUT}/hands-${w === 'weapon1' ? 'carbine' : 'shotgun'}.png` }); }
+log('## Karambit melee');
+const target = await am.page.evaluate(() => window.__gd.spawnInFront('trooper', 1.5));
+await am.page.waitForTimeout(300);
+await am.page.evaluate(() => window.__gd.press('melee'));
+await am.page.waitForTimeout(450);
+await am.page.screenshot({ path: `${OUT}/knife-stab.png` });
+const meleeRes = await until(am.page, i => { const e = window.__gd.enemy(i); return e && (!e.alive || e.hp < 100) ? e : null; }, target?.index, 15000, 250);
+const meleeAfter = await am.page.evaluate(i => window.__gd.enemy(i), target?.index);
+const back = await until(am.page, () => window.__gd.assets().meleeState === 'ready', null, 15000, 250);
+log('target', JSON.stringify(target), 'after melee', JSON.stringify(meleeAfter), 'weapon back', !!back);
+meleeRes && back ? pass('melee', `trooper ${target.hp} hp -> ${meleeAfter.alive ? meleeAfter.hp + ' hp' : 'down'}, weapon redrawn`) : fail('melee', `target ${JSON.stringify(target)} after ${JSON.stringify(meleeAfter)} back ${!!back}`);
+log(`imported-model page errors: ${am.errors.length}`, am.errors.slice(0, 5).join(' | '));
+am.errors.length ? fail('modelErrors', am.errors.slice(0, 3).join(' | ')) : pass('modelErrors');
+
 // -------------------------------------------------------------- co-op: two pages, one browser
 log('## Co-op (two pages, WebRTC on the local machine)');
 const hostP = await open({ viewport: { width: 960, height: 540 } }, '?debug=1&autostart=0');

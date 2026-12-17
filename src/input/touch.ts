@@ -14,7 +14,7 @@ const TOUCH_KEYS: Partial<Record<string, I18nKey>> = {
   swap: 'btn.swap', grenade: 'btn.grenade', fury: 'btn.fury',
 };
 // stage 2: everything but FURY (stage 3) is live
-const ACTIVE = new Set(['fire', 'ads', 'jump', 'slide', 'reload', 'swap', 'grenade', 'fury', 'pause', 'settings']);
+const ACTIVE = new Set(['fire', 'ads', 'jump', 'slide', 'reload', 'swap', 'grenade', 'fury', 'melee', 'pause', 'settings']);
 
 type Finger =
   | { kind: 'joy'; ox: number; oy: number }

@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import type { CoverPoint } from '../world/layout-types';
 import type { DamageKind, HitPart, ImpactSurface } from '../combat/types';
 import { Enemy, type EnemyHost } from './enemy';
-import { createSoldierRig, setFlash, setTell, SOLDIER_HEIGHT, soldierClips, type SoldierRig, type SoldierType } from './soldier-rig';
+import { clipsFor, createSoldierRig, setFlash, setTell, SOLDIER_HEIGHT, type SoldierRig, type SoldierType } from './soldier-rig';
 
 type AI = 'approach' | 'toCover' | 'cover' | 'aimUp' | 'burst' | 'rush' | 'blastTell' | 'blast' | 'suppressTell' | 'suppress' | 'reposition' | 'dead';
 
@@ -18,7 +18,6 @@ const STATS: Record<SoldierType, { hp: number; run: number; walk: number }> = {
   gunner: { hp: 350, run: 2.2, walk: 1.6 },
 };
 
-const clipCache = new Map<number, Record<string, THREE.AnimationClip>>();
 
 /** Clip names in a fixed order (co-op sends the index). */
 const ANIMS = ['aim_idle', 'advance_fire', 'retreat_fire', 'strafe_l', 'strafe_r', 'run', 'crouch_move', 'crouch_idle', 'hit', 'death_a', 'death_b', 'death_blast'];
@@ -60,8 +59,7 @@ export class Soldier extends Enemy {
     this.radius = type === 'gunner' ? 0.5 : 0.4;
     this.rig = createSoldierRig(type, host.ctx.shadows);
     this.object.add(this.rig.mesh);
-    let clips = clipCache.get(this.rig.scale);
-    if (!clips) { clips = soldierClips(this.rig.scale); clipCache.set(this.rig.scale, clips); }
+    const clips = clipsFor(this.rig);
     this.mixer = new THREE.AnimationMixer(this.rig.mesh);
     for (const [n, c] of Object.entries(clips)) {
       const a = this.mixer.clipAction(c);
@@ -128,8 +126,21 @@ export class Soldier extends Enemy {
     const engaged = this.ai !== 'toCover' && this.ai !== 'rush' || this.dist < 12;
     this.aimYaw += ((engaged ? THREE.MathUtils.clamp(yaw, -0.9, 0.9) : 0) - this.aimYaw) * Math.min(1, dt * 6);
     this.aimPitch += ((engaged ? THREE.MathUtils.clamp(pitch, -0.6, 0.6) : 0) - this.aimPitch) * Math.min(1, dt * 6);
-    if (this.headCol) { this.headT.y = this.aimHeight - 0.17; this.headCol.setTranslationWrtParent(this.headT); }
+    if (this.headCol) { this.placeHead(); this.headCol.setTranslationWrtParent(this.headT); }
     this.syncBody();
+  }
+
+  /** Headshot ball on the animated head (crouch, lean, flinch), in the body's local frame. */
+  private placeHead(): void {
+    const head = this.rig.bones.get('Head')!;
+    if (this.t < 0.15 && this.anim === 'aim_idle' || !head.parent) { this.headT.x = 0; this.headT.y = this.aimHeight - 0.17; this.headT.z = 0.02; return; }
+    head.localToWorld(this.tmpV.set(0, 0.085, 0.02)); // skull centre above the head joint (matrices from the last drawn frame)
+    const dx = this.tmpV.x - this.x, dy = this.tmpV.y - this.y, dz = this.tmpV.z - this.z;
+    const c = Math.cos(this.heading), s = Math.sin(this.heading);
+    const lx = dx * c - dz * s, lz = dx * s + dz * c;
+    // stay sane if a pose ever throws the bone far off (never leave the body capsule's reach)
+    if (Math.abs(lx) > 0.8 || Math.abs(lz) > 0.8 || dy < 0.3 || dy > this.height + 0.3) { this.headT.x = 0; this.headT.y = this.aimHeight - 0.17; this.headT.z = 0.02; return; }
+    this.headT.x = lx; this.headT.y = dy; this.headT.z = lz;
   }
 
   private releaseToken(): void { if (this.hasToken) { this.host.ctx.tokens.release(this); this.hasToken = false; } }

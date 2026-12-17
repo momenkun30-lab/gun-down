@@ -10,6 +10,7 @@ const BUTTON_ACTIONS: [number, Action][] = [
   [3, 'swap'],      // Y / Triangle
   [4, 'grenade'],   // LB
   [5, 'fury'],      // RB
+  [11, 'melee'],    // R3
   [6, 'ads'],       // LT (also read as analog)
   [7, 'fire'],      // RT
   [9, 'pause'],     // Start / Options

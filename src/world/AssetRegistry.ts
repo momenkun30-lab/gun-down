@@ -1,5 +1,7 @@
 // Asset registry: one place that lists every model in the game, what builds it today
-// (procedural code) and the optional GLB file that replaces it later.
+// (procedural code), the imported model shipped with the game (`embedded`, see world/models.ts:
+// the soldier for TROOPER / RUSHER / GUNNER, the gloved hands for every weapon and the karambit)
+// and the optional GLB file that replaces it later.
 //
 // To swap in a finished model: put the .glb under public/models/ and set its `glb` path here.
 // Nothing else changes. Procedural meshes stay as the fallback, so a missing or broken GLB
@@ -11,6 +13,7 @@
 //  - weapons (first person): barrel along -Z, grip at the origin, metres.
 //  - aircraft / machines: facing +Z, centred, metres. Weak points stay code-side (named anchors kept).
 import * as THREE from 'three';
+import type { ModelKey } from './models';
 
 export type AssetKind = 'character' | 'enemy' | 'aircraft' | 'boss' | 'weapon' | 'prop';
 
@@ -22,12 +25,14 @@ export interface AssetEntry {
   glb: string | null;
   /** Reference sheet it follows. */
   ref?: string;
+  /** Imported model shipped inside the bundle (src/assets/models), used instead of the builder. */
+  embedded?: ModelKey;
 }
 
 export const ASSETS = {
-  trooper:   { kind: 'enemy', builder: 'enemies/soldier-rig.ts createSoldierRig("trooper")', glb: null, ref: 'docs/ref-stage2/trooper.jpg' },
-  rusher:    { kind: 'enemy', builder: 'enemies/soldier-rig.ts createSoldierRig("rusher")', glb: null, ref: 'docs/ref-stage2/rusher.jpg' },
-  gunner:    { kind: 'enemy', builder: 'enemies/soldier-rig.ts createSoldierRig("gunner")', glb: null, ref: 'docs/ref-stage2/gunner.jpg' },
+  trooper:   { kind: 'enemy', builder: 'enemies/soldier-rig.ts createSoldierRig("trooper")', glb: null, ref: 'docs/ref-stage2/trooper.jpg', embedded: 'soldier' },
+  rusher:    { kind: 'enemy', builder: 'enemies/soldier-rig.ts createSoldierRig("rusher")', glb: null, ref: 'docs/ref-stage2/rusher.jpg', embedded: 'soldier' },
+  gunner:    { kind: 'enemy', builder: 'enemies/soldier-rig.ts createSoldierRig("gunner")', glb: null, ref: 'docs/ref-stage2/gunner.jpg', embedded: 'soldier' },
   partner:   { kind: 'character', builder: 'net/avatar.ts Avatar (trooper rig, cyan tint)', glb: null },
   bulwark:   { kind: 'enemy', builder: 'enemies/machines.ts Bulwark', glb: null, ref: 'docs/ref-stage2/bulwark.jpg' },
   lobber:    { kind: 'enemy', builder: 'enemies/machines.ts Lobber', glb: null, ref: 'docs/ref-stage2/lobber.jpg' },
@@ -41,7 +46,8 @@ export const ASSETS = {
   shotgun:   { kind: 'weapon', builder: 'combat/vm-models.ts buildShotgun', glb: null, ref: 'docs/ref-stage2/shotgun.jpg' },
   skylance:  { kind: 'weapon', builder: 'combat/vm-models.ts buildSkylance', glb: null },
   grenade:   { kind: 'weapon', builder: 'combat/vm-models.ts buildGrenadeMesh', glb: null, ref: 'docs/ref-stage2/grenade.jpg' },
-  arms:      { kind: 'weapon', builder: 'combat/vm-models.ts (arms in each weapon rig)', glb: null, ref: 'docs/ref-stage2/arms.jpg' },
+  arms:      { kind: 'weapon', builder: 'combat/vm-models.ts (arms in each weapon rig); GLB gloves fitted by combat/vm-hands.ts', glb: null, ref: 'docs/ref-stage2/arms.jpg', embedded: 'hands' },
+  karambit:  { kind: 'weapon', builder: 'combat/knife.ts KnifeRig (quick melee, GLB clips)', glb: null, embedded: 'hands' },
 } satisfies Record<string, AssetEntry>;
 
 export type AssetId = keyof typeof ASSETS;

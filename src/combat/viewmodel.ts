@@ -5,6 +5,8 @@
 // world FOV (60–110) or aspect ratio (4:3–21:9).
 import * as THREE from 'three';
 import { swapWhenReady } from '../world/AssetRegistry';
+import { attachGloveHands, gloveIndexTip } from './vm-hands';
+import { KnifeRig } from './knife';
 import { buildCarbine, buildFragRig, buildMuzzleFlash, buildShotgun, buildSkylance, INDEX_TIP, ringInHandR } from './vm-models';
 import { carbineClips, type ClipDef, type ClipEvent, fragClips, shotgunClips, skylanceClips } from './vm-clips';
 import { WEAPONS } from './weapon-defs';
@@ -59,6 +61,8 @@ export class ViewModel {
   readonly scene = new THREE.Scene();
   readonly camera: THREE.PerspectiveCamera;
   readonly slots = new Map<SlotId, ViewModelSlot>();
+  /** Karambit quick-melee hands (GLB), parented to the view-model camera. */
+  readonly knife: KnifeRig;
   current: ViewModelSlot | null = null;
   private playing: Playing | null = null;
   private overlay: Playing | null = null;
@@ -88,6 +92,7 @@ export class ViewModel {
   constructor() {
     this.camera = new THREE.PerspectiveCamera(VM_FOV, 1, 0.01, 4);
     this.scene.add(this.camera, this.sun, this.sun.target, this.hemi);
+    this.knife = new KnifeRig(this.camera);
     for (const [id, build, clips] of [
       ['carbine', buildCarbine, (r: THREE.Object3D) => carbineClips(r, WEAPONS.carbine.reloadTactical, WEAPONS.carbine.reloadEmpty, WEAPONS.carbine.drawTime, WEAPONS.carbine.holsterTime)],
       ['shotgun', buildShotgun, (r: THREE.Object3D) => shotgunClips(r, WEAPONS.shotgun.reloadStart, WEAPONS.shotgun.reloadShell, WEAPONS.shotgun.reloadEnd, 60 / WEAPONS.shotgun.rpm, WEAPONS.shotgun.drawTime, WEAPONS.shotgun.holsterTime)],
@@ -95,12 +100,18 @@ export class ViewModel {
       this.slots.set(id, this.makeSlot(id, build(), clips));
     }
     this.slots.set('skylance', this.makeSlot('skylance', buildSkylance(), r => skylanceClips(r, WEAPONS.skylance.reloadTactical, WEAPONS.skylance.drawTime, WEAPONS.skylance.holsterTime), new THREE.Vector3(0.2, -0.235, -0.42), 0.34)); // looks through the open sight frame from further back
-    this.slots.set('frag', this.makeSlot('frag', buildFragRig(HIP), r => fragClips(r, { ring: ringInHandR(), indexTip: INDEX_TIP })));
+    this.slots.set('frag', this.makeSlot('frag', buildFragRig(HIP), r => {
+      // with the glove hands the ring hooks onto the glove's own index tip
+      const tip = gloveIndexTip(r) ?? INDEX_TIP;
+      const held = r.getObjectByName('pin_held'); if (held) held.position.copy(tip);
+      return fragClips(r, { ring: ringInHandR(), indexTip: tip });
+    }));
   }
 
   /** Builds a slot from any root with the named nodes and a clip map (code-built today, GLB later). */
   makeSlot(id: SlotId, root: THREE.Object3D, clipFactory: (r: THREE.Object3D) => Record<string, ClipDef>, hip: THREE.Vector3 = HIP, adsDist = 0.16): ViewModelSlot {
-    if (id === 'carbine' || id === 'shotgun' || id === 'skylance') swapWhenReady(id, root); // GLB replacement if registered
+    if (id === 'carbine' || id === 'shotgun' || id === 'skylance') swapWhenReady(id, root); // GLB weapon if registered
+    attachGloveHands(id, root); // GLB hands on every rig (procedural arms stay as the fallback)
     const get = (n: string) => root.getObjectByName(n) ?? null;
     const muzzle = get('muzzle')!, sight = get('sight')!, ejection = get('ejection')!, weapon = get('weapon')!;
     const flash = buildMuzzleFlash();
@@ -114,6 +125,9 @@ export class ViewModel {
     const slot: ViewModelSlot = { id, root, clips: clipFactory(root), mixer: new THREE.AnimationMixer(root), weapon, muzzle, sight, ejection, bolt: get('bolt'), flash, adsPos, hip };
     return slot;
   }
+
+  /** Hides / shows the equipped weapon (the knife takes the view for a moment). */
+  setWeaponVisible(on: boolean): void { if (this.current) this.current.root.visible = on; }
 
   setAspect(aspect: number): void { this.camera.aspect = aspect; this.camera.updateProjectionMatrix(); }
 
@@ -180,6 +194,7 @@ export class ViewModel {
   }
 
   update(dt: number, input: { lookYaw: number; lookPitch: number; speed: number; grounded: boolean; sprinting: boolean; ads: boolean; adsTime: number; crouched: boolean }): void {
+    this.knife.update(dt);
     const s = this.current;
     if (!s) return;
     // clips

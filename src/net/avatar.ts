@@ -3,7 +3,7 @@
 // aim pitch on the spine. On the host it is also a hitbox enemies can shoot (RemoteTarget).
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { createSoldierRig, soldierClips, withGlow, type SoldierRig } from '../enemies/soldier-rig';
+import { clipsFor, createSoldierRig, withGlow, type SoldierRig } from '../enemies/soldier-rig';
 import type { Physics } from '../world/physics';
 import { GROUP_PLAYER, groups } from '../world/physics';
 import type { Target } from '../combat/target';
@@ -25,13 +25,13 @@ export class Avatar {
   readonly cur: PartnerState = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, crouch: false, ads: false, downed: false, dead: false, weapon: 0, hp: 100, armour: 100 };
 
   constructor(scene: THREE.Scene, shadows: boolean) {
-    this.rig = createSoldierRig('trooper', shadows);
+    this.rig = createSoldierRig('trooper', shadows, true); // the partner keeps the code-built body, tinted, so it never reads as an enemy
     // friendly colours: the shared charcoal geometry tinted to sand / olive, visor glows cyan
     this.rig.material = withGlow(this.rig.material.clone() as THREE.MeshStandardMaterial);
     this.rig.material.color.setRGB(2.3, 2.05, 1.5);
     this.rig.mesh.material = this.rig.material;
     this.object.add(this.rig.mesh);
-    const clips = soldierClips(this.rig.scale);
+    const clips = clipsFor(this.rig);
     this.mixer = new THREE.AnimationMixer(this.rig.mesh);
     for (const [n, c] of Object.entries(clips)) {
       const a = this.mixer.clipAction(c);

@@ -1,5 +1,6 @@
 // GUN DOWN entry: studio intro, main menu, solo and Wi-Fi co-op missions on Airbase KESTREL
 // (10-wave ASSAULT with the SKYBREAKER boss), HEAT / FURY / field upgrades, results.
+import { preloadModels } from './world/models';
 import * as THREE from 'three';
 import layoutJson from './world/kestrel-layout.json';
 import type { WorldLayout } from './world/layout-types';
@@ -69,6 +70,7 @@ async function boot(): Promise<void> {
   const uiRoot = document.getElementById('ui-root')!;
   const settings = new SettingsStore();
   setLang(detectLang(settings.value.lang));
+  const modelsReady = preloadModels(); // GLB soldier and hands parse while the engine boots
   const overlays = new Overlays(uiRoot);
   document.getElementById('preload')?.remove();
   const touchMode = FORCE_TOUCH || isTouchDevice();
@@ -126,6 +128,7 @@ async function boot(): Promise<void> {
 
   // ---------------------------------------------------------------- player + input
   overlays.progress(0.7, t('boot.weapons'));
+  await modelsReady;
   const input = new ActionLayer();
   const player = new Player(physics, input, settings, layout.playerSpawn.pos, layout.playerSpawn.yaw);
   const rig = new CameraRig(camera, player, settings);

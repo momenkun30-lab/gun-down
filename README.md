@@ -92,3 +92,14 @@ Brief: `docs/stage-3-brief.txt`.
 Debug (`?debug=1&autostart=0`): `__gd.mission()`, `wave(n)`, `director()`, `heat()`, `fillFury()`,
 `pickCard(i)`, `boss()`, `hurtBoss()`, `unlockSkylance()`, `lockState()`, `aimAtAir()`, `end(win)`, `menu()`,
 `coopHost()` / `coopJoin(offer)` / `coopAccept(answer)` / `coopState()`.
+
+
+## Imported models
+- **Enemies** (TROOPER, RUSHER, GUNNER) use the supplied special-forces soldier, cut to 12k triangles and
+  rigged to the enemy skeleton, so every code-authored clip (aim, run, cover, flinch, deaths) drives it.
+  The rusher is tinted darker and the gunner olive and larger. The headshot ball follows the animated head.
+- **Hands**: the gloved hands ride on every weapon's arm nodes (recoil, ADS, reload and pump clips still
+  drive them). Grip poses per weapon live in `src/combat/vm-hands.ts` (fingers fitted so none enter the gun).
+- **Karambit** quick melee: **V** (keyboard), **R3** (gamepad), knife button (touch). Stab, then slash on the
+  next press; 160 damage, 2.3 m reach; the gun redraws after the attack.
+- `?models=0` turns the imported models off (code-built fallbacks) for comparison.

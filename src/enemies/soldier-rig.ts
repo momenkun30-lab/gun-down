@@ -5,6 +5,8 @@
 // hood and slit visor (RUSHER), shoulder plates and ammo backpack (GUNNER).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { model } from '../world/models';
 
 export type SoldierType = 'trooper' | 'rusher' | 'gunner';
 
@@ -235,6 +237,20 @@ export interface SoldierRig {
   muzzle: THREE.Object3D;
   material: THREE.MeshStandardMaterial;
   scale: number;
+  /** Clip scale and hip height for this body (the GLB body is scaled as a whole, so its clips are not). */
+  clipScale: number;
+  hipY: number;
+  /** 'model' = the imported GLB soldier, 'procedural' = the code-built fallback. */
+  source: 'model' | 'procedural';
+}
+
+const clipCache = new Map<string, Record<string, THREE.AnimationClip>>();
+/** Shared animation clips for a rig (one set per body proportion). */
+export function clipsFor(rig: SoldierRig): Record<string, THREE.AnimationClip> {
+  const key = `${rig.clipScale.toFixed(3)}:${rig.hipY.toFixed(3)}`;
+  let c = clipCache.get(key);
+  if (!c) { c = soldierClips(rig.clipScale, rig.hipY); clipCache.set(key, c); }
+  return c;
 }
 
 const baseMat = withGlow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.25 }), 1.6);
@@ -261,8 +277,10 @@ export function contactShadow(size: number, opacity = 0.55): THREE.Mesh {
   return m;
 }
 
-export function createSoldierRig(type: SoldierType, shadows: boolean): SoldierRig {
+export function createSoldierRig(type: SoldierType, shadows: boolean, procedural = false): SoldierRig {
   const scale = SOLDIER_HEIGHT[type] / 1.8;
+  const glb = procedural ? null : model('soldier');
+  if (glb) { const r = modelRig(type, shadows, glb, scale); if (r) return r; }
   const { root, map, list } = makeBones(scale);
   root.updateMatrixWorld(true);
   let geo = geoCache.get(type);
@@ -283,7 +301,76 @@ export function createSoldierRig(type: SoldierType, shadows: boolean): SoldierRi
   weapon.add(muzzle);
   map.get('RightHand')!.add(weapon);
   mesh.add(contactShadow(type === 'gunner' ? 1.25 : 1.0));
-  return { mesh, bones: map, weapon, muzzle, material, scale };
+  return { mesh, bones: map, weapon, muzzle, material, scale, clipScale: scale, hipY: OFFSET.Hips[1] * scale, source: 'procedural' };
+}
+
+// ------------------------------------------------------------------ imported GLB soldier
+
+/** Per-type look on the shared GLB body: the rusher darker, the gunner olive and bigger. */
+const MODEL_TINT: Record<SoldierType, number> = { trooper: 0xffffff, rusher: 0x9a9590, gunner: 0xc7cbb4 };
+
+/** Textured PBR material with the same hit flash / attack tell / rim light hooks as the procedural body. */
+function withFlashPBR<T extends THREE.MeshStandardMaterial>(m: T): T {
+  m.onBeforeCompile = (shader: THREE.WebGLProgramParametersWithUniforms) => {
+    shader.uniforms.uFlash = { value: 0 };
+    shader.uniforms.uTell = { value: 0 };
+    m.userData.shader = shader;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uFlash;\nuniform float uTell;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+float gdRim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
+totalEmissiveRadiance += vec3(uFlash) + vec3(0.62, 0.7, 0.8) * gdRim * 0.18 + vec3(1.0, 0.06, 0.03) * uTell * (0.25 + gdRim * 1.6);`);
+  };
+  m.customProgramCacheKey = () => 'soldierPBR';
+  return m;
+}
+
+const modelMats = new Map<SoldierType, THREE.MeshStandardMaterial>();
+function modelRig(type: SoldierType, shadows: boolean, glb: GLTF, scale: number): SoldierRig | null {
+  let src: THREE.SkinnedMesh | null = null;
+  glb.scene.traverse(o => { if ((o as THREE.SkinnedMesh).isSkinnedMesh && !src) src = o as THREE.SkinnedMesh; });
+  if (!src) return null;
+  const tpl = src as THREE.SkinnedMesh;
+  // a fresh skeleton with the game's bone names; rest offsets and bind matrices from the file
+  const byName = new Map(tpl.skeleton.bones.map((b, i) => [b.name, i] as const));
+  const map = new Map<BoneName, THREE.Bone>();
+  const list: THREE.Bone[] = [];
+  const inverses: THREE.Matrix4[] = [];
+  for (const n of BONES) {
+    const i = byName.get(n);
+    if (i === undefined) return null;
+    const b = new THREE.Bone();
+    b.name = n;
+    b.position.copy(tpl.skeleton.bones[i].position);
+    map.set(n, b); list.push(b); inverses.push(tpl.skeleton.boneInverses[i].clone());
+    const p = PARENT[n];
+    if (p) map.get(p)!.add(b);
+  }
+  let base = modelMats.get(type);
+  if (!base) {
+    base = (tpl.material as THREE.MeshStandardMaterial).clone();
+    base.color.setHex(MODEL_TINT[type]);
+    base.side = THREE.FrontSide;
+    modelMats.set(type, base);
+  }
+  const material = withFlashPBR(base.clone());
+  const mesh = new THREE.SkinnedMesh(tpl.geometry, material);
+  const root = map.get('Hips')!;
+  mesh.add(root);
+  mesh.updateMatrixWorld(true);
+  mesh.bind(new THREE.Skeleton(list, inverses), new THREE.Matrix4());
+  mesh.scale.setScalar(scale);
+  mesh.castShadow = shadows;
+  mesh.frustumCulled = false;
+  const wGeo = type === 'rusher' ? (shotgunGeo ??= gunGeometry('shotgun')) : type === 'gunner' ? (lmgGeo ??= gunGeometry('lmg')) : (rifleGeo ??= gunGeometry('rifle'));
+  const weapon = new THREE.Mesh(wGeo, gunMat);
+  weapon.castShadow = shadows;
+  const muzzle = new THREE.Object3D();
+  muzzle.position.set(0, 0.03, type === 'gunner' ? 0.82 : type === 'rusher' ? 0.62 : 0.7);
+  weapon.add(muzzle);
+  map.get('RightHand')!.add(weapon);
+  mesh.add(contactShadow(1.05));
+  return { mesh, bones: map, weapon, muzzle, material, scale, clipScale: 1, hipY: root.position.y, source: 'model' };
 }
 
 /** Enemy weapons (rifle = the VX-9 silhouette, also the player's carbine), pointing along +Z. */
@@ -319,7 +406,7 @@ function gunGeometry(kind: 'rifle' | 'shotgun' | 'lmg'): THREE.BufferGeometry {
 
 type Pose = Partial<Record<BoneName, [number, number, number]>>;
 
-function makeClip(name: string, duration: number, fps: number, fn: (t: number) => { pose: Pose; hipY?: number; hipZ?: number }, scale: number): THREE.AnimationClip {
+function makeClipBase(name: string, duration: number, fps: number, fn: (t: number) => { pose: Pose; hipY?: number; hipZ?: number }, scale: number, hipBase = OFFSET.Hips[1] * scale): THREE.AnimationClip {
   const n = Math.max(2, Math.round(duration * fps) + 1);
   const times: number[] = [];
   const quats = new Map<BoneName, number[]>();
@@ -337,7 +424,7 @@ function makeClip(name: string, duration: number, fps: number, fn: (t: number) =
       if (!arr) { arr = []; quats.set(b, arr); }
       arr.push(q.x, q.y, q.z, q.w);
     }
-    hip.push(0, OFFSET.Hips[1] * scale + hipY * scale, hipZ * scale);
+    hip.push(0, hipBase + hipY * scale, hipZ * scale);
   }
   const tracks: THREE.KeyframeTrack[] = [new THREE.VectorKeyframeTrack('Hips.position', times, hip)];
   for (const [b, arr] of quats) tracks.push(new THREE.QuaternionKeyframeTrack(`${b}.quaternion`, times, arr));
@@ -370,7 +457,8 @@ function legs(phase: number, amp: number, knee: number, side = 0): Pose {
 
 const merge = (...ps: Pose[]): Pose => Object.assign({}, ...ps);
 
-export function soldierClips(scale: number): Record<string, THREE.AnimationClip> {
+export function soldierClips(scale: number, hipBase = OFFSET.Hips[1] * scale): Record<string, THREE.AnimationClip> {
+  const makeClip = (name: string, d: number, fps: number, fn: (t: number) => { pose: Pose; hipY?: number; hipZ?: number }, sc: number) => makeClipBase(name, d, fps, fn, sc, hipBase);
   const T = Math.PI * 2;
   const clips: Record<string, THREE.AnimationClip> = {};
   const add = (c: THREE.AnimationClip) => { clips[c.name] = c; };

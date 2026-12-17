@@ -2,7 +2,7 @@
 // all write here; gameplay reads only from here and never touches a device.
 
 export const ACTIONS = [
-  'fire', 'ads', 'jump', 'sprint', 'slide', 'reload', 'grenade', 'fury',
+  'fire', 'ads', 'jump', 'sprint', 'slide', 'reload', 'grenade', 'fury', 'melee',
   'weapon1', 'weapon2', 'weapon3', 'swap', 'pause',
 ] as const;
 export type Action = (typeof ACTIONS)[number];

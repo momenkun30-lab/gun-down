@@ -1,6 +1,7 @@
 // ?debug=1 → window.__gd (read game state, inject actions without pointer lock),
 // FPS / draw-call overlay, lighting buttons, and an in-game benchmark (?bench=1).
 import type * as THREE from 'three';
+import { model } from '../world/models';
 import { ACTIONS, type Action, type ActionLayer, Source } from '../input/actions';
 import type { Player } from '../player/player';
 import type { Environment, LightingName } from '../world/environment';
@@ -152,6 +153,23 @@ export function installDebug(ctx: DebugContext, uiRoot: HTMLElement): void {
     },
     // ------------------------------------------------------------ combat test range
     spawn(type: EnemyType, count = 1, gateId?: string) { return cb.enemies.spawn(type, count, gateId); },
+    /** Which imported models are live: the GLB soldier on enemies, glove hands on the weapons, the knife. */
+    assets() {
+      const rigs = cb.enemies.enemies.map(e => (e as unknown as { rig?: { source?: string } }).rig?.source).filter(Boolean);
+      const gloves = [...cb.vm.slots.entries()].filter(([, s]) => !!s.root.getObjectByName('glove_hands')).map(([id]) => id);
+      return { soldier: !!model('soldier'), hands: !!model('hands'), enemyRigs: rigs, gloves, knife: cb.vm.knife.available, meleeState: cb.arsenal.state };
+    },
+    /** Put a soldier right in front of the player (melee tests). */
+    spawnInFront(type: EnemyType = 'trooper', dist = 1.6) {
+      const p = ctx.player, n = cb.enemies.enemies.length;
+      cb.enemies.spawn(type, 1);
+      const e = cb.enemies.enemies[n];
+      if (!e) return false;
+      const x = p.x - Math.sin(p.yaw) * dist, z = p.z - Math.cos(p.yaw) * dist;
+      e.netPlace(x, p.y, z, p.yaw + Math.PI, 0);
+      return { index: n, x: +x.toFixed(2), z: +z.toFixed(2), hp: e.hp };
+    },
+    enemy(i: number) { const e = cb.enemies.enemies[i]; return e ? { hp: +e.hp.toFixed(1), alive: e.alive, type: e.type } : null; },
     nearestGate() {
       let best = ctx.layout.spawnGates[0], bd = Infinity;
       for (const g of ctx.layout.spawnGates) { const d = Math.hypot(g.pos.x - ctx.player.x, g.pos.z - ctx.player.z); if (d < bd) { bd = d; best = g; } }
