@@ -203,6 +203,16 @@ export function installDebug(ctx: DebugContext, uiRoot: HTMLElement): void {
       ctx.game.director.begin(n);
     },
     drive(cmd: 'start' | 'state' | 'toVehicle' | 'skip' = 'state') { return ctx.game.drive[cmd](); },
+    /** Online rooms, lobby, chat (host / join / start / chat / state). */
+    get online() { return ctx.game.online; },
+    /** The online base and where the player stands. */
+    world() { return ctx.game.world(); },
+    /** Online vehicles (state / rig / to / aim / cam / spawnTarget). */
+    get pool() { return ctx.game.pool; },
+    /** Solo AI teammate (on / state). */
+    get bot() { return ctx.game.bot; },
+    /** Intro narration: which voice is available and what was handed to it. */
+    voice() { return ctx.game.voice(); },
     toBase(b: 1 | 2) { ctx.game.toBase(b); return ctx.game.base(); },
     models() { return ctx.game.models(); },
     /** Soldier animation states (mocap state machine). */

@@ -41,6 +41,14 @@ export class MountedWeapons {
   readonly outbox: FireEvent[] = [];
   /** Counters for tests. */
   stats = { mg: 0, rockets: 0, shells: 0, hits: 0, blasts: 0 };
+  /**
+   * Co-op: every effect and sound already reaches the partner through the effect stream, so a
+   * replayed shot only moves the gun and flies the rocket body (no second tracer, flash, sound or
+   * blast).
+   */
+  mirrored = false;
+  /** Co-op guest: its own rockets' blasts, for the host to apply (the guest's world is visual only). */
+  onBlast: ((x: number, y: number, z: number, radius: number, damage: number, scale: number) => void) | null = null;
 
   constructor(private ctx: CombatCtx, root: THREE.Object3D) {
     const rocketMat = new THREE.MeshStandardMaterial({ color: 0x5a5f55, roughness: 0.6, metalness: 0.4 });
@@ -93,6 +101,7 @@ export class MountedWeapons {
   remote(v: DriveVehicle, ev: FireEvent): void {
     const [, gun, ox, oy, oz, tx, ty, tz, pod] = ev;
     if (gun === 'mg') {
+      if (this.mirrored) { v.dushka.recoil = 1; return; }
       this.ctx.fx.tracer(ox, oy, oz, tx, ty, tz);
       this.d.set(tx - ox, ty - oy, tz - oz).normalize();
       this.ctx.fx.muzzle(ox, oy, oz, this.d.x, this.d.y, this.d.z, 1.3);
@@ -152,7 +161,10 @@ export class MountedWeapons {
     r.mesh.position.copy(r.p);
     r.mesh.lookAt(this.b.copy(r.p).add(r.v));
     this.d.copy(r.v).normalize();
-    if (kind === 'rocket') {
+    const quiet = !auth && this.mirrored;
+    if (kind === 'rocket' && quiet) { this.stats.rockets++; }
+    else if (kind === 'shell' && quiet) { this.stats.shells++; v.dushka.recoil = 1; }
+    else if (kind === 'rocket') {
       this.stats.rockets++;
       c.audio.play('rocket_whistle', 'weapons', 1, 0.95 + Math.random() * 0.1, r.p.x, r.p.y, r.p.z);
       for (let i = 0; i < 6; i++) c.fx.smokePuff(r.p.x - this.d.x * i * 0.4, r.p.y - this.d.y * i * 0.4, r.p.z - this.d.z * i * 0.4, 0.45);
@@ -186,6 +198,7 @@ export class MountedWeapons {
           r.v.copy(this.b).multiplyScalar(sp);
         } else r.v.setLength(sp);
         r.v.y -= 2.5 * dt;
+        // the trail is drawn on each phone (smoke puffs are not in the effect stream)
         if (Math.random() < 0.9) c.fx.smokePuff(r.p.x, r.p.y, r.p.z, 0.32);
         c.fx.firePuff(r.p.x, r.p.y, r.p.z, 0.14);
       } else {
@@ -213,8 +226,12 @@ export class MountedWeapons {
     const S = r.kind === 'rocket' ? ROCKET : SHELL;
     r.active = false; r.mesh.visible = false;
     this.stats.blasts++;
-    if (r.auth) c.explode(x, y, z, S.radius, S.damage, true, S.scale);
-    else { c.fx.explosion(x, y, z, S.scale); c.audio.play('explosion_big', 'world', 1, 1, x, y, z); }
+    if (r.auth) {
+      // the host (or a solo player) applies the blast; a guest hands it to the host, whose
+      // explosion comes back through the effect stream
+      if (c.visualOnly && this.onBlast) this.onBlast(x, y, z, S.radius, S.damage, S.scale);
+      else c.explode(x, y, z, S.radius, S.damage, true, S.scale);
+    } else if (!this.mirrored) { c.fx.explosion(x, y, z, S.scale); c.audio.play('explosion_big', 'world', 1, 1, x, y, z); }
   }
 
   clear(): void {

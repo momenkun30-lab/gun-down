@@ -152,9 +152,10 @@ export class OnlineRoom {
   }
 }
 
-/** Where a shared link points: this page when it is on the web, otherwise the public web build. */
+/** Where a shared link points: the public web build on GitHub Pages. */
 export function shareUrl(code: string): string {
-  const here = location.protocol.startsWith('http') && !/^(localhost|127\.|10\.|192\.168\.)/.test(location.hostname) ? location.origin + location.pathname : PUBLIC_WEB;
+  // the public web build, unless this page is that build (or another copy on GitHub Pages)
+  const here = location.hostname.endsWith('github.io') ? location.origin + location.pathname : PUBLIC_WEB;
   return `${here}?room=${encodeURIComponent(code)}`;
 }
 export const PUBLIC_WEB = 'https://momenkun30-lab.github.io/gun-down/';

@@ -476,6 +476,7 @@ async function boot(): Promise<void> {
     if (m === 'solo') { online = false; if (coop) { coop.dispose(); coop = null; } }
     applyOnline(online);
     showGameChat(!!coop);
+    motorPool.weapons.mirrored = !!coop;
     bot.enabled = m === 'solo' && botWanted;
     if (bot.enabled) bot.spawn(layout.playerSpawn.pos.x, layout.playerSpawn.pos.y, layout.playerSpawn.pos.z, layout.playerSpawn.yaw); else bot.hide();
     startGame();
@@ -738,6 +739,7 @@ async function boot(): Promise<void> {
     aim: (id, yaw, pitch) => { if ((vsT & 1) === 0) coop?.link.sendSnap('va', vIndex(id), +yaw.toFixed(3), +pitch.toFixed(3)); },
     fire: ev => { const e = ev.slice() as FireEvent; e[0] = vIndex(ev[0]); coop?.link.send('vfire', e); },
   };
+  motorPool.weapons.onBlast = (x, y, z, r, d, sc) => coop?.link.send('vblast', +x.toFixed(2), +y.toFixed(2), +z.toFixed(2), r, d, sc);
   const applyOnline = (on: boolean) => {
     if (on) {
       if (!expanse) { expanse = buildExpanse(shadows); scene.add(expanse.root); }
@@ -819,6 +821,7 @@ async function boot(): Promise<void> {
       case 'vseat': { const i = a[0] as number; motorPool.setPartner(i < 0 ? null : { id: vId(i), seat: a[1] as 'driver' | 'passenger' }); break; }
       case 'vs': { const [i, x, z, yaw, speed, steer] = a as number[]; motorPool.remoteState(vId(i), { x, z, yaw, speed, steer }); break; }
       case 'va': { const [i, yaw, pitch] = a as number[]; motorPool.remoteAim(vId(i), yaw, pitch); break; }
+      case 'vblast': { if (coop?.isHost) { const [x, y, z, r, d, sc] = a as number[]; realExplode(x, y, z, r, d, true, sc); } break; }
       case 'vfire': { const e = (a[0] as FireEvent).slice() as FireEvent; e[0] = vId(e[0]); if (e[0] >= 0) motorPool.remoteFire(e); break; }
     }
   };
@@ -1176,7 +1179,7 @@ async function boot(): Promise<void> {
           const enemyGuns = list.filter(e => ['trooper', 'rusher'].includes(e.type)).map(e => !!(e as unknown as { rig?: { weapon: THREE.Object3D } }).rig?.weapon.children.some(c => c.name.startsWith('glb_')));
           return { slots, air, tanks, enemyGuns, fireballs: fx.fireballs.activeCount, crate: !!pickups.root.getObjectByName('supply_crate_glb') };
         },
-        gfx: () => ({ geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, heapMB: Math.round(((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1048576), tier: tier.tier, shadows: renderer.shadowMap.enabled, shadowMap: tier.shadowMapSize, far: camera.far, dpr: +renderer.getPixelRatio().toFixed(2), antialias: tier.antialias, particles: particleDensity(tier.tier), dust: tier.dustCount, haze: tier.haze, shadowType: renderer.shadowMap.type, toneMapping: renderer.toneMapping === THREE.ACESFilmicToneMapping ? 'ACES' : String(renderer.toneMapping), envMap: !!scene.environment }),
+        gfx: () => ({ geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, heapMB: Math.round(((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1048576), tier: tier.tier, shadows: renderer.shadowMap.enabled, shadowMap: tier.shadowMapSize, far: camera.far, dpr: +renderer.getPixelRatio().toFixed(2), antialias: tier.antialias, particles: particleDensity(tier.tier), dust: tier.dustCount, haze: tier.haze, shadowType: (['Basic', 'PCF', 'PCFSoft', 'VSM'] as const)[renderer.shadowMap.type] ?? String(renderer.shadowMap.type), toneMapping: renderer.toneMapping === THREE.ACESFilmicToneMapping ? 'ACES' : String(renderer.toneMapping), envMap: !!scene.environment }),
         /** What the melee ray would hit straight ahead (world collider id, enemy type, distance). */
         probe: (dist = 3) => {
           const hit: RayHit = { toi: 0, nx: 0, ny: 0, nz: 0, handle: -1 };
