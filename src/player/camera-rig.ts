@@ -75,10 +75,18 @@ export class CameraRig {
     const shx = sh ? (Math.sin(tt * 47) + Math.sin(tt * 83)) * 0.012 * sh : 0;
     const shy = sh ? (Math.sin(tt * 53) + Math.sin(tt * 71)) * 0.012 * sh : 0;
     // blast jolt springs
+    // (semi-implicit, in steps of at most 1/120 s: a long frame on a slow phone must not let the
+    // springs blow up and spin the view)
     const jk = 90, jd = 11;
-    this.jyv += (-jk * this.jy - jd * this.jyv) * dt; this.jy += this.jyv * dt;
-    this.jpv += (-jk * this.jp - jd * this.jpv) * dt; this.jp += this.jpv * dt;
-    this.jrv += (-jk * this.jr - jd * this.jrv) * dt; this.jr += this.jrv * dt;
+    for (let left = Math.min(dt, 0.25); left > 1e-6;) {
+      const h = Math.min(left, 1 / 120); left -= h;
+      this.jyv += (-jk * this.jy - jd * this.jyv) * h; this.jy += this.jyv * h;
+      this.jpv += (-jk * this.jp - jd * this.jpv) * h; this.jp += this.jpv * h;
+      this.jrv += (-jk * this.jr - jd * this.jrv) * h; this.jr += this.jrv * h;
+    }
+    const cl = (v: number) => (Number.isFinite(v) ? Math.max(-0.35, Math.min(0.35, v)) : 0);
+    this.jy = cl(this.jy); this.jp = cl(this.jp); this.jr = cl(this.jr);
+    if (!Number.isFinite(this.jyv + this.jpv + this.jrv)) this.jyv = this.jpv = this.jrv = 0;
     this.euler.set(p.pitch + shx + this.jp, p.yaw + shy + this.jy, this.roll + this.jr, 'YXZ');
     this.camera.quaternion.setFromEuler(this.euler);
     // settings.fov is vertical; cap horizontal FOV at 106° on very wide phone screens
