@@ -188,9 +188,13 @@ cardsOpen && picked && cardsClosed ? pass('cards') : fail('cards', `open ${!!car
 
 log('## Stage 3: HEAT and FURY');
 await s3.page.evaluate(() => window.__gd.fillFury());
-await s3.page.evaluate(() => window.__gd.press('fury'));
-await s3.page.waitForTimeout(400);
-const fury = await s3.page.evaluate(() => window.__gd.heat());
+// a short tap can fall between two ticks when software rendering drops to a few fps: retry
+let fury = null;
+for (let i = 0; i < 3 && !fury?.furyActive; i++) {
+  await s3.page.evaluate(() => window.__gd.press('fury', 300));
+  await s3.page.waitForTimeout(700);
+  fury = await s3.page.evaluate(() => window.__gd.heat());
+}
 log('heat', JSON.stringify(fury));
 await s3.page.screenshot({ path: `${OUT}/s3-fury.png` });
 fury.furyActive ? pass('fury', JSON.stringify(fury)) : fail('fury', JSON.stringify(fury));
@@ -323,8 +327,8 @@ for (const [key, id] of [['weapon2', 'shotgun'], ['weapon1', 'carbine']]) {
   const sw = await until(S, i => { const c = window.__gd.combat(); return c.weapon === i && c.state === 'ready' ? c : null; }, id, 15000, 200);
   const before = await S.evaluate(() => window.__gd.combat());
   await S.evaluate(() => window.__gd.hold('fire', true));
-  let peakRecoil = 0;
-  for (let i = 0; i < 6; i++) { await S.waitForTimeout(150); peakRecoil = Math.max(peakRecoil, (await S.evaluate(() => window.__gd.combat())).recoil); }
+  // recoil peaks for a moment after each shot: watch every frame for a second
+  const peakRecoil = await S.evaluate(() => new Promise(res => { let m = 0; const t0 = performance.now(); const f = () => { m = Math.max(m, window.__gd.combat().recoil); if (performance.now() - t0 < 1200) requestAnimationFrame(f); else res(m); }; requestAnimationFrame(f); }));
   await S.evaluate(() => window.__gd.release('fire'));
   await S.waitForTimeout(600);
   const after = await S.evaluate(() => window.__gd.combat());
