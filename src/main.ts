@@ -719,7 +719,10 @@ async function boot(): Promise<void> {
     params.delete('room');
     try { history.replaceState(null, '', location.pathname + (params.toString() ? `?${params}` : '') + location.hash); } catch { /* ignore */ }
     menu.close(); onlineScreen.open(); onlineScreen.showJoin(code);
-    joinRoom(code);
+    onlineScreen.setStatus(t('online.connecting'));
+    // the page may still be loading models right after opening the link: join once it is quiet
+    const go = () => joinRoom(code);
+    setTimeout(() => { const ric = (window as unknown as { requestIdleCallback?: (f: () => void, o: object) => void }).requestIdleCallback; if (ric) ric(go, { timeout: 6000 }); else go(); }, 1500);
   };
 
   // ---------------------------------------------------------------- the online base: 3 km² expanse and the motor pool

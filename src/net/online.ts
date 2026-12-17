@@ -69,7 +69,7 @@ class MqttRelay implements Relay {
   }
 
   /** Connects and subscribes to `addr`; rejects if the broker cannot be reached in time. */
-  static open(url: string, addr: string, timeoutMs = 20000): Promise<MqttRelay> {
+  static open(url: string, addr: string, timeoutMs = 40000): Promise<MqttRelay> {
     const name = `mqtt:${new URL(url).hostname.split('.').slice(-2, -1)[0] ?? url}`;
     return new Promise((resolve, reject) => {
       let ws: WebSocket;

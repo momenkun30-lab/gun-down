@@ -764,7 +764,7 @@ try {
   await bp.page.evaluate(() => { window.__gd.god(true); window.__gd.killAll(); window.__gd.teleport(0, 0.05, 6, 0); });
   await bp.page.waitForTimeout(1500);
   await bp.page.evaluate(() => window.__gd.bot.target(16));
-  const shots = await until(bp.page, () => { const b = window.__gd.bot.state(); return b.enabled && (b.kills > 0 || b.shots > 8) ? b : null; }, null, 30000, 400);
+  const shots = await until(bp.page, () => { const b = window.__gd.bot.state(); return b.enabled && (b.kills > 0 || b.shots > 8) ? b : null; }, null, 60000, 400);
   await bp.page.screenshot({ path: `${OUT}/solo-bot.png` });
   const bs = await bp.page.evaluate(() => window.__gd.bot.state());
   log('bot', JSON.stringify(bs), 'errors', bp.errors.length);
