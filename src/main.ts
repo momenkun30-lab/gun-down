@@ -1225,6 +1225,18 @@ async function boot(): Promise<void> {
           rig: (i: number) => motorPool.vehicles[i]?.rigState() ?? null,
           to: (i: number) => { const v = motorPool.vehicles[i]; if (!v) return false; const e = v.exitPoint('driver'); player.teleport(e.x, 0.05, e.z); return true; },
           aim: (dYaw: number, dPitch: number) => motorPool.look(dYaw, dPitch),
+          /** Gunner: turns the mount onto the nearest live ground enemy's chest. */
+          aimAtNearest: () => {
+            const v = motorPool.myVehicle; if (!v) return null;
+            const m = v.dushka.muzzle.getWorldPosition(new THREE.Vector3());
+            let best: Enemy | null = null, bd = 1e9;
+            for (const e of enemies.enemies) { if (!e.alive || e.air) continue; const d = Math.hypot(e.x - m.x, e.z - m.z); if (d < bd) { bd = d; best = e; } }
+            if (!best) return null;
+            const dx = best.x - m.x, dz = best.z - m.z, dy = best.y + 1.2 - m.y;
+            let want = Math.atan2(dx, dz) - v.yaw - v.aimYaw; while (want > Math.PI) want -= Math.PI * 2; while (want < -Math.PI) want += Math.PI * 2;
+            motorPool.look(want, Math.atan2(dy, Math.hypot(dx, dz)) - v.aimPitch);
+            return { dist: +bd.toFixed(1), aimYaw: +v.aimYaw.toFixed(3), aimPitch: +v.aimPitch.toFixed(3) };
+          },
           cam: () => ({ x: +camera.position.x.toFixed(2), y: +camera.position.y.toFixed(2), z: +camera.position.z.toFixed(2) }),
           spawnTarget: (dist: number) => {
             // a soldier in front of the gunner's mount, for the weapon checks

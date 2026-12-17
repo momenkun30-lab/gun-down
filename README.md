@@ -150,8 +150,9 @@ Debug (`?debug=1&autostart=0`): `__gd.mission()`, `wave(n)`, `director()`, `heat
   hotspot co-op (no internet, the QR handshake from stage 3), Play online.
 - **Play online** (`src/net/online.ts`, `src/ui/online-ui.ts`): the host gets a room code
   (`GD-1234`), a share link (`…?room=GD-1234`) and a QR on a white card. The guest types the code,
-  pastes / opens the link or scans the QR. Signalling goes through the free PeerJS cloud server
-  (`wss://0.peerjs.com`) only to exchange the WebRTC offer / answer; the game itself runs device to
+  pastes / opens the link or scans the QR. Signalling goes through three free public MQTT brokers
+  at once (HiveMQ, EMQX, Eclipse Mosquitto, over secure WebSocket; a tiny MQTT client in
+  `src/net/online.ts`), only to pass the WebRTC offer / answer; the game itself runs device to
   device (Google + Cloudflare STUN). There is no TURN relay: two very strict mobile networks
   (symmetric NAT / CGNAT on both sides) may fail to link — switching one phone to Wi-Fi usually
   fixes it. The lobby shows both players live; only Player 1 can start. Text chat (no microphone)

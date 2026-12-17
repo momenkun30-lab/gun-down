@@ -578,7 +578,7 @@ log(`co-op errors host ${hostP.errors.length} client ${joinP.errors.length}`, [.
 } // end of the full run
 
 // -------------------------------------------------------------- online room over the internet, the big base, vehicles
-log('## Online: room through the PeerJS cloud server, link join, lobby, chat');
+log('## Online: room through public MQTT relays, link join, lobby, chat');
 const oh = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');   // host on a phone in landscape
 let og = null;
 try {
@@ -680,10 +680,12 @@ try {
   const gAim = (await og.page.evaluate(() => window.__gd.pool.state())).vehicles[0].aimYaw;
   const hAim = await until(oh.page, a => { const v = window.__gd.pool.state().vehicles[0]; return Math.abs(v.aimYaw - a) < 0.08 ? v.aimYaw : null; }, gAim, 6000, 200);
   hAim != null ? pass('gunnerAimSync', `gunner ${gAim} rad, driver's phone ${hAim} rad`) : fail('gunnerAimSync', JSON.stringify({ gAim, hAim }));
-  await oh.page.evaluate(() => window.__gd.killAll());
-  await og.page.evaluate(() => window.__gd.pool.spawnTarget(22));
-  await oh.page.evaluate(() => window.__gd.pool.spawnTarget?.(22));
-  await og.page.waitForTimeout(600);
+  // the host owns the enemies: a soldier 22 m out along the gunner's aim, then the gunner lays the gun on it
+  await oh.page.evaluate(() => { window.__gd.killAll(); window.__gd.pool.spawnTarget(22); });
+  const lay = await until(og.page, () => window.__gd.pool.aimAtNearest(), null, 8000, 300);
+  await og.page.waitForTimeout(500);
+  await og.page.evaluate(() => window.__gd.pool.aimAtNearest());
+  log('gunner laid on target', JSON.stringify(lay));
   await og.page.evaluate(() => window.__gd.hold('fire', true));
   await og.page.waitForTimeout(1800);
   await og.page.screenshot({ path: `${OUT}/vehicle-gunner-dushka.png` });

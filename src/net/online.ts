@@ -1,9 +1,10 @@
 // Online rooms: two players anywhere meet through public relays, then talk peer-to-peer over the
 // same WebRTC data channels as the Wi-Fi mode (STUN candidates added).
 //
-// Relays (all at once; the first message through wins, duplicates are dropped):
-//   - two public MQTT brokers over secure WebSocket (HiveMQ, EMQX): a tiny MQTT 3.1.1 client below
-//   - the PeerJS cloud server (its WebSocket protocol, spoken directly)
+// Relays: three public MQTT brokers over secure WebSocket (HiveMQ, EMQX, Eclipse Mosquitto), all
+// at once through the tiny MQTT 3.1.1 client below; the first copy of a message wins, duplicates
+// are dropped, and a broker that cannot be reached is simply left out. (The PeerJS cloud server
+// was tried first: it hangs up on any message that is not from its own client library.)
 // Only three short messages cross a relay: the guest's hello, the host's connection offer and the
 // guest's answer. The game itself never goes through them.
 //
@@ -11,7 +12,6 @@
 // address, says hello, gets the offer, answers; the data channels open and the relays close.
 import { Link } from './link';
 
-const PREFIX = 'sdgenesis-gundown-v1-';
 type Kind = 'hello' | 'offer' | 'answer' | 'full';
 interface Msg { gd: 1; kind: Kind; from: string; code?: string }
 
@@ -23,7 +23,6 @@ const note = (s: string) => { signalLog.push(`${(performance.now() / 1000).toFix
 
 const rid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 const addrOf = (room: string) => room.toLowerCase().replace(/[^a-z0-9]/g, '');
-export const peerIdFor = (room: string) => PREFIX + addrOf(room);
 
 /** Normalises what a player typed, pasted or scanned (a code or a link with ?room=) to GD-1234. */
 export function parseRoom(s: string): string | null {
@@ -44,7 +43,7 @@ interface Relay {
 
 // ------------------------------------------------------------------ MQTT over WebSocket (3.1.1, QoS 0)
 
-const MQTT_BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
+const MQTT_BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt', 'wss://test.mosquitto.org:8081/mqtt'];
 const topicFor = (addr: string) => `sdgenesis/gundown/v1/${addr}`;
 const enc = new TextEncoder(), dec = new TextDecoder();
 
@@ -124,53 +123,6 @@ class MqttRelay implements Relay {
   close(): void { clearInterval(this.ping); try { this.raw(new Uint8Array([0xe0, 0])); this.ws.close(); } catch { /* ignore */ } }
 }
 
-// ------------------------------------------------------------------ PeerJS cloud server
-
-const PEERJS = 'wss://0.peerjs.com/peerjs';
-interface PeerEnvelope { type: string; src?: string; dst?: string; payload?: Msg & { msg?: string } }
-
-class PeerRelay implements Relay {
-  readonly name = 'peerjs';
-  onMessage: (m: Msg) => void = () => {};
-  private hb = 0;
-  private constructor(private ws: WebSocket) {
-    this.hb = window.setInterval(() => this.raw({ type: 'HEARTBEAT' }), 5000);
-    ws.onmessage = ev => {
-      try {
-        const e = JSON.parse(String(ev.data)) as PeerEnvelope;
-        if (e.type === 'HEARTBEAT') return;
-        note(`peerjs in ${e.type} ${e.payload?.kind ?? e.payload?.msg ?? ''}`);
-        if (e.payload?.gd === 1) this.onMessage(e.payload);
-      } catch { /* ignore */ }
-    };
-    ws.onclose = e => { note(`peerjs closed ${e.code}`); clearInterval(this.hb); };
-  }
-
-  /** Registers `addr`; rejects if the address is taken ('id-taken') or the server is unreachable. */
-  static open(addr: string, timeoutMs = 20000): Promise<PeerRelay> {
-    return new Promise((resolve, reject) => {
-      let ws: WebSocket;
-      try { ws = new WebSocket(`${PEERJS}?key=peerjs&id=${encodeURIComponent(PREFIX + addr)}&token=${rid()}&version=1.5.4`); } catch { reject(new Error('peerjs-unreachable')); return; }
-      const timer = setTimeout(() => { try { ws.close(); } catch { /* ignore */ } reject(new Error('peerjs-timeout')); }, timeoutMs);
-      ws.onerror = () => { clearTimeout(timer); reject(new Error('peerjs-unreachable')); };
-      ws.onmessage = ev => {
-        let m: PeerEnvelope; try { m = JSON.parse(String(ev.data)) as PeerEnvelope; } catch { return; }
-        if (m.type === 'OPEN') { clearTimeout(timer); note('peerjs ready'); resolve(new PeerRelay(ws)); }
-        else if (m.type === 'ID-TAKEN') { clearTimeout(timer); ws.close(); reject(new Error('id-taken')); }
-        else if (m.type === 'ERROR') { clearTimeout(timer); ws.close(); reject(new Error(m.payload?.msg ?? 'peerjs-error')); }
-      };
-    });
-  }
-
-  private raw(o: object): void { if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(o)); }
-  send(to: string, m: Msg): void {
-    note(`peerjs out ${m.kind} -> ${to}`);
-    // shaped like a PeerJS offer, so the server relays it like any other
-    this.raw({ type: 'OFFER', dst: PREFIX + to, payload: { ...m, type: 'data', connectionId: `dc_${m.from}`, sdp: { type: 'offer', sdp: '' } } });
-  }
-  close(): void { clearInterval(this.hb); try { this.raw({ type: 'LEAVE' }); this.ws.close(); } catch { /* ignore */ } }
-}
-
 // ------------------------------------------------------------------ the relays together
 
 class Hub {
@@ -178,28 +130,21 @@ class Hub {
   private seen = new Set<string>();
   onMessage: (m: Msg) => void = () => {};
 
-  /**
-   * Opens every relay; resolves as soon as one is ready (the others join when they are), rejects
-   * if none is. A host whose code is already held on PeerJS gets 'id-taken' and picks another code.
-   */
-  static open(addr: string, host = false): Promise<Hub> {
+  /** Opens every relay; resolves as soon as one is ready (the others join when they are), rejects if none is. */
+  static open(addr: string): Promise<Hub> {
     const h = new Hub();
     return new Promise((resolve, reject) => {
-      let pending = MQTT_BROKERS.length + 1, done = false;
+      let pending = MQTT_BROKERS.length, done = false;
       const fail = (e: unknown) => {
-        const msg = (e as Error).message;
-        note(`relay failed: ${msg}`);
-        if (host && msg === 'id-taken' && !done) { done = true; h.close(); reject(new Error('id-taken')); return; }
+        note(`relay failed: ${(e as Error).message}`);
         if (--pending === 0 && !done) { done = true; if (h.relays.length) resolve(h); else reject(new Error('signal')); }
       };
       const ok = (r: Relay) => {
         if (h.closed) { r.close(); return; }
         h.add(r); pending--;
-        // the host waits for PeerJS (it is the only relay that can say the code is taken), or for every relay
-        if (!done && (!host || r.name === 'peerjs' || pending === 0)) { done = true; resolve(h); }
+        if (!done) { done = true; resolve(h); }
       };
       for (const u of MQTT_BROKERS) MqttRelay.open(u, addr).then(ok, fail);
-      PeerRelay.open(addr).then(ok, fail);
     });
   }
   private closed = false;
@@ -235,17 +180,10 @@ export class OnlineRoom {
   /** Host: takes a free GD-#### code and waits for a guest. */
   async host(): Promise<string> {
     this.onStatus('connecting');
-    for (let tries = 0; tries < 6 && !this.hub; tries++) {
-      const code = `GD-${String(1000 + Math.floor(Math.random() * 9000))}`;
-      try {
-        this.hub = await Hub.open(addrOf(code), true);
-        this.code = code;
-        this.me = addrOf(code);
-      } catch (e) {
-        if ((e as Error).message !== 'id-taken') { this.onStatus('error', 'signal'); throw e; }
-      }
-    }
-    if (!this.hub) { this.onStatus('error', 'signal'); throw new Error('signal'); }
+    const code = `GD-${String(1000 + Math.floor(Math.random() * 9000))}`;
+    try { this.hub = await Hub.open(addrOf(code)); } catch (e) { this.onStatus('error', 'signal'); throw e; }
+    this.code = code;
+    this.me = addrOf(code);
     note(`host ${this.code} on ${this.hub.names.join(', ')}`);
     this.hub.onMessage = m => void this.hostMessage(m);
     this.onStatus('waiting');
