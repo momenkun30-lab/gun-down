@@ -75,6 +75,8 @@ import type { Enemy } from './enemies/enemy';
 const layout = layoutJson as unknown as WorldLayout;
 /** Forward Base NILE: waves 5-10, reached by the drive after wave 4. */
 const layout2 = base2Json as unknown as WorldLayout;
+/** Practice ground start: on the road east of KESTREL, looking back west at the truck (75,-14) and the tank (79,16). */
+const PRACTICE_SPAWN = { x: 98, y: 0.05, z: 1, yaw: Math.PI / 2 };
 const params = new URLSearchParams(location.search);
 // Hosted pages only pass a plain #name: #debug (overlay + __gd) and #bench (benchmark) work there too.
 const HASH = location.hash.replace('#', '');
@@ -475,8 +477,10 @@ async function boot(): Promise<void> {
     enemies.puppets = m === 'client';
     skirmish.enabled = false;
     director.reset();
-    director.enabled = m !== 'client';
-    if (m !== 'client') director.begin(1);
+    // the practice ground is free roam on the online map: no enemy waves
+    const calm = m === 'solo' && practice;
+    director.enabled = m !== 'client' && !calm;
+    if (m !== 'client' && !calm) director.begin(1);
     if (m === 'host') coop?.sendStart(diff);
     health.onDown = coop ? () => !coop!.partner.dead && !coop!.partner.downed && coop!.link.open : null;
     menu.close(); coopScreen.close(); results.close(); cards.close(); lobby.close(); onlineScreen.close();
@@ -486,8 +490,12 @@ async function boot(): Promise<void> {
     motorPool.weapons.mirrored = !!coop;
     music.setDuck(0.45);
     bot.enabled = m === 'solo' && botWanted;
-    if (bot.enabled) bot.spawn(layout.playerSpawn.pos.x, layout.playerSpawn.pos.y, layout.playerSpawn.pos.z, layout.playerSpawn.yaw); else bot.hide();
+    const sp = calm ? PRACTICE_SPAWN : { x: layout.playerSpawn.pos.x, y: layout.playerSpawn.pos.y, z: layout.playerSpawn.pos.z, yaw: layout.playerSpawn.yaw };
+    if (bot.enabled) bot.spawn(sp.x, sp.y, sp.z + (calm ? 3 : 0), sp.yaw); else bot.hide();
+    if (calm) motorPool.home();
     startGame();
+    // practice: straight onto the big map, standing in front of the combat vehicle and the tank
+    if (calm) player.teleport(sp.x, sp.y, sp.z, sp.yaw);
     // the guest starts two metres to the side of the host, not inside them
     if (m === 'client') player.teleport(layout.playerSpawn.pos.x + 2.2, layout.playerSpawn.pos.y, layout.playerSpawn.pos.z, layout.playerSpawn.yaw);
   };
@@ -1266,7 +1274,7 @@ async function boot(): Promise<void> {
               startButton: !!lobby.el.querySelector('[data-act="start"]'), startEnabled: !!lobby.el.querySelector('[data-act="start"]:not([disabled])'),
               lobbyChat: [...lobby.el.querySelectorAll('.chat-line')].map(e => e.textContent), gameChat: [...chatHost.querySelectorAll('.chat-line')].map(e => e.textContent),
               toasts: chatHost.querySelectorAll('.chat-toast').length, chatVisible: !chatHost.classList.contains('hidden'),
-              online, onlineOn, practice, serverCheck, practiceShown: !practiceCard.classList.contains('hidden') ? practiceCard.textContent : '', vehicles: motorPool.vehicles.length, mode, coop: !!coop, linkOpen: !!coop?.link.open, signal: [...signalLog],
+              online, onlineOn, practice, serverCheck, practiceShown: !practiceCard.classList.contains('hidden') ? practiceCard.textContent : '', vehicles: motorPool.vehicles.length, vehicleAt: motorPool.vehicles.map(v => [Math.round(v.x), Math.round(v.z)]), playerAt: [Math.round(player.x), Math.round(player.z)], enemies: enemies.enemies.length, waves: director.enabled, mode, coop: !!coop, linkOpen: !!coop?.link.open, signal: [...signalLog],
             };
           },
         },

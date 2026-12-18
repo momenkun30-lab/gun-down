@@ -916,6 +916,16 @@ try {
   await pr.page.waitForTimeout(800);
   await pr.page.screenshot({ path: `${OUT}/practice-check.png` });
   const w = await pr.page.evaluate(() => window.__gd.world());
+  // it starts on the big map, in front of the truck and the tank, with no enemy waves
+  await pr.page.waitForTimeout(6000);
+  const at = await pr.page.evaluate(() => window.__gd.online.state());
+  await pr.page.screenshot({ path: `${OUT}/practice-start.png` });
+  const near = at.vehicleAt.map(([x, z]) => Math.hypot(x - at.playerAt[0], z - at.playerAt[1]));
+  const onMap = at.playerAt[0] > 62 && near.length === 2 && near.every(d => d < 35);
+  log('practice start', JSON.stringify({ playerAt: at.playerAt, vehicleAt: at.vehicleAt, near: near.map(Math.round), enemies: at.enemies, waves: at.waves }));
+  onMap && at.enemies === 0 && !at.waves
+    ? pass('practiceSpawn', `starts on the big map at (${at.playerAt}) with the truck ${Math.round(near[0])} m and the tank ${Math.round(near[1])} m away; no enemy waves`)
+    : fail('practiceSpawn', JSON.stringify({ playerAt: at.playerAt, vehicleAt: at.vehicleAt, near, enemies: at.enemies, waves: at.waves }));
   // the vehicles work here too: walk to the truck, get in, drive
   await pr.page.evaluate(() => { window.__gd.god(true); window.__gd.pool.to(0); });
   await pr.page.waitForTimeout(500);
