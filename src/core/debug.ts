@@ -215,6 +215,10 @@ export function installDebug(ctx: DebugContext, uiRoot: HTMLElement): void {
     voice() { return ctx.game.voice(); },
     /** HUD editor (open / drag / set / toggle / save / reset / draft / buttons / saved). */
     get hud() { return ctx.game.hud; },
+    /** Online map: enemy armour, the armory and its door, map probes. */
+    get armor() { return ctx.game.armor; },
+    get armory() { return ctx.game.armory; },
+    get map() { return ctx.game.map; },
     /** Soundtrack state and volume. */
     music() { return ctx.game.music(); },
     setMusic(v: number, muted = false) { return ctx.game.setMusic(v, muted); },
