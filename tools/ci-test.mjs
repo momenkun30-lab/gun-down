@@ -740,9 +740,9 @@ try {
   log('tank', JSON.stringify(tank?.mine), JSON.stringify(tank?.status), JSON.stringify(tr));
   tank?.mine?.seat === 'driver' && tr?.kind === 'tank' ? pass('tankSeat', `host drives the tank (${tank.status?.speed?.toFixed?.(1)} km/h)`) : fail('tankSeat', JSON.stringify({ tank: tank?.mine, tr }));
 } catch (e) { fail('online', String(e).slice(0, 200)); log('online error', String(e)); }
-// the same room with only the port-443 relays (as on a mobile network that blocks other ports)
-try {
-  const R = 'relays=damus,noslol,primal,snort,shiftr';
+// the same room through one set of relays only: the port-443 relays (as on a mobile network that
+// blocks other ports), then the game's own Firebase database alone
+for (const [R, label] of [['relays=damus,noslol,primal,snort,shiftr', 'online443'], ['relays=firebase', 'onlineFirebase']]) try {
   const qh = await open({ viewport: { width: 1280, height: 720 } }, `?debug=1&autostart=0&${R}`);
   await qh.page.evaluate(() => window.__gd.online.host());
   const qr = await until(qh.page, () => { const s = window.__gd.online.state(); return s.code ? s : null; }, null, 40000, 400);
@@ -762,11 +762,11 @@ try {
   await qg.page.evaluate(() => window.__gd.online.chat('تجربة من شبكة الجوال'));
   const chat443 = await until(qh.page, () => window.__gd.online.state().lobbyChat.some(l => l.includes('تجربة')), null, 10000, 300);
   await qg.page.screenshot({ path: `${OUT}/online-443-guest.png` });
-  log('443-only: host relays', JSON.stringify(relaysH), 'guest statuses', JSON.stringify([...seen]), 'signal guest', JSON.stringify((await qg.page.evaluate(() => window.__gd.online.state())).signal.slice(-12)));
-  lob && lobH && chat443 ? pass('online443', `joined from the link over port-443 relays only (host on ${relaysH.join(', ')}); guest saw: ${[...seen].join(' → ')}`) : fail('online443', JSON.stringify({ lob: !!lob, lobH: !!lobH, chat443, seen: [...seen] }));
-  log(`443 errors host ${qh.errors.length} guest ${qg.errors.length}`, [...qh.errors, ...qg.errors].slice(0, 5).join(' | '));
+  log(`${label}: host relays`, JSON.stringify(relaysH), 'guest statuses', JSON.stringify([...seen]), 'signal guest', JSON.stringify((await qg.page.evaluate(() => window.__gd.online.state())).signal.slice(-12)));
+  lob && lobH && chat443 ? pass(label, `joined from the link over ${relaysH.join(', ')} only; guest saw: ${[...seen].join(' → ')}`) : fail(label, JSON.stringify({ lob: !!lob, lobH: !!lobH, chat443, seen: [...seen] }));
+  log(`${label} errors host ${qh.errors.length} guest ${qg.errors.length}`, [...qh.errors, ...qg.errors].slice(0, 5).join(' | '));
   await qh.ctx.close().catch(() => {}); await qg.ctx.close().catch(() => {});
-} catch (e) { fail('online443', String(e).slice(0, 200)); }
+} catch (e) { fail(label, String(e).slice(0, 200)); }
 log(`online errors host ${oh.errors.length} guest ${og?.errors.length ?? '-'}`, [...oh.errors, ...(og?.errors ?? [])].slice(0, 8).join(' | '));
 (oh.errors.length + (og?.errors.length ?? 0)) === 0 ? pass('onlineErrors') : fail('onlineErrors', [...oh.errors, ...(og?.errors ?? [])][0]);
 await oh.ctx.close().catch(() => {});
