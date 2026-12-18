@@ -33,7 +33,7 @@ import { Player } from './player/player';
 import { CameraRig } from './player/camera-rig';
 import { Overlays } from './ui/overlays';
 import { Hud } from './ui/hud';
-import { detectLang, getLang, onLangChange, setLang, t } from './ui/i18n';
+import { detectLang, getLang, onLangChange, setLang, t, type I18nKey } from './ui/i18n';
 import { AudioMixer } from './audio/audio';
 import { Effects } from './fx/effects';
 import { AttackTokens, Feel, HitRegistry, PlayerHealth, type CombatCtx } from './combat/context';
@@ -65,6 +65,9 @@ import { ChatPanel, LobbyScreen, OnlineScreen, onlineError } from './ui/online-u
 import { buildExpanse, openKestrelGates, type Expanse } from './world/expanse';
 import { MotorPool } from './game/motor-pool';
 import { BotTeammate } from './game/bot';
+import { HudEditor } from './ui/hud-editor';
+import { Music } from './audio/music';
+import { SOUNDTRACK_URL } from './assets/audio/soundtrack';
 import type { FireEvent } from './game/mounted';
 import type { Collider } from './world/layout-types';
 import type { Enemy } from './enemies/enemy';
@@ -133,7 +136,7 @@ async function boot(): Promise<void> {
   scene.add(world.root);
   const env = new Environment(scene, renderer, tier, manifest, world.searchlights);
   env.bindRunwayLights(world.runwayLights.material as THREE.MeshBasicMaterial);
-  const startLight = (params.get('light') as LightingName | null) ?? 'afternoon';
+  const startLight = (params.get('light') as LightingName | null) ?? (DEBUG ? 'afternoon' : 'dusk');
   env.setLightingState(LIGHTING_STATES.includes(startLight) ? startLight : 'afternoon', 0);
   const props = new Props(layout, manifest, tier, world, shadows);
   scene.add(props.root);
@@ -167,6 +170,10 @@ async function boot(): Promise<void> {
   const touch = new TouchControls(input, uiRoot, settings);
   touch.setEnabled(touchMode);
   const panel = new SettingsPanel(uiRoot, settings, tier.tier);
+  const hudEditor = new HudEditor(uiRoot, touch);
+  panel.onCustomize = () => { panel.close(); hudEditor.open(); };
+  hudEditor.onClose = () => panel.open();
+  const music = new Music(settings, SOUNDTRACK_URL);
 
   // ---------------------------------------------------------------- error banner
   const seenErrors = new Set<string>();
@@ -477,6 +484,7 @@ async function boot(): Promise<void> {
     applyOnline(online);
     showGameChat(!!coop);
     motorPool.weapons.mirrored = !!coop;
+    music.setDuck(0.45);
     bot.enabled = m === 'solo' && botWanted;
     if (bot.enabled) bot.spawn(layout.playerSpawn.pos.x, layout.playerSpawn.pos.y, layout.playerSpawn.pos.z, layout.playerSpawn.yaw); else bot.hide();
     startGame();
@@ -513,6 +521,8 @@ async function boot(): Promise<void> {
     if (player.riding) player.unride(layout.playerSpawn.pos.x, layout.playerSpawn.pos.z);
     drive.reset(); touch.setDriving(false); setBase(1);
     loop.timeScale = 1; ctx.enemyTimeScale = 1; env.stormTarget = 0;
+    if (!DEBUG) env.setLightingState('dusk', 2);
+    music.setDuck(1);
     ctx.visualOnly = false; enemies.puppets = false;
     if (coop) { coop.dispose(); coop = null; }
     room?.close(); room = null;
@@ -944,9 +954,11 @@ async function boot(): Promise<void> {
     if (!touchMode && !DEBUG) kbm.requestLock();
     canvas.focus();
   };
+  const tf = (k: I18nKey, v: Record<string, string | number>) => t(k).replace(/\{(\w+)\}/g, (_, n: string) => String(v[n] ?? ''));
   const pauseGame = () => {
     if (!started || paused || ended) return;
     if (cards.isOpen) return;
+    overlays.setPauseInfo(tf('pause.info', { w: Math.max(1, director.wave), e: enemies.alive }));
     if (coop) { input.releaseSource(Source.KeyboardMouse); touch.releaseAll(); overlays.show(overlays.pause); pausedOverlayOnly = true; return; }
     setPaused(true);
     overlays.show(overlays.pause);
@@ -1212,7 +1224,7 @@ async function boot(): Promise<void> {
               screen: !onlineScreen.el.classList.contains('hidden'), lobby: lobby.isOpen,
               code: onlineScreen.el.querySelector('.room-code')?.textContent ?? '', link: onlineScreen.el.querySelector('.room-link')?.textContent ?? '',
               status: onlineScreen.el.querySelector('.online-status')?.textContent ?? '',
-              qr: vis(qr), qrBox: vis(onlineScreen.el.querySelector('.room-qr')), card: vis(onlineScreen.el.querySelector('.online-card')), view: { w: innerWidth, h: innerHeight },
+              qr: vis(qr), qrBox: vis(onlineScreen.el.querySelector('.room-qr .qr-white')), card: vis(onlineScreen.el.querySelector('.tx-body')), view: { w: innerWidth, h: innerHeight },
               qrPixels: qr ? (qr as HTMLCanvasElement).width : 0,
               slots: [...lobby.el.querySelectorAll('.lobby-slot')].map(e => e.classList.contains('on')),
               startButton: !!lobby.el.querySelector('[data-act="start"]'), startEnabled: !!lobby.el.querySelector('[data-act="start"]:not([disabled])'),
@@ -1255,6 +1267,29 @@ async function boot(): Promise<void> {
           /** A trooper `dist` metres in front of the player (it is held still). */
           target: (dist: number) => { const e = enemies.add(enemies.makeGround('trooper', player.x - Math.sin(player.yaw) * dist, player.z - Math.cos(player.yaw) * dist)); (e as unknown as { holdStill?: boolean }).holdStill = true; return true; },
         },
+        hud: {
+          open: () => { panel.open(); panel.showTab('controls'); panel.onCustomize(); },
+          drag: (id: string, fx: number, fy: number) => {
+            // a real drag on the editor item, in screen fractions
+            const el = hudEditor.el.querySelector(`.he-item[data-id="${id}"]`) as HTMLElement | null;
+            if (!el) return false;
+            const r = el.getBoundingClientRect(), x0 = r.x + r.width / 2, y0 = r.y + r.height / 2, x1 = fx * innerWidth, y1 = fy * innerHeight;
+            const o = { bubbles: true, pointerId: 77, pointerType: 'touch', isPrimary: true } as PointerEventInit;
+            el.dispatchEvent(new PointerEvent('pointerdown', { ...o, clientX: x0, clientY: y0 }));
+            for (let k = 1; k <= 6; k++) el.dispatchEvent(new PointerEvent('pointermove', { ...o, clientX: x0 + (x1 - x0) * k / 6, clientY: y0 + (y1 - y0) * k / 6 }));
+            el.dispatchEvent(new PointerEvent('pointerup', { ...o, clientX: x1, clientY: y1 }));
+            return true;
+          },
+          set: (k: 's' | 'o', pct: number) => { const r = hudEditor.el.querySelector(`[data-k="${k}"]`) as HTMLInputElement; r.value = String(pct); r.dispatchEvent(new Event('input', { bubbles: true })); },
+          toggle: () => (hudEditor.el.querySelector('[data-act="vis"]') as HTMLElement).click(),
+          save: () => (hudEditor.el.querySelector('[data-act="save"]') as HTMLElement).click(),
+          reset: () => (hudEditor.el.querySelector('[data-act="reset"]') as HTMLElement).click(),
+          draft: () => hudEditor.draftLayout,
+          buttons: () => [...touch.root.querySelectorAll<HTMLElement>('.tbtn')].map(b => { const r = b.getBoundingClientRect(); return { id: b.dataset.id, cx: Math.round(r.x + r.width / 2), cy: Math.round(r.y + r.height / 2), size: Math.round(r.width), opacity: getComputedStyle(b).opacity }; }),
+          saved: () => { try { return JSON.parse(localStorage.getItem('gd.hud.v1') ?? '{}'); } catch { return null; } },
+        },
+        music: () => ({ available: music.available, playing: music.playing, level: +music.level.toFixed(3), volume: settings.value.musicVolume, muted: settings.value.musicMuted }),
+        setMusic: (v: number, muted: boolean) => settings.update({ musicVolume: v, musicMuted: muted }),
         voice: () => ({ native: hasNativeVoice(), web: typeof window.speechSynthesis !== 'undefined', spoken: [...spokenLines], introMs: introTimes.end && introTimes.start ? Math.round(introTimes.end - introTimes.start) : null }),
       },
     }, uiRoot);
@@ -1274,11 +1309,11 @@ async function boot(): Promise<void> {
   const forceIntro = params.get('intro') === '1';
   const introTimes = { start: 0, end: 0 };
   if (DEBUG && !forceIntro && params.get('autostart') !== '0' && !touchMode) { mode = 'solo'; startGame(); }
-  else if (DEBUG && !forceIntro) { menu.open(); handleRoomLink(); }
+  else if (DEBUG && !forceIntro) { menu.open(); music.start(); handleRoomLink(); }
   else {
     // SD GENESIS cinematic (cannot be skipped; debug / CI builds go straight to the game), then the main menu
     const intro = new Intro(uiRoot);
-    intro.onDone = () => { introTimes.end = performance.now(); menu.open(); handleRoomLink(); };
+    intro.onDone = () => { introTimes.end = performance.now(); menu.open(); music.start(); handleRoomLink(); };
     intro.onCue = cue => audio.play(cue === 'bullet' ? 'intro_bullet' : cue === 'burn' ? 'intro_burn' : 'intro_reveal', 'ui', 1);
     intro.onVoice = () => speak(t('intro.voice'));
     const run = () => (introTimes.start = performance.now(), intro.play(() => { audio.unlock(); setTimeout(() => audio.play('intro_hum', 'ui', 1), 60); }));

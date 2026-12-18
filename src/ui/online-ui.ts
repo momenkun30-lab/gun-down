@@ -2,8 +2,9 @@
 // share / save buttons, scan), the two-player lobby (only Player 1 can start), and the text chat
 // drawer used in the lobby and during the match (no microphone). Arabic lines right-to-left,
 // English left-to-right, per message.
-import { el, tap } from './screens';
-import { t, tk } from './i18n';
+import { el, tap, txChoiceHtml, txQrHtml, txScreenHtml } from './screens';
+import { applyI18n, t, tk, type I18nKey } from './i18n';
+import { ICON, tx, txRefresh } from './tac';
 
 const hasArabic = (s: string) => /[\u0600-\u06FF]/.test(s);
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -13,6 +14,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt
 export class OnlineScreen {
   readonly el: HTMLDivElement;
   private body: HTMLElement;
+  private sub: HTMLElement;
   private status: HTMLElement;
   private code = ''; private link = ''; private qr: HTMLCanvasElement | null = null;
   onCreate: () => void = () => {};
@@ -21,22 +23,19 @@ export class OnlineScreen {
   onBack: () => void = () => {};
 
   constructor(root: HTMLElement) {
-    this.el = el(root, 'online', 'overlay hidden', `
-      <div class="card online-card">
-        <h2 data-i18n="online.title"></h2>
-        <div class="online-body"></div>
-        <div class="coop-status online-status"></div>
-        <div class="row"><button class="btn ghost" data-act="back" data-i18n="coop.back"></button></div>
-      </div>`);
-    this.body = this.el.querySelector('.online-body')!;
-    this.status = this.el.querySelector('.online-status')!;
+    this.el = el(root, 'online', 'overlay tx-screen hidden', txScreenHtml(ICON.globe, 'online.title', ''));
+    this.body = this.el.querySelector('.tx-main')!;
+    this.sub = this.el.querySelector('.tx-sub')!;
+    this.status = this.el.querySelector('.tx-status')!;
+    this.status.classList.add('online-status');
+    tx(this.el);
     tap(this.el, target => {
       const act = target.closest('[data-act]')?.getAttribute('data-act');
       if (act === 'back') this.onBack();
-      if (act === 'create') this.onCreate();
-      if (act === 'join-form') this.showJoin();
-      if (act === 'join') this.onJoin((this.body.querySelector('input') as HTMLInputElement | null)?.value ?? '');
+      if (act === 'host') this.onCreate();
+      if (act === 'join') { if (this.body.querySelector('.tx-input')) this.onJoin((this.body.querySelector('.tx-input') as HTMLInputElement).value); else this.showJoin(); }
       if (act === 'scan') this.onScan();
+      if (act === 'paste-link') void navigator.clipboard?.readText().then(v => { const i = this.body.querySelector('.tx-input') as HTMLInputElement | null; if (i && v) { i.value = v.trim(); i.dispatchEvent(new Event('input')); } }).catch(() => {});
       if (act === 'copy-code') this.copy(this.code);
       if (act === 'copy-link') this.copy(this.link);
       if (act === 'share') void this.share();
@@ -45,52 +44,71 @@ export class OnlineScreen {
     this.el.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') this.onJoin((e.target as HTMLInputElement).value); });
   }
 
-  open(): void { this.el.classList.remove('hidden'); this.choose(); }
+  open(): void { this.el.classList.remove('hidden'); this.choose(); requestAnimationFrame(() => txRefresh(this.el)); }
   close(): void { this.el.classList.add('hidden'); }
 
-  choose(): void {
+  private render(sub: I18nKey, html: string, idle: I18nKey): void {
+    this.sub.innerHTML = `<span>${t(sub)}</span>`;
+    this.body.innerHTML = html;
+    this.idle = idle;
+    applyI18n(this.body);
+    tx(this.body);
+    this.body.querySelectorAll('input').forEach(i => i.addEventListener('pointerdown', e => e.stopPropagation()));
     this.setStatus('');
-    this.body.innerHTML = `
-      <div class="online-choice">
-        <button class="btn primary big" data-act="create">${t('online.create')}</button>
-        <button class="btn ghost big" data-act="join-form">${t('online.join')}</button>
-      </div>`;
+    requestAnimationFrame(() => txRefresh(this.el));
   }
+  private idle: I18nKey = 'online.ready';
+
+  choose(): void { this.render('online.sub', txChoiceHtml('online.join'), 'online.ready'); }
 
   showJoin(prefill = ''): void {
-    this.body.innerHTML = `
-      <div class="online-join">
-        <div class="coop-label">${t('online.enter')}</div>
-        <input class="online-input" type="text" inputmode="text" autocomplete="off" spellcheck="false" maxlength="200" placeholder="GD-1234" value="${esc(prefill)}">
-        <div class="row"><button class="btn primary" data-act="join">${t('online.go')}</button><button class="btn ghost" data-act="scan">${t('online.scan')}</button></div>
-        <video class="scan-video hidden" playsinline muted></video>
-      </div>`;
+    this.render('online.enter', `
+      <div class="tx-joinbox" data-tx="cut:16;corners:all">
+        <div class="tx-code-lbl center" dir="ltr"><span class="ki">${ICON.key}</span><span>ROOM CODE</span><span class="ar-only"> / <span data-i18n="online.code"></span></span></div>
+        <div class="tx-field big"><i class="qc tl"></i><i class="qc tr"></i><i class="qc bl"></i><i class="qc br"></i>
+          <input class="tx-input online-input" type="text" inputmode="text" dir="ltr" autocomplete="off" spellcheck="false" maxlength="200" placeholder="GD-1234" value="${esc(prefill)}"></div>
+        <div class="tx-join-row">
+          <button class="tx-btn steel small" data-tx="cut:9;accent:1" data-act="paste-link"><span class="pi">${ICON.clip}</span><span data-i18n="online.pasteLink"></span></button>
+          <div class="tx-hint" data-i18n="online.hint"></div>
+        </div>
+        <div class="tx-join-btns">
+          <button class="tx-btn red big" data-tx="cut:16;accent:1" data-act="join"><span class="pi">${ICON.enter}</span><span data-i18n="online.go"></span></button>
+          <button class="tx-btn cyan big" data-tx="cut:16;accent:1" data-act="scan"><span class="pi">${ICON.qr}</span><span data-i18n="online.scan"></span></button>
+        </div>
+        <div class="tx-scan online-scan"><i class="qc tl"></i><i class="qc tr"></i><i class="qc bl"></i><i class="qc br"></i><video class="scan-video hidden" playsinline muted></video></div>
+      </div>`, 'online.searching');
     (this.body.querySelector('input') as HTMLInputElement).focus({ preventScroll: true });
   }
   get video(): HTMLVideoElement | null { return this.body.querySelector('video'); }
 
-  /** Host view: big code, the full QR on a white card, and the share buttons. */
+  /** Host view: big code, the share link, four share buttons and the full QR on a white card. */
   showRoom(code: string, link: string, qr: HTMLCanvasElement): void {
     this.code = code; this.link = link; this.qr = qr;
-    this.body.innerHTML = `
-      <div class="online-room">
-        <div class="room-qr qr"></div>
-        <div class="room-side">
-          <div class="coop-label">${t('online.code')}</div>
-          <div class="room-code" dir="ltr">${esc(code)}</div>
-          <div class="room-link" dir="ltr">${esc(link)}</div>
+    this.render('online.created', `
+      <div class="tx-split online-room">
+        ${txQrHtml().replace('class="tx-qr"', 'class="tx-qr room-qr"')}
+        <div class="tx-side room-side">
+          <div class="tx-code-lbl center" dir="ltr"><span class="ki">${ICON.key}</span><span>ROOM CODE</span><span class="ar-only"> / <span data-i18n="online.code"></span></span></div>
+          <div class="room-codebox" data-tx="cut:12;corners:all"><span class="room-code" dir="ltr">${esc(code)}</span></div>
+          <div class="room-link" dir="ltr"><span>${esc(link)}</span>${ICON.link}</div>
           <div class="room-btns">
-            <button class="btn ghost small" data-act="copy-code">${t('online.copyCode')}</button>
-            <button class="btn ghost small" data-act="copy-link">${t('online.copyLink')}</button>
-            <button class="btn ghost small" data-act="share">${t('online.share')}</button>
-            <button class="btn ghost small" data-act="save-qr">${t('online.saveQr')}</button>
+            <button class="tx-btn steel" data-tx="cut:10;accent:1" data-act="copy-link"><span class="pi">${ICON.link}</span><span data-i18n="online.copyLink"></span></button>
+            <button class="tx-btn steel" data-tx="cut:10;accent:1" data-act="copy-code"><span class="pi">${ICON.clip}</span><span data-i18n="online.copyCode"></span></button>
+            <button class="tx-btn steel" data-tx="cut:10;accent:1" data-act="share"><span class="pi">${ICON.share}</span><span data-i18n="online.share"></span></button>
+            <button class="tx-btn steel" data-tx="cut:10;accent:1" data-act="save-qr"><span class="pi">${ICON.download}</span><span data-i18n="online.saveQr"></span></button>
           </div>
         </div>
-      </div>`;
-    this.body.querySelector('.room-qr')!.appendChild(qr);
+      </div>`, 'online.waiting');
+    this.body.querySelector('.qr-white')!.appendChild(qr);
   }
 
-  setStatus(s: string, err = false): void { this.status.textContent = s; this.status.classList.toggle('error', err); }
+  setStatus(s: string, err = false): void {
+    this.status.innerHTML = `<i class="dot"></i><span></span>`;
+    (this.status.querySelector('span') as HTMLElement).textContent = s || t(this.idle);
+    this.status.classList.toggle('error', err);
+    this.status.classList.toggle('live', !err && this.idle === 'online.waiting');
+  }
+
 
   private copy(s: string): void {
     const done = () => this.setStatus(t('online.copied'));

@@ -109,6 +109,25 @@ const EN = {
   'veh.help.tank': 'Mouse aim · Fire: machine gun · Right click: cannon · X driver seat · E get out',
   'intro.voice': 'Welcome to the gameplay. Welcome to the first Sudanese war game, presented by SD Genesis.',
   'intro.tap': 'Tap to start',
+  // tactical UI (stage 5)
+  'brand.tag': 'TACTICAL WAVE OPERATOR', 'menu.place': 'Airbase KESTREL · Field test',
+  'pause.info': 'Wave {w}/10 · Enemies: {e}',
+  'coop.sub': 'Local network · create or join a room', 'coop.choiceStatus': 'Hotspot · waiting for nearby devices',
+  'coop.code': 'ROOM CODE', 'coop.scanJoin': 'SCAN TO JOIN', 'coop.scanHint': 'Scan the QR or enter the code',
+  'coop.local': 'Local network · waiting for the players to connect', 'coop.copyHint': 'Tap the code to copy it',
+  'online.sub': 'Internet servers · create or join a room', 'online.ready': 'Server link · ready to connect over the internet',
+  'online.created': 'Room created · share the code with your friend', 'online.pasteLink': 'Paste link',
+  'online.hint': 'Enter the room code or the room link', 'online.searching': 'Finding the room · connecting to the server',
+  'set.tab.basic': 'Basic', 'set.tab.sens': 'Sensitivity', 'set.tab.controls': 'Controls', 'set.tab.display': 'Graphics & display',
+  'set.sec.langGfx': 'Language & graphics', 'set.sec.audio': 'Music & sound', 'set.sec.sens': 'Sensitivity',
+  'set.sec.touch': 'Controls & touch', 'set.sec.camera': 'Camera & field of view', 'set.sec.gfx': 'Graphics',
+  'set.quality': 'Graphics quality', 'set.reloads': '(reloads)',
+  'set.musicVolume': 'Music volume', 'set.musicMute': 'Mute music', 'set.sfxVolume': 'Effects volume',
+  'set.customize': 'Customize HUD', 'set.customizeSub': 'Move, resize, fade or hide every touch button',
+  'hud.edit.title': 'Customize HUD', 'hud.edit.size': 'Size', 'hud.edit.opacity': 'Opacity', 'hud.edit.visible': 'Visible',
+  'hud.edit.save': 'Save', 'hud.edit.reset': 'Reset default', 'hud.edit.cancel': 'Cancel',
+  'hud.edit.pick': 'Tap a button to select it · drag to move it', 'hud.edit.saved': 'Saved',
+  'hud.edit.joystick': 'Joystick', 'hud.edit.hidden': 'Hidden',
 };
 
 type Key = keyof typeof EN;
@@ -182,7 +201,7 @@ const AR: Record<Key, string> = {
   'set.fpsNote': 'حد معدل الإطارات', 'set.difficultyNote': 'يُطبَّق من المهمة التالية',
   'btn.fire2': '', 'keys.fury': 'غضب',
   'play.solo': 'لعب فردي', 'play.soloSub': 'الحملة: عشر موجات وقاعدتين',
-  'play.bot': 'زميل ذكاء اصطناعي', 'play.botOn': 'زميل ذكاء اصطناعي: مفعّل', 'play.botOff': 'زميل ذكاء اصطناعي: متوقف',
+  'play.bot': 'زميل ذكاء اصطناعي', 'play.botOn': 'زميل ذكاء اصطناعي: مفعل', 'play.botOff': 'زميل ذكاء اصطناعي: متوقف',
   'play.wifi': 'اللعب مع صديق عبر الواي فاي', 'play.wifiSub': 'لا يحتاج إلى إنترنت — افتح نقطة اتصال (Hotspot) ودع صديقك يتصل بها لتلعبا سوياً',
   'play.online': 'اللعب عبر الإنترنت', 'play.onlineSub': 'من أي مكان عبر الإنترنت · قاعدة ضخمة ٣ كم² · دبابة وعربية قتالية',
   'online.title': 'اللعب عبر الإنترنت', 'online.create': 'إنشاء غرفة', 'online.join': 'الانضمام لغرفة', 'online.code': 'رمز الغرفة',
@@ -206,6 +225,24 @@ const AR: Record<Key, string> = {
   'veh.help.tank': 'الماوس للتصويب · إطلاق: الرشاش · الزر الأيمن: المدفع · X مقعد السائق · E نزول',
   'intro.voice': 'Welcome to the gameplay. Welcome to the first Sudanese war game, presented by SD Genesis.',
   'intro.tap': 'اضغط للبدء',
+  'brand.tag': 'TACTICAL WAVE OPERATOR', 'menu.place': 'قاعدة KESTREL الجوية • اختبار ميداني',
+  'pause.info': 'الموجة {w}/10 • الأعداء: {e}',
+  'coop.sub': 'الشبكة المحلية • إنشاء أو انضمام إلى غرفة', 'coop.choiceStatus': 'بث نقطة الاتصال • انتظار الأجهزة المجاورة',
+  'coop.code': 'كود الغرفة', 'coop.scanJoin': 'امسح للانضمام الفوري', 'coop.scanHint': 'امسح الـ QR أو أدخل الكود',
+  'coop.local': 'الشبكة المحلية • في انتظار اتصال اللاعبين', 'coop.copyHint': 'المس الكود لنسخه',
+  'online.sub': 'سيرفرات عبر الإنترنت • إنشاء أو انضمام إلى غرفة', 'online.ready': 'الاتصال بالخادم • جاهز للاتصال عبر الإنترنت',
+  'online.created': 'تم إنشاء الغرفة • شارك الكود مع صديقك', 'online.pasteLink': 'لصق الرابط',
+  'online.hint': 'أدخل رمز الغرفة أو رابط الغرفة', 'online.searching': 'البحث عن الغرفة • الاتصال بالخادم',
+  'set.tab.basic': 'أساسي', 'set.tab.sens': 'الحساسية', 'set.tab.controls': 'وسائل التحكم', 'set.tab.display': 'الرسومات والعرض',
+  'set.sec.langGfx': 'اللغة والرسومات', 'set.sec.audio': 'الموسيقى والصوت', 'set.sec.sens': 'الحساسية',
+  'set.sec.touch': 'وسائل التحكم واللمس', 'set.sec.camera': 'الكاميرا ومجال الرؤية', 'set.sec.gfx': 'الرسومات',
+  'set.quality': 'جودة الرسومات', 'set.reloads': '(تُعيد التحميل)',
+  'set.musicVolume': 'صوت الموسيقى', 'set.musicMute': 'كتم الموسيقى', 'set.sfxVolume': 'صوت المؤثرات',
+  'set.customize': 'تخصيص الأزرار', 'set.customizeSub': 'حرّك وكبّر وغيّر شفافية أو أخفِ أي زر لمس',
+  'hud.edit.title': 'تخصيص الأزرار', 'hud.edit.size': 'الحجم', 'hud.edit.opacity': 'الشفافية', 'hud.edit.visible': 'إظهار',
+  'hud.edit.save': 'حفظ', 'hud.edit.reset': 'استعادة الافتراضي', 'hud.edit.cancel': 'إلغاء',
+  'hud.edit.pick': 'المس زراً لتحديده · اسحبه لتحريكه', 'hud.edit.saved': 'تم الحفظ',
+  'hud.edit.joystick': 'عصا الحركة', 'hud.edit.hidden': 'مخفي',
 };
 
 const TABLE: Record<Lang, Record<Key, string>> = { en: EN, ar: AR };
@@ -237,5 +274,5 @@ export function onLangChange(f: (l: Lang) => void): void { listeners.push(f); }
 /** Refreshes every [data-i18n] element under root; menus and cards switch direction. */
 export function applyI18n(root: ParentNode): void {
   root.querySelectorAll<HTMLElement>('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n as Key); });
-  root.querySelectorAll<HTMLElement>('.card, .hud-alert').forEach(el => { el.dir = lang === 'ar' ? 'rtl' : 'ltr'; });
+  root.querySelectorAll<HTMLElement>('.card, .hud-alert, .tx-body, .pause-card, .set-pages, .set-tabs, .set-title, .he-panel').forEach(el => { el.dir = lang === 'ar' ? 'rtl' : 'ltr'; });
 }

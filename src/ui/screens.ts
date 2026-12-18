@@ -1,8 +1,9 @@
 // Stage 3 screens: SD GENESIS studio intro, main menu (solo / co-op / difficulty / frame rate /
 // language), the co-op connection screen (QR codes), field-upgrade cards, and the results screen.
 // Plain DOM over the canvas; all text from i18n so Arabic switches the whole UI.
+import { ICON, tx, txRefresh } from './tac';
 import logoUrl from '../assets/brand/sd-genesis-logo.png';
-import { applyI18n, getLang, t, tk, type I18nKey } from './i18n';
+import { applyI18n, getLang, t, type I18nKey } from './i18n';
 import { UPGRADES, type UpgradeDef, type UpgradeId } from '../game/upgrades';
 import { TIERS } from '../game/heat';
 
@@ -296,31 +297,33 @@ export class MainMenu {
   onFps: (f: 30 | 60) => void = () => {};
 
   constructor(root: HTMLElement) {
-    this.el = el(root, 'menu', 'overlay hidden', `
-      <div class="card menu-card">
-        <div class="brand"><h1>GUN <b>DOWN</b></h1></div>
-        <div class="sub" data-i18n="brand.sub"></div>
-        <div class="play-grid">
-          <div class="play-col">
-            <button class="play-opt solo" data-act="solo"><svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 8a7 7 0 0 1 14 0z"/></svg><b data-i18n="play.solo"></b><span data-i18n="play.soloSub"></span></button>
-            <button class="play-chip" data-act="bot"></button>
+    this.el = el(root, 'menu', 'overlay tx-screen hidden', `
+      <div class="tx-frame" data-tx="cut:34;corners:all;frame:1"></div>
+      <div class="tx-body menu-body">
+        <header class="menu-top">
+          <div class="menu-right"><div class="menu-place"><span class="ic-sat">${ICON.sat}</span><span data-i18n="menu.place"></span></div>
+            <div class="menu-tools">
+              <button class="tx-icon" data-tx="cut:8" data-act="settings" aria-label="Settings">${ICON.gear}</button>
+              <button class="tx-icon lang" data-tx="cut:8" data-act="lang"><span data-i18n="menu.langToggle"></span></button>
+            </div></div>
+          <div class="menu-brand" dir="ltr"><h1>GUN <b>DOWN</b></h1><span data-i18n="brand.tag"></span></div>
+        </header>
+        <div class="menu-cards">
+          <div class="mc-col">
+            <button class="mc solo" data-tx="cut:20;corners:all;accent:1" data-act="solo"><i class="mc-ic">${ICON.user}</i><b data-i18n="play.solo"></b><span data-i18n="play.soloSub"></span></button>
+            <button class="mc-bot" data-tx="cut:10;corners:tl,br" data-act="bot"><i class="sw"><i></i></i><span class="bot-label"></span></button>
           </div>
-          <button class="play-opt wifi" data-act="coop"><svg viewBox="0 0 24 24"><path d="M12 18a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM4.9 12.9l1.4 1.4a8 8 0 0 1 11.4 0l1.4-1.4a10 10 0 0 0-14.2 0zM1.4 9.4l1.4 1.4a13 13 0 0 1 18.4 0l1.4-1.4a15 15 0 0 0-21.2 0z"/></svg><b data-i18n="play.wifi"></b><span data-i18n="play.wifiSub"></span></button>
-          <button class="play-opt online" data-act="online"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm6.9 6h-2.9a15 15 0 0 0-1.4-3.6A8 8 0 0 1 18.9 8zM12 4a13 13 0 0 1 1.9 4h-3.8A13 13 0 0 1 12 4zM4.3 14a8 8 0 0 1 0-4h3.4a16 16 0 0 0 0 4zm.8 2h2.9a15 15 0 0 0 1.4 3.6A8 8 0 0 1 5.1 16zM8 8H5.1a8 8 0 0 1 4.3-3.6A15 15 0 0 0 8 8zm4 12a13 13 0 0 1-1.9-4h3.8A13 13 0 0 1 12 20zm2.3-6H9.7a14 14 0 0 1 0-4h4.6a14 14 0 0 1 0 4zm.3 5.6a15 15 0 0 0 1.4-3.6h2.9a8 8 0 0 1-4.3 3.6zm1.7-5.6a16 16 0 0 0 0-4h3.4a8 8 0 0 1 0 4z"/></svg><b data-i18n="play.online"></b><span data-i18n="play.onlineSub"></span></button>
+          <button class="mc wifi" data-tx="cut:20;corners:all;accent:1" data-act="coop"><i class="mc-ic">${ICON.wifi}</i><b data-i18n="play.wifi"></b><span data-i18n="play.wifiSub"></span></button>
+          <button class="mc online" data-tx="cut:20;corners:all;accent:1" data-act="online"><i class="mc-ic">${ICON.globe}</i><b data-i18n="play.online"></b><span data-i18n="play.onlineSub"></span></button>
         </div>
-        <div class="menu-opts">
-          <div class="opt"><div class="group-title" data-i18n="menu.difficulty"></div>
-            <div class="seg" data-seg="diff">${(['easy', 'medium', 'hard'] as Difficulty[]).map(d => `<button data-diff="${d}" data-i18n="diff.${d}"></button>`).join('')}</div>
-            <div class="opt-note" data-note="diff"></div></div>
-          <div class="opt"><div class="group-title" data-i18n="menu.fps"></div>
-            <div class="seg" data-seg="fps"><button data-fps="30">30 FPS</button><button data-fps="60">60 FPS</button></div></div>
-        </div>
-        <div class="row">
-          <button class="btn ghost" data-act="settings" data-i18n="menu.settings"></button>
-          <button class="btn ghost lang" data-act="lang" data-i18n="menu.langToggle"></button>
-        </div>
-        <div class="menu-foot">${emblemSvg(26)}<span>SD GENESIS</span></div>
+        <footer class="menu-bottom">
+          <div class="mb-group"><div class="mb-title" data-i18n="menu.difficulty"></div>
+            <div class="slant" data-seg="diff">${(['easy', 'medium', 'hard'] as Difficulty[]).map(d => `<button data-diff="${d}"><span data-i18n="diff.${d}"></span></button>`).join('')}</div></div>
+          <div class="mb-group"><div class="mb-title" data-i18n="menu.fps"></div>
+            <div class="slant" data-seg="fps"><button data-fps="30"><span dir="ltr">FPS 30</span></button><button data-fps="60"><span dir="ltr">FPS 60</span></button></div></div>
+        </footer>
       </div>`);
+    tx(this.el);
     tap(this.el, target => {
       const act = target.closest('[data-act]')?.getAttribute('data-act');
       if (act === 'solo') this.onSolo();
@@ -338,30 +341,53 @@ export class MainMenu {
 
   /** Marks the selected difficulty / frame rate. */
   show(diff: Difficulty | null, fps: 30 | 60 | null): void {
-    if (diff) {
-      this.el.querySelectorAll<HTMLElement>('[data-diff]').forEach(b => b.classList.toggle('on', b.dataset.diff === diff));
-      const n = this.el.querySelector<HTMLElement>('[data-note="diff"]')!;
-      n.dataset.i18n = `diff.${diff}.d`;
-      n.textContent = tk(`diff.${diff}.d`);
-    }
+    if (diff) this.el.querySelectorAll<HTMLElement>('[data-diff]').forEach(b => b.classList.toggle('on', b.dataset.diff === diff));
     if (fps) this.el.querySelectorAll<HTMLElement>('[data-fps]').forEach(b => b.classList.toggle('on', b.dataset.fps === String(fps)));
   }
 
   /** AI teammate chip under Solo. */
   setBot(on: boolean): void {
+    this.botOn = on;
     const b = this.el.querySelector('[data-act="bot"]') as HTMLElement | null;
-    if (b) { b.textContent = t(on ? 'play.botOn' : 'play.botOff'); b.classList.toggle('on', on); }
+    if (b) { (b.querySelector('.bot-label') as HTMLElement).textContent = t(on ? 'play.botOn' : 'play.botOff'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
   }
-  open(): void { this.el.classList.remove('hidden'); }
+  private botOn = false;
+  open(): void { this.el.classList.remove('hidden'); this.setBot(this.botOn); requestAnimationFrame(() => txRefresh(this.el)); }
   close(): void { this.el.classList.add('hidden'); }
   get isOpen(): boolean { return !this.el.classList.contains('hidden'); }
 }
 
 // ================================================================== co-op connection
 
+/** Header, frame and bottom bar shared by the Wi-Fi and online screens. */
+export function txScreenHtml(icon: string, title: I18nKey, body: string): string {
+  return `
+    <div class="tx-frame" data-tx="cut:34;corners:all;frame:1"></div>
+    <div class="tx-body">
+      <header class="tx-head"><h2><span class="hi">${icon}</span><span data-i18n="${title}"></span></h2><div class="tx-sub"></div></header>
+      <div class="tx-main">${body}</div>
+      <footer class="tx-foot"><button class="tx-btn steel back" data-tx="cut:12;accent:1" data-act="back"><span class="pi">${ICON.back}</span><span data-i18n="coop.back"></span></button><div class="tx-status"></div></footer>
+    </div>`;
+}
+
+/** Two big choice cards: create (red) and join (cyan). */
+export function txChoiceHtml(join: I18nKey): string {
+  return `<div class="tx-choice">
+    <button class="tx-btn red huge" data-tx="cut:22;accent:1" data-act="host"><span class="pi">${ICON.key}</span><span data-i18n="coop.host"></span></button>
+    <button class="tx-btn cyan huge" data-tx="cut:22;accent:1" data-act="join"><span class="pi">${ICON.enter}</span><span data-i18n="${join}"></span></button>
+  </div>`;
+}
+
+/** The white QR card with its cyan corner brackets. */
+export function txQrHtml(): string {
+  return `<div class="tx-qr-col"><div class="tx-qr"><i class="qc tl"></i><i class="qc tr"></i><i class="qc bl"></i><i class="qc br"></i><div class="qr-white"></div></div>
+    <div class="tx-qr-cap" dir="ltr"><span>SCAN TO JOIN</span><span class="ar-only"> / <span data-i18n="coop.scanJoin"></span></span></div></div>`;
+}
+
 export class CoopScreen {
   readonly el: HTMLDivElement;
-  private body: HTMLElement;
+  private main: HTMLElement;
+  private sub: HTMLElement;
   private status: HTMLElement;
   onHost: () => void = () => {};
   onJoin: () => void = () => {};
@@ -370,18 +396,14 @@ export class CoopScreen {
   onPaste: (code: string) => void = () => {};
   onStart: () => void = () => {};
   private myCode = '';
+  private idle = '';
 
   constructor(root: HTMLElement) {
-    this.el = el(root, 'coop', 'overlay hidden', `
-      <div class="card coop-card">
-        <h2 data-i18n="coop.title"></h2>
-        <div class="coop-note" data-i18n="coop.sameNet"></div>
-        <div class="coop-body"></div>
-        <div class="coop-status"></div>
-        <div class="row"><button class="btn ghost" data-act="back" data-i18n="coop.back"></button></div>
-      </div>`);
-    this.body = this.el.querySelector('.coop-body')!;
-    this.status = this.el.querySelector('.coop-status')!;
+    this.el = el(root, 'coop', 'overlay tx-screen hidden', txScreenHtml(ICON.wifi, 'coop.title', ''));
+    this.main = this.el.querySelector('.tx-main')!;
+    this.sub = this.el.querySelector('.tx-sub')!;
+    this.status = this.el.querySelector('.tx-status')!;
+    tx(this.el);
     tap(this.el, target => {
       const act = target.closest('[data-act]')?.getAttribute('data-act');
       if (act === 'back') this.onBack();
@@ -391,51 +413,95 @@ export class CoopScreen {
       if (act === 'start') this.onStart();
       if (act === 'copy') { void navigator.clipboard?.writeText(this.myCode).then(() => this.setStatus(t('coop.copied'))).catch(() => {}); }
       if (act === 'paste') {
-        const ta = this.el.querySelector<HTMLTextAreaElement>('textarea');
-        if (ta && ta.value.trim()) this.onPaste(ta.value.trim());
-        else void navigator.clipboard?.readText().then(txt => { if (txt) this.onPaste(txt.trim()); }).catch(() => {});
+        const inp = this.el.querySelector<HTMLInputElement>('.tx-input');
+        if (inp && inp.value.trim()) this.onPaste(inp.value.trim());
+        else void navigator.clipboard?.readText().then(txt => { if (txt) { if (inp) inp.value = txt.trim(); this.onPaste(txt.trim()); } }).catch(() => {});
       }
     });
     this.choose();
   }
 
+  private setSub(html: string): void { this.sub.innerHTML = html; applyI18n(this.sub); }
+  private render(html: string): void {
+    this.main.innerHTML = html;
+    applyI18n(this.main);
+    tx(this.main);
+    this.main.querySelectorAll('input').forEach(i => {
+      i.addEventListener('pointerdown', e => e.stopPropagation());
+      i.addEventListener('keydown', e => { if (e.key === 'Enter') { const v = (e.target as HTMLInputElement).value.trim(); if (v) this.onPaste(v); } });
+    });
+    requestAnimationFrame(() => txRefresh(this.el));
+  }
+
   choose(): void {
     this.myCode = '';
-    this.body.innerHTML = `<div class="row coop-choose"><button class="btn primary big" data-act="host" data-i18n="coop.host"></button><button class="btn ghost big" data-act="join" data-i18n="coop.join"></button></div>`;
-    applyI18n(this.body);
+    this.setSub(`<span data-i18n="coop.sub"></span>`);
+    this.render(txChoiceHtml('coop.join'));
+    this.idle = 'coop.choiceStatus';
     this.setStatus('');
+  }
+
+  private codePanel(): string {
+    return `<div class="tx-code" data-tx="cut:14;corners:all">
+      <div class="tx-code-lbl" dir="ltr"><span>ROOM CODE</span><span class="ar-only"> / <span data-i18n="coop.code"></span></span></div>
+      <div class="tx-code-row">
+        <button class="tx-btn steel" data-tx="cut:10;accent:1" data-act="paste"><span class="pi">${ICON.clip}</span><span data-i18n="coop.paste"></span></button>
+        <div class="tx-field"><i class="qc tl"></i><i class="qc tr"></i><i class="qc bl"></i><i class="qc br"></i><input class="tx-input" dir="ltr" spellcheck="false" autocomplete="off" placeholder="GD1-…"></div>
+      </div></div>`;
+  }
+  private scannerBox(visible: boolean): string {
+    return `<div class="tx-scan ${visible ? 'idle' : ''}"><i class="qc tl"></i><i class="qc tr"></i><i class="qc bl"></i><i class="qc br"></i>
+      <div class="scanner"><video playsinline muted></video><canvas></canvas></div>
+      <div class="tx-scan-hint"><i class="beam"></i><span data-i18n="coop.scanHint"></span></div></div>`;
+  }
+  private scanButton(): string {
+    return `<button class="tx-btn red huge scan" data-tx="cut:20;accent:1" data-act="scan"><span class="pi">${ICON.qr}</span><span data-i18n="coop.scan"></span></button>`;
   }
 
   /** Shows my code as a QR (step 1 or 2) and the scan / paste controls for the other code. */
   showCode(role: 'host' | 'join', qr: HTMLCanvasElement | null, code: string, needOther: boolean): void {
     this.myCode = code;
-    const mine = role === 'host' ? 'coop.hostStep1' : 'coop.joinStep2';
-    const other = role === 'host' ? 'coop.hostStep2' : 'coop.joinStep1';
-    this.body.innerHTML = `
-      ${qr ? `<div class="coop-step coop-qr-step"><div class="coop-label" data-i18n="${mine}"></div><div class="qr"></div><div><button class="btn ghost small" data-act="copy" data-i18n="coop.copy"></button></div></div>` : ''}
-      ${needOther ? `<div class="coop-step"><div class="coop-label" data-i18n="${other}"></div>
-        <div class="scanner"><video playsinline muted></video><canvas></canvas></div>
-        <div class="row"><button class="btn primary" data-act="scan" data-i18n="coop.scan"></button></div>
-        <textarea rows="2" spellcheck="false" placeholder="GD1…"></textarea>
-        <div class="row"><button class="btn ghost small" data-act="paste" data-i18n="coop.paste"></button></div></div>` : ''}`;
-    if (qr) this.body.querySelector('.qr')!.appendChild(qr);
-    this.body.classList.toggle('split', !!qr && needOther);
-    this.body.querySelector('textarea')?.addEventListener('pointerdown', e => e.stopPropagation());
-    applyI18n(this.body);
+    if (role === 'host') {
+      this.setSub(`<span data-i18n="coop.hostStep1"></span><span data-i18n="coop.hostStep2"></span>`);
+      this.render(`<div class="tx-split">${txQrHtml()}<div class="tx-side">
+        <div class="tx-scan-row">${this.scannerBox(false)}${this.scanButton()}</div>${this.codePanel()}</div></div>`);
+    } else if (needOther) {
+      this.setSub(`<span data-i18n="coop.joinStep1"></span>`);
+      this.render(`<div class="tx-stack"><div class="tx-scan-row center">${this.scanButton()}${this.scannerBox(true)}</div>${this.codePanel()}</div>`);
+    } else {
+      this.setSub(`<span data-i18n="coop.joinStep2"></span>`);
+      this.render(`<div class="tx-split">${txQrHtml()}<div class="tx-side mid">
+        <div class="tx-big-note" data-i18n="coop.joinStep2"></div>
+        <button class="tx-btn steel" data-tx="cut:10;accent:1" data-act="copy"><span class="pi">${ICON.clip}</span><span data-i18n="coop.copy"></span></button></div></div>`);
+    }
+    if (qr) {
+      const w = this.main.querySelector('.qr-white') as HTMLElement;
+      w.appendChild(qr);
+      w.title = t('coop.copyHint');
+      w.addEventListener('click', () => { void navigator.clipboard?.writeText(code).then(() => this.setStatus(t('coop.copied'))).catch(() => {}); });
+    }
+    this.idle = 'coop.local';
+    this.setStatus('');
   }
 
-  get video(): HTMLVideoElement | null { return this.body.querySelector('video'); }
-  get scanCanvas(): HTMLCanvasElement | null { return this.body.querySelector('.scanner canvas'); }
+  get video(): HTMLVideoElement | null { return this.main.querySelector('video'); }
+  get scanCanvas(): HTMLCanvasElement | null { return this.main.querySelector('.scanner canvas'); }
 
   connected(isHost: boolean): void {
-    this.body.innerHTML = isHost
-      ? `<div class="coop-ok" data-i18n="coop.connected"></div><div class="row"><button class="btn primary big" data-act="start" data-i18n="coop.start"></button></div>`
-      : `<div class="coop-ok" data-i18n="coop.connected"></div><div class="coop-label" data-i18n="coop.waiting"></div>`;
-    applyI18n(this.body);
+    this.setSub(`<span data-i18n="coop.connected"></span>`);
+    this.render(isHost
+      ? `<div class="tx-done"><div class="tx-ok">${ICON.check}<span data-i18n="coop.connected"></span></div><button class="tx-btn red huge" data-tx="cut:22;accent:1" data-act="start"><span class="pi">${ICON.play}</span><span data-i18n="coop.start"></span></button></div>`
+      : `<div class="tx-done"><div class="tx-ok">${ICON.check}<span data-i18n="coop.connected"></span></div><div class="tx-big-note" data-i18n="coop.waiting"></div></div>`);
   }
 
-  setStatus(text: string, error = false): void { this.status.textContent = text; this.status.classList.toggle('error', error); }
-  open(): void { this.el.classList.remove('hidden'); }
+  setStatus(text: string, error = false): void {
+    this.status.innerHTML = '';
+    const sp = document.createElement('span');
+    sp.textContent = text || (this.idle ? t(this.idle as I18nKey) : '');
+    this.status.appendChild(sp);
+    this.status.classList.toggle('error', error);
+  }
+  open(): void { this.el.classList.remove('hidden'); requestAnimationFrame(() => txRefresh(this.el)); }
   close(): void { this.el.classList.add('hidden'); }
 }
 

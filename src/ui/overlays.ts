@@ -1,5 +1,6 @@
 // Boot / start / pause / rotate overlays. Plain DOM over the canvas, text from i18n.
 import { applyI18n } from './i18n';
+import { ICON, tx, txRefresh } from './tac';
 
 export class Overlays {
   readonly boot: HTMLElement;
@@ -56,16 +57,21 @@ export class Overlays {
       </div>`);
 
     this.pause = el(root, 'pause', `
-      <div class="card">
-        <div class="brand"><h1 data-i18n="pause.title"></h1></div>
-        <div class="sub" data-i18n="brand.sub"></div>
-        <div class="row">
-          <button class="btn primary" data-act="resume" data-i18n="menu.resume"></button>
-          <button class="btn ghost" data-act="settings" data-i18n="menu.settings"></button>
-          <button class="btn ghost" data-act="mainmenu" data-i18n="menu.mainMenu"></button>
-          ${langBtn}
+      <div class="pause-card" data-tx="cut:34;corners:all;accent:1">
+        <div class="pause-deco" aria-hidden="true">${ICON.sat}<i class="wave"></i><i class="radar">${ICON.radar}</i></div>
+        <div class="pause-head"><span class="pause-ic">${ICON.pause}</span><h1 data-i18n="pause.title"></h1></div>
+        <div class="pause-place" data-i18n="menu.place"></div>
+        <div class="pause-btns">
+          <button class="tx-btn red big" data-tx="cut:16;accent:1" data-act="resume"><span class="pi">${ICON.play}</span><span data-i18n="menu.resume"></span></button>
+          <button class="tx-btn cyan big" data-tx="cut:16;accent:1" data-act="settings"><span data-i18n="menu.settings"></span></button>
+          <button class="tx-btn steel big" data-tx="cut:16;accent:1" data-act="mainmenu"><span data-i18n="menu.mainMenu"></span></button>
+        </div>
+        <div class="pause-foot">
+          <button class="tx-btn steel lang" data-tx="cut:12;corners:br" data-act="lang"><span class="pi">${ICON.globe}</span><span data-i18n="menu.langToggle"></span></button>
+          <div class="pause-info"><i class="bars"></i><span class="pause-wave"></span></div>
         </div>
       </div>`);
+    tx(this.pause);
 
     this.rotate = el(root, 'rotate', `
       <div class="card">
@@ -99,7 +105,9 @@ export class Overlays {
     this.status.classList.add('error');
   }
 
-  show(o: HTMLElement): void { o.classList.remove('hidden'); }
+  show(o: HTMLElement): void { o.classList.remove('hidden'); requestAnimationFrame(() => txRefresh(o)); }
+  /** Wave / enemies line on the pause card. */
+  setPauseInfo(text: string): void { (this.pause.querySelector('.pause-wave') as HTMLElement).textContent = text; }
   hide(o: HTMLElement): void { o.classList.add('hidden'); }
   visible(o: HTMLElement): boolean { return !o.classList.contains('hidden'); }
 }

@@ -5,6 +5,7 @@ import { t, type I18nKey } from '../ui/i18n';
 import { iconSvg } from './touch-icons';
 import { layoutDrive, layoutGunner, layoutTouch, type Insets, type TouchLayout } from './touch-layout';
 import type { SettingsStore } from '../core/settings';
+import { hudLayout, onHudLayout, type HudItem } from './hud-layout';
 
 const TOUCH_RAD = 0.004; // radians per CSS px at sensitivity 1
 const JOY_DEAD = 0.12;
@@ -62,7 +63,19 @@ export class TouchControls {
     window.addEventListener('resize', () => this.relayout());
     window.visualViewport?.addEventListener('resize', () => this.relayout());
     settings.onChange(() => this.relayout());
+    onHudLayout(() => this.relayout());
     this.relayout();
+  }
+
+  /** The player's custom joystick spot (from the HUD editor), when set. */
+  private joyAnchor: { x: number; y: number } | null = null;
+
+  /** Default positions before the player's own layout (for the HUD editor). */
+  defaultLayout(): TouchLayout { return layoutTouch(window.innerWidth, window.innerHeight, this.insets(), this.settings.value.buttonScale); }
+  /** Where the joystick ring sits by default (its centre). */
+  defaultJoystick(): { x: number; y: number; r: number } {
+    const ins = this.insets(), L = this.defaultLayout(), r = L.joystickRadius;
+    return { x: ins.left + 40 + r, y: window.innerHeight - ins.bottom - 40 - r, r };
   }
 
   /** Driving: pedals + steering + get-out, no joystick or look zone. */
@@ -103,6 +116,28 @@ export class TouchControls {
     this.layout = this.vehicleMode === 'gunner' ? layoutGunner(w, h, this.insets(), s.buttonScale)
       : this.driving ? layoutDrive(w, h, this.insets(), s.buttonScale, this.vehicleMode === 'drive')
       : layoutTouch(w, h, this.insets(), s.buttonScale);
+    // the player's own layout (combat controls only; vehicles keep theirs)
+    const custom = !this.driving && !this.vehicleMode ? hudLayout() : {};
+    const opacity = new Map<string, number>();
+    if (Object.keys(custom).length) {
+      const out: typeof this.layout.buttons = [];
+      for (const b of this.layout.buttons) {
+        const c: HudItem | undefined = custom[b.id];
+        if (!c) { out.push(b); continue; }
+        if (c.h && b.id !== 'pause') continue;
+        const size = Math.round(b.size * (c.s ?? 1));
+        let cx = b.x + b.size / 2, cy = b.y + b.size / 2;
+        if (c.x !== undefined && c.y !== undefined) { cx = c.x * w; cy = c.y * h; }
+        cx = Math.max(size / 2, Math.min(w - size / 2, cx)); cy = Math.max(size / 2, Math.min(h - size / 2, cy));
+        out.push({ ...b, x: Math.round(cx - size / 2), y: Math.round(cy - size / 2), size });
+        if (c.o !== undefined) opacity.set(b.id, c.o);
+      }
+      this.layout = { ...this.layout, buttons: out };
+      const j = custom.joystick;
+      if (j?.s) this.layout.joystickRadius = Math.round(this.layout.joystickRadius * j.s);
+      this.joyAnchor = j && j.x !== undefined && j.y !== undefined ? { x: j.x * w, y: j.y * h } : null;
+      this.root.style.setProperty('--joy-opacity', String(j?.h ? 0 : j?.o ?? s.buttonOpacity));
+    } else { this.joyAnchor = null; this.root.style.removeProperty('--joy-opacity'); }
     const seen = new Set<string>();
     for (const b of this.layout.buttons) {
       seen.add(b.id);
@@ -128,6 +163,7 @@ export class TouchControls {
       el.style.fontSize = `${Math.round(b.size * 0.2)}px`;
       el.classList.toggle('tb-pending', !ACTIVE.has(b.id));
       el.classList.toggle('toggled', b.id === 'ads' && this.adsOn);
+      if (opacity.has(b.id)) el.style.opacity = String(opacity.get(b.id)); else el.style.removeProperty('opacity');
     }
     for (const [id, el] of this.buttons) if (!seen.has(id)) { el.remove(); this.buttons.delete(id); }
     this.root.style.setProperty('--btn-opacity', String(s.buttonOpacity));
@@ -135,7 +171,8 @@ export class TouchControls {
     this.root.style.setProperty('--left-zone', `${this.layout.leftZoneWidth}px`);
     const ins = this.insets();
     const r = this.layout.joystickRadius;
-    this.joyHint.style.transform = `translate(${ins.left + 40 + r}px, ${h - ins.bottom - 40 - r}px)`;
+    const jx = this.joyAnchor?.x ?? ins.left + 40 + r, jy = this.joyAnchor?.y ?? h - ins.bottom - 40 - r;
+    this.joyHint.style.transform = `translate(${jx}px, ${jy}px)`;
   }
 
   getLayout(): TouchLayout { return this.layout; }
@@ -187,7 +224,20 @@ export class TouchControls {
     const ins = this.insets();
     if (this.driving && this.vehicleMode !== 'gunner') return;   // driving: only the buttons
     if (this.vehicleMode === 'gunner') { this.fingers.set(e.pointerId, { kind: 'look', lx: e.clientX, ly: e.clientY }); return; }
-    if (e.clientX < this.layout.leftZoneWidth && this.joyId === -1) {
+    // a joystick the player placed: it starts from its own spot, wherever its ring is touched
+    if (this.joyAnchor && this.joyId === -1) {
+      const r = this.layout.joystickRadius, a = this.joyAnchor;
+      if (Math.hypot(e.clientX - a.x, e.clientY - a.y) <= r * 1.9) {
+        this.joyId = e.pointerId;
+        this.fingers.set(e.pointerId, { kind: 'joy', ox: a.x, oy: a.y });
+        this.joyBase.style.transform = `translate(${a.x}px, ${a.y}px)`;
+        this.joyBase.classList.add('on');
+        this.joyHint.classList.add('hide');
+        this.updateJoy(e.clientX, e.clientY, a.x, a.y);
+        return;
+      }
+    }
+    if (!this.joyAnchor && e.clientX < this.layout.leftZoneWidth && this.joyId === -1) {
       const r = this.layout.joystickRadius;
       // keep the whole base on screen and clear of the notch
       const ox = Math.max(ins.left + r + 8, Math.min(this.layout.leftZoneWidth - r, e.clientX));

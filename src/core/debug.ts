@@ -213,6 +213,11 @@ export function installDebug(ctx: DebugContext, uiRoot: HTMLElement): void {
     get bot() { return ctx.game.bot; },
     /** Intro narration: which voice is available and what was handed to it. */
     voice() { return ctx.game.voice(); },
+    /** HUD editor (open / drag / set / toggle / save / reset / draft / buttons / saved). */
+    get hud() { return ctx.game.hud; },
+    /** Soundtrack state and volume. */
+    music() { return ctx.game.music(); },
+    setMusic(v: number, muted = false) { return ctx.game.setMusic(v, muted); },
     toBase(b: 1 | 2) { ctx.game.toBase(b); return ctx.game.base(); },
     models() { return ctx.game.models(); },
     /** Soldier animation states (mocap state machine). */

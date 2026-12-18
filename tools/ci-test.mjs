@@ -772,6 +772,87 @@ try {
   await bp.ctx.close().catch(() => {});
 } catch (e) { fail('aiTeammate', String(e).slice(0, 200)); }
 
+
+// -------------------------------------------------------------- stage 5 screens, HUD editor, music settings
+log('## Screens (phone landscape), HUD editor, music settings');
+try {
+  const ph = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');
+  const shot = async name => { await ph.page.waitForTimeout(450); await ph.page.screenshot({ path: `${OUT}/ui-${name}.png` }); };
+  const inView = r => r && r.x >= 0 && r.y >= 0 && r.x + r.w <= 844 + 0.5 && r.y + r.h <= 390 + 0.5;
+  const rect = sel => ph.page.evaluate(q => { const e = document.querySelector(q); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; }, sel);
+  await shot('menu');
+  const menuOk = await ph.page.evaluate(() => ['solo', 'coop', 'online', 'bot'].every(a => { const b = document.querySelector(`#menu [data-act="${a}"]`); if (!b) return false; const r = b.getBoundingClientRect(); return r.width > 40 && r.bottom <= innerHeight && r.top >= 0; }) && document.querySelectorAll('#menu [data-diff]').length === 3 && document.querySelectorAll('#menu [data-fps]').length === 2);
+  // Wi-Fi: choose, then host (the QR must be whole and inside its white card)
+  await ph.page.click('#menu [data-act="coop"]');
+  await shot('wifi-choose');
+  await ph.page.click('#coop [data-act="host"]');
+  await ph.page.waitForSelector('#coop .qr-white canvas', { timeout: 15000 }).catch(() => {});
+  const wq = await rect('#coop .qr-white canvas'), ww = await rect('#coop .qr-white');
+  await shot('wifi-host');
+  const wifiQr = wq && ww && wq.w >= 140 && wq.x >= ww.x && wq.y >= ww.y && wq.x + wq.w <= ww.x + ww.w + 0.5 && wq.y + wq.h <= ww.y + ww.h + 0.5 && inView(ww);
+  await ph.page.click('#coop [data-act="back"]');
+  await ph.page.click('#menu [data-act="coop"]');
+  await ph.page.click('#coop [data-act="join"]');
+  await shot('wifi-join');
+  await ph.page.click('#coop [data-act="back"]');
+  // online: choose and join form (the room screen is checked in the online run)
+  await ph.page.click('#menu [data-act="online"]');
+  await shot('online-choose');
+  await ph.page.click('#online [data-act="join"]');
+  await shot('online-join');
+  const joinOk = inView(await rect('#online .tx-input')) && inView(await rect('#online [data-act="scan"]')) && inView(await rect('#online [data-act="back"]'));
+  await ph.page.click('#online [data-act="back"]');
+  // settings: every tab fits without scrolling
+  await ph.page.click('#menu [data-act="settings"]');
+  const tabs = {};
+  for (const tb of ['basic', 'sens', 'controls', 'display']) {
+    await ph.page.click(`#settings [data-tab="${tb}"]`);
+    await shot(`settings-${tb}`);
+    tabs[tb] = await ph.page.evaluate(() => { const p = document.querySelector('#settings .set-page.on'); const d = document.querySelector('#settings .set-done'); if (!p || !d) return false; const r = p.getBoundingClientRect(); const kids = [...p.children].map(c => c.getBoundingClientRect()); return kids.every(k => k.bottom <= d.getBoundingClientRect().top + 2 || k.right <= d.getBoundingClientRect().left) && r.width > 200; });
+  }
+  // music volume / mute in settings, kept across a reload
+  await ph.page.click('#settings [data-tab="basic"]');
+  await ph.page.evaluate(() => { const r = document.querySelector('#settings [data-key="musicVolume"]'); r.value = '0.35'; r.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#settings [data-bool="musicMuted"]').click(); });
+  const mus = await ph.page.evaluate(() => window.__gd.music());
+  log('menu', menuOk, 'wifi QR', JSON.stringify({ wq, ww }), 'online join fits', joinOk, 'settings tabs fit', JSON.stringify(tabs), 'music', JSON.stringify(mus));
+  menuOk ? pass('menuScreen', 'three play cards, AI teammate switch, difficulty and frame-rate toggles all on a 844x390 screen') : fail('menuScreen');
+  wifiQr ? pass('wifiQrVisible', `Wi-Fi host QR ${Math.round(wq.w)}px, whole and inside its white card on 844x390`) : fail('wifiQrVisible', JSON.stringify({ wq, ww }));
+  joinOk ? pass('onlineJoinScreen') : fail('onlineJoinScreen');
+  Object.values(tabs).every(Boolean) ? pass('settingsTabs', 'Basic / Sensitivity / Controls / Graphics & display fit without scrolling') : fail('settingsTabs', JSON.stringify(tabs));
+  // the HUD editor: move FIRE to the top middle at 140 %, 40 % opacity; hide JUMP; save
+  await ph.page.click('#settings [data-tab="controls"]');
+  await ph.page.click('#settings [data-act="customize"]');
+  await ph.page.waitForTimeout(400);
+  const before = await ph.page.evaluate(() => window.__gd.hud.buttons());
+  await ph.page.evaluate(() => { window.__gd.hud.drag('fire', 0.5, 0.3); window.__gd.hud.set('s', 140); window.__gd.hud.set('o', 40); window.__gd.hud.drag('jump', 0.62, 0.78); window.__gd.hud.toggle(); window.__gd.hud.drag('joystick', 0.2, 0.5); });
+  await shot('hud-editor');
+  const draft = await ph.page.evaluate(() => window.__gd.hud.draft());
+  await ph.page.evaluate(() => window.__gd.hud.save());
+  await ph.page.click('#settings [data-act="close"]');
+  await ph.page.click('#menu [data-act="solo"]');
+  await ph.page.waitForTimeout(1500);
+  const after = await ph.page.evaluate(() => window.__gd.hud.buttons());
+  await shot('hud-live');
+  const f0 = before.find(b => b.id === 'fire'), f1 = after.find(b => b.id === 'fire');
+  const live = f1 && Math.abs(f1.cx - 422) < 6 && Math.abs(f1.cy - 117) < 6 && Math.abs(f1.size - Math.round(f0.size * 1.4)) <= 2 && Math.abs(Number(f1.opacity) - 0.4) < 0.02 && !after.some(b => b.id === 'jump');
+  // kept after a reload
+  await ph.page.reload();
+  await ph.page.waitForFunction(() => !!window.__gd, null, { timeout: 120000 }).catch(() => {});
+  await ph.page.waitForTimeout(1500);
+  await ph.page.click('#menu [data-act="solo"]').catch(() => {});
+  await ph.page.waitForTimeout(1500);
+  const reloaded = await ph.page.evaluate(() => window.__gd.hud.buttons());
+  const f2 = reloaded.find(b => b.id === 'fire');
+  const mus2 = await ph.page.evaluate(() => window.__gd.music());
+  log('HUD draft', JSON.stringify(draft), 'fire before', JSON.stringify(f0), 'after', JSON.stringify(f1), 'after reload', JSON.stringify(f2), 'jump shown', after.some(b => b.id === 'jump'), 'music after reload', JSON.stringify(mus2));
+  live ? pass('hudEditor', `FIRE moved to the top middle (${f1.cx},${f1.cy}), ${f1.size}px (140 %), opacity ${f1.opacity}; JUMP hidden; joystick placed`) : fail('hudEditor', JSON.stringify({ f0, f1, draft }));
+  f2 && Math.abs(f2.cx - f1.cx) < 3 && !reloaded.some(b => b.id === 'jump') ? pass('hudEditorSaved', 'the custom layout is kept after a reload (localStorage)') : fail('hudEditorSaved', JSON.stringify(f2));
+  Math.abs(mus2.volume - 0.35) < 0.01 && mus2.muted ? pass('musicSettings', `music volume ${Math.round(mus2.volume * 100)} %, muted, kept after a reload; soundtrack file ${mus2.available ? 'loaded' : 'not added yet'}`) : fail('musicSettings', JSON.stringify(mus2));
+  log('ui errors', ph.errors.length, ph.errors.slice(0, 5).join(' | '));
+  ph.errors.length === 0 ? pass('uiErrors') : fail('uiErrors', ph.errors[0]);
+  await ph.ctx.close().catch(() => {});
+} catch (e) { fail('stage5ui', String(e).slice(0, 200)); log('stage5 error', String(e)); }
+
 await browser.close();
 server.close();
 finished = true;

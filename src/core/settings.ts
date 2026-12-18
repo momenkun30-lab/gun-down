@@ -27,6 +27,9 @@ export interface Settings {
   difficulty: 'easy' | 'medium' | 'hard';
   /** Frame-rate cap: 30 or 60 frames per second. */
   fpsCap: 30 | 60;
+  /** Background music volume 0 – 1. */
+  musicVolume: number;
+  musicMuted: boolean;
 }
 
 const KEY = 'gd.settings.v1';
@@ -46,6 +49,8 @@ export const DEFAULT_SETTINGS: Settings = {
   fov: 68,
   difficulty: 'medium',
   fpsCap: 60,
+  musicVolume: 0.6,
+  musicMuted: false,
 };
 
 type Listener = (s: Settings) => void;
@@ -94,5 +99,7 @@ function sanitize(p: Partial<Settings>): Partial<Settings> {
   if ('aimAssist' in p) out.aimAssist = !!p.aimAssist;
   if ('autoFire' in p) out.autoFire = !!p.autoFire;
   if ('fov' in p) out.fov = clamp(p.fov, 55, 90, 68);
+  if ('musicVolume' in p) out.musicVolume = clamp(p.musicVolume, 0, 1, 0.6);
+  if ('musicMuted' in p) out.musicMuted = !!p.musicMuted;
   return out;
 }
