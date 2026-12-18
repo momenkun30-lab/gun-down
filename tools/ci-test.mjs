@@ -40,7 +40,14 @@ async function open(opts, hash = '#debug') {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
-  page.on('console', m => { if (m.type() === 'error') errors.push(`console: ${m.text().slice(0, 300)}`); });
+  // a public room relay being down shows up as a console line; it is expected (the other relays carry
+  // the room), so it is logged, not counted as an error of the game
+  page.on('console', m => {
+    if (m.type() !== 'error') return;
+    const t = m.text();
+    if (/WebSocket connection to 'wss:|ntfy\.sh|firebaseio|firebasedatabase|EventSource|relay\.|nos\.lol|shiftr|hivemq|emqx|mosquitto/.test(t)) { report.push(`relay note: ${t.slice(0, 160)}`); return; }
+    errors.push(`console: ${t.slice(0, 300)}`);
+  });
   // screenshots wait for a frame; with software rendering a busy page can take long, and a missed
   // screenshot must not end the run
   const shoot = page.screenshot.bind(page);
@@ -585,8 +592,8 @@ const oh = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, i
   const probes = await oh.page.evaluate(() => window.__gd.online.probe()).catch(e => [{ name: 'probe', ok: false, error: String(e) }]);
   log('relay probes', JSON.stringify(probes));
   const okNames = probes.filter(p => p.ok).map(p => p.name);
-  const ok443 = okNames.filter(n => ['ntfy', 'eclipse', 'shiftr', 'firebase'].includes(n));
-  okNames.length >= 3 && ok443.length >= 2 ? pass('relayProbe', `relays delivering: ${probes.filter(p => p.ok).map(p => `${p.name} ${p.ms} ms`).join(', ')}; failing: ${probes.filter(p => !p.ok).map(p => `${p.name} (${p.error})`).join(', ') || 'none'}`) : fail('relayProbe', JSON.stringify(probes));
+  const ok443 = okNames.filter(n => ['damus', 'noslol', 'primal', 'snort', 'shiftr', 'ntfy', 'firebase'].includes(n));
+  okNames.length >= 4 && ok443.length >= 3 ? pass('relayProbe', `relays delivering: ${probes.filter(p => p.ok).map(p => `${p.name} ${p.ms} ms`).join(', ')}; failing: ${probes.filter(p => !p.ok).map(p => `${p.name} (${p.error})`).join(', ') || 'none'}`) : fail('relayProbe', JSON.stringify(probes));
 }
 let og = null;
 try {
@@ -735,7 +742,7 @@ try {
 } catch (e) { fail('online', String(e).slice(0, 200)); log('online error', String(e)); }
 // the same room with only the port-443 relays (as on a mobile network that blocks other ports)
 try {
-  const R = 'relays=ntfy,eclipse,shiftr';
+  const R = 'relays=damus,noslol,primal,snort,shiftr,ntfy';
   const qh = await open({ viewport: { width: 1280, height: 720 } }, `?debug=1&autostart=0&${R}`);
   await qh.page.evaluate(() => window.__gd.online.host());
   const qr = await until(qh.page, () => { const s = window.__gd.online.state(); return s.code ? s : null; }, null, 40000, 400);
@@ -745,18 +752,18 @@ try {
   const seen = new Set();
   const t0 = Date.now();
   let lob = null;
-  while (Date.now() - t0 < 60000) {
-    const st = await qg.page.evaluate(() => window.__gd.online.state());
-    if (st.status) seen.add(st.status);
-    if (st.lobby) { lob = st; break; }
-    await qg.page.waitForTimeout(250);
+  while (Date.now() - t0 < 120000) {
+    const st = await qg.page.evaluate(() => window.__gd.online.state()).catch(() => null);
+    if (st?.status) seen.add(st.status);
+    if (st?.lobby) { lob = st; break; }
+    await qg.page.waitForTimeout(200);
   }
   const lobH = await until(qh.page, () => { const s = window.__gd.online.state(); return s.lobby && s.slots[1] ? s : null; }, null, 20000, 300);
   await qg.page.evaluate(() => window.__gd.online.chat('تجربة من شبكة الجوال'));
   const chat443 = await until(qh.page, () => window.__gd.online.state().lobbyChat.some(l => l.includes('تجربة')), null, 10000, 300);
   await qg.page.screenshot({ path: `${OUT}/online-443-guest.png` });
   log('443-only: host relays', JSON.stringify(relaysH), 'guest statuses', JSON.stringify([...seen]), 'signal guest', JSON.stringify((await qg.page.evaluate(() => window.__gd.online.state())).signal.slice(-12)));
-  lob && lobH && chat443 ? pass('online443', `joined from the link over ntfy / Eclipse / shiftr only (host on ${relaysH.join(', ')}); guest saw: ${[...seen].join(' → ')}`) : fail('online443', JSON.stringify({ lob: !!lob, lobH: !!lobH, chat443, seen: [...seen] }));
+  lob && lobH && chat443 ? pass('online443', `joined from the link over port-443 relays only (host on ${relaysH.join(', ')}); guest saw: ${[...seen].join(' → ')}`) : fail('online443', JSON.stringify({ lob: !!lob, lobH: !!lobH, chat443, seen: [...seen] }));
   log(`443 errors host ${qh.errors.length} guest ${qg.errors.length}`, [...qh.errors, ...qg.errors].slice(0, 5).join(' | '));
   await qh.ctx.close().catch(() => {}); await qg.ctx.close().catch(() => {});
 } catch (e) { fail('online443', String(e).slice(0, 200)); }

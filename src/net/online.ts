@@ -5,8 +5,9 @@
 // guest's answer. The game itself never goes through them. Every message goes out on every relay
 // at once; the first copy wins and the rest are dropped, so one blocked or broken service cannot
 // stop a room. Relays (all free, no account):
+//   - Nostr relays on port 443 (damus, nos.lol, primal, snort): short-lived signed events
+//   - MQTT over secure WebSocket on port 443: shiftr.io public
 //   - ntfy.sh (HTTPS on port 443: server-sent events in, POST out)
-//   - MQTT over secure WebSocket on port 443: Eclipse (mqtt.eclipseprojects.io), shiftr.io public
 //   - MQTT on its usual ports: HiveMQ 8884, EMQX 8084, Mosquitto 8081 (often blocked on mobile data)
 //   - optionally the game's own Firebase Realtime Database (see firebase-config.ts)
 // The host keeps every relay open (and reopens any that drops) until a guest links up. The guest
@@ -17,6 +18,7 @@
 // its own client library.)
 import { Link } from './link';
 import { FIREBASE_DB_URL } from './firebase-config';
+import { fromHex, publicKey, sha256, sign, toHex } from './schnorr';
 
 type Kind = 'hello' | 'offer' | 'answer' | 'full';
 /** `n`: a fresh number on every send, so a repeated hello / answer gets through again. */
@@ -169,7 +171,7 @@ class NtfyRelay implements Relay {
   }
   send(to: string, m: Msg): void {
     note(`ntfy out ${m.kind} -> ${to}`);
-    void fetch(`https://ntfy.sh/${ntfyTopic(to)}?cache=no`, { method: 'POST', body: JSON.stringify(m) }).catch(() => note('ntfy send failed'));
+    void fetch(`https://ntfy.sh/${ntfyTopic(to)}`, { method: 'POST', body: JSON.stringify(m) }).catch(() => note('ntfy send failed'));
   }
   close(): void { this.shut = true; this.es.close(); }
 }
@@ -221,14 +223,79 @@ class FirebaseRelay implements Relay {
   close(): void { this.shut = true; this.es.close(); void fetch(`${this.db}/gd/${this.addr}.json`, { method: 'DELETE' }).catch(() => {}); }
 }
 
+// ------------------------------------------------------------------ Nostr relays (WebSocket, port 443)
+
+/** Ephemeral event kind: relays pass it on to subscribers and do not store it. */
+const NOSTR_KIND = 25050;
+const nostrTag = (addr: string) => `sdgenesis-gundown-v1-${addr}`;
+let nostrKey: { sk: Uint8Array; pk: string } | null = null;
+function nostrIdentity(): { sk: Uint8Array; pk: string } {
+  if (!nostrKey) {
+    let sk = crypto.getRandomValues(new Uint8Array(32));
+    while (sk[0] === 0 || sk[0] === 0xff) sk = crypto.getRandomValues(new Uint8Array(32));   // safely inside the curve order
+    nostrKey = { sk, pk: publicKey(sk) };
+  }
+  return nostrKey;
+}
+
+class NostrRelay implements Relay {
+  onMessage: (m: Msg) => void = () => {};
+  onClose: () => void = () => {};
+  private shut = false;
+  private constructor(readonly name: string, private ws: WebSocket) {
+    ws.onmessage = e => {
+      try {
+        const d = JSON.parse(String(e.data)) as unknown[];
+        if (d[0] === 'EVENT') {
+          const ev = d[2] as { content: string };
+          const m = JSON.parse(ev.content) as Msg;
+          if (m?.gd === 1) { note(`${name} in ${m.kind} ${m.from}`); this.onMessage(m); }
+        } else if (d[0] === 'OK' && d[2] === false) note(`${name} refused: ${String(d[3]).slice(0, 60)}`);
+        else if (d[0] === 'NOTICE' || d[0] === 'CLOSED') note(`${name} ${d[0]} ${String(d[d.length - 1]).slice(0, 60)}`);
+      } catch { /* ignore */ }
+    };
+    ws.onclose = e => { note(`${name} closed ${e.code}`); if (!this.shut) this.onClose(); };
+    ws.onerror = () => {};
+  }
+  static open(name: string, url: string, addr: string, timeoutMs = 20000): Promise<NostrRelay> {
+    return new Promise((resolve, reject) => {
+      let ws: WebSocket;
+      try { ws = new WebSocket(url); } catch { reject(new Error(`${name}-unreachable`)); return; }
+      const timer = setTimeout(() => { try { ws.close(); } catch { /* ignore */ } reject(new Error(`${name}-timeout`)); }, timeoutMs);
+      ws.onerror = () => { clearTimeout(timer); reject(new Error(`${name}-unreachable`)); };
+      ws.onopen = () => {
+        ws.send(JSON.stringify(['REQ', `gd${rid()}`, { kinds: [NOSTR_KIND], '#t': [nostrTag(addr)], since: Math.floor(Date.now() / 1000) - 30 }]));
+        // ready once the relay has said "end of stored events" (or soon anyway)
+        const ready = () => { clearTimeout(timer); note(`${name} ready`); resolve(new NostrRelay(name, ws)); };
+        const t2 = setTimeout(ready, 2500);
+        ws.onmessage = e => { try { if ((JSON.parse(String(e.data)) as unknown[])[0] === 'EOSE') { clearTimeout(t2); ready(); } } catch { /* ignore */ } };
+      };
+    });
+  }
+  send(to: string, m: Msg): void {
+    note(`${this.name} out ${m.kind} -> ${to}`);
+    void (async () => {
+      const { sk, pk } = nostrIdentity();
+      const created_at = Math.floor(Date.now() / 1000), tags = [['t', nostrTag(to)]], content = JSON.stringify(m);
+      const id = toHex(await sha256(new TextEncoder().encode(JSON.stringify([0, pk, created_at, NOSTR_KIND, tags, content]))));
+      const sig = await sign(fromHex(id), sk);
+      if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(['EVENT', { id, pubkey: pk, created_at, kind: NOSTR_KIND, tags, content, sig }]));
+    })().catch(e => note(`${this.name} sign failed ${(e as Error).message}`));
+  }
+  close(): void { this.shut = true; try { this.ws.close(); } catch { /* ignore */ } }
+}
+
 // ------------------------------------------------------------------ which relays
 
 interface RelaySpec { name: string; open: (addr: string) => Promise<Relay> }
 
 const ALL_RELAYS: RelaySpec[] = [
-  { name: 'ntfy', open: a => NtfyRelay.open(a) },
-  { name: 'eclipse', open: a => MqttRelay.open('mqtt:eclipse', 'wss://mqtt.eclipseprojects.io:443/mqtt', a) },
+  { name: 'damus', open: a => NostrRelay.open('nostr:damus', 'wss://relay.damus.io', a) },
+  { name: 'noslol', open: a => NostrRelay.open('nostr:noslol', 'wss://nos.lol', a) },
+  { name: 'primal', open: a => NostrRelay.open('nostr:primal', 'wss://relay.primal.net', a) },
+  { name: 'snort', open: a => NostrRelay.open('nostr:snort', 'wss://relay.snort.social', a) },
   { name: 'shiftr', open: a => MqttRelay.open('mqtt:shiftr', 'wss://public.cloud.shiftr.io:443', a, 'public', 'public') },
+  { name: 'ntfy', open: a => NtfyRelay.open(a) },
   { name: 'hivemq', open: a => MqttRelay.open('mqtt:hivemq', 'wss://broker.hivemq.com:8884/mqtt', a) },
   { name: 'emqx', open: a => MqttRelay.open('mqtt:emqx', 'wss://broker.emqx.io:8084/mqtt', a) },
   { name: 'mosquitto', open: a => MqttRelay.open('mqtt:mosquitto', 'wss://test.mosquitto.org:8081/mqtt', a) },
