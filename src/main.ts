@@ -480,7 +480,7 @@ async function boot(): Promise<void> {
     if (m === 'host') coop?.sendStart(diff);
     health.onDown = coop ? () => !coop!.partner.dead && !coop!.partner.downed && coop!.link.open : null;
     menu.close(); coopScreen.close(); results.close(); cards.close(); lobby.close(); onlineScreen.close();
-    if (m === 'solo') { online = false; if (coop) { coop.dispose(); coop = null; } }
+    if (m === 'solo') { online = practice; if (coop) { coop.dispose(); coop = null; } }
     applyOnline(online);
     showGameChat(!!coop);
     motorPool.weapons.mirrored = !!coop;
@@ -526,7 +526,7 @@ async function boot(): Promise<void> {
     ctx.visualOnly = false; enemies.puppets = false;
     if (coop) { coop.dispose(); coop = null; }
     room?.close(); room = null;
-    online = false; applyOnline(false); showGameChat(false); bot.hide(); gameChat.clear(); lobby.chat.clear(); lobby.close();
+    online = false; practice = false; practiceCard.classList.add('hidden'); applyOnline(false); showGameChat(false); bot.hide(); gameChat.clear(); lobby.chat.clear(); lobby.close();
     health.onDown = null;
     results.close(); cards.close(); coopScreen.close();
     overlays.hide(overlays.pause);
@@ -544,7 +544,7 @@ async function boot(): Promise<void> {
 
   // ---- menu
   menu.show(settings.value.difficulty, settings.value.fpsCap);
-  menu.onSolo = () => { requestImmersive(touchMode); audio.unlock(); startMission('solo'); };
+  menu.onSolo = () => { practice = false; requestImmersive(touchMode); audio.unlock(); startMission('solo'); };
   menu.onCoop = () => { audio.unlock(); menu.close(); coopScreen.choose(); coopScreen.open(); };
   // Solo: optional AI teammate (remembered on this device)
   let botWanted = (() => { try { return localStorage.getItem('gd.bot') === '1'; } catch { return false; } })();
@@ -657,6 +657,8 @@ async function boot(): Promise<void> {
   let room: OnlineRoom | null = null;
   /** This mission is an online room: the 3 km² base and the motor pool. */
   let online = false;
+  /** Practice ground: the online base, alone (from the key button on the online screen). */
+  let practice = false;
   const scanWork = document.createElement('canvas');
   const chatSend = (text: string) => {
     const msg = text.replace(/\s+/g, ' ').trim().slice(0, 160);
@@ -711,6 +713,35 @@ async function boot(): Promise<void> {
     } catch (e) { onlineStatus('error', (e as Error).message); }
   };
   onlineScreen.onJoin = joinRoom;
+  // ---------------------------------------------------------------- practice ground: the online base alone + a server check
+  const practiceCard = document.createElement('div');
+  practiceCard.className = 'practice-card hidden';
+  uiRoot.appendChild(practiceCard);
+  let serverCheck: { ok: number; n: number; relays: { name: string; ok: boolean; ms?: number }[] } | null = null;
+  const showPractice = (lines: string[], good: boolean | null, ms = 9000) => {
+    practiceCard.innerHTML = `<b>${t('practice.badge')}</b>${lines.map(l => `<span>${l}</span>`).join('')}`;
+    practiceCard.classList.remove('hidden');
+    practiceCard.classList.toggle('good', good === true);
+    practiceCard.classList.toggle('bad', good === false);
+    clearTimeout(practiceTimer);
+    practiceTimer = window.setTimeout(() => practiceCard.classList.add('hidden'), ms);
+  };
+  let practiceTimer = 0;
+  onlineScreen.onPractice = () => {
+    room?.close(); room = null;
+    practice = true;
+    onlineScreen.close();
+    requestImmersive(touchMode); audio.unlock();
+    startMission('solo');
+    serverCheck = null;
+    showPractice([t('practice.checking'), t('practice.vehicles')], null, 60000);
+    // every relay on its own, at once: the same check the room uses
+    void Promise.all(relaySpecs().map(sp => probeRelay(sp.name))).then(rs => {
+      serverCheck = { ok: rs.filter(r => r.ok).length, n: rs.length, relays: rs };
+      if (!practice || mode !== 'solo') return;
+      showPractice([serverCheck.ok ? tf('practice.ok', { ok: serverCheck.ok, n: serverCheck.n }) : t('practice.bad'), t('practice.vehicles')], serverCheck.ok > 0, 12000);
+    });
+  };
   onlineScreen.onScan = () => {
     const v = onlineScreen.video;
     if (!v) return;
@@ -1235,7 +1266,7 @@ async function boot(): Promise<void> {
               startButton: !!lobby.el.querySelector('[data-act="start"]'), startEnabled: !!lobby.el.querySelector('[data-act="start"]:not([disabled])'),
               lobbyChat: [...lobby.el.querySelectorAll('.chat-line')].map(e => e.textContent), gameChat: [...chatHost.querySelectorAll('.chat-line')].map(e => e.textContent),
               toasts: chatHost.querySelectorAll('.chat-toast').length, chatVisible: !chatHost.classList.contains('hidden'),
-              online, onlineOn, mode, coop: !!coop, linkOpen: !!coop?.link.open, signal: [...signalLog],
+              online, onlineOn, practice, serverCheck, practiceShown: !practiceCard.classList.contains('hidden') ? practiceCard.textContent : '', vehicles: motorPool.vehicles.length, mode, coop: !!coop, linkOpen: !!coop?.link.open, signal: [...signalLog],
             };
           },
         },

@@ -903,6 +903,36 @@ try {
   await ph.ctx.close().catch(() => {});
 } catch (e) { fail('stage5ui', String(e).slice(0, 200)); log('stage5 error', String(e)); }
 
+
+// -------------------------------------------------------------- practice ground (key button on the online screen)
+log('## Practice ground');
+try {
+  const pr = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');
+  await pr.page.click('#menu [data-act="online"]');
+  await pr.page.waitForTimeout(500);
+  await pr.page.screenshot({ path: `${OUT}/practice-button.png` });
+  await pr.page.click('#online [data-act="practice"]');
+  const st = await until(pr.page, () => { const s = window.__gd.online.state(); return s.serverCheck ? s : null; }, null, 40000, 500);
+  await pr.page.waitForTimeout(800);
+  await pr.page.screenshot({ path: `${OUT}/practice-check.png` });
+  const w = await pr.page.evaluate(() => window.__gd.world());
+  // the vehicles work here too: walk to the truck, get in, drive
+  await pr.page.evaluate(() => { window.__gd.god(true); window.__gd.pool.to(0); });
+  await pr.page.waitForTimeout(500);
+  let inTruck = null;
+  for (let i = 0; i < 4 && !inTruck; i++) { await pr.page.evaluate(() => window.__gd.press('interact', 300)); inTruck = await until(pr.page, () => window.__gd.pool.state().mine, null, 3000, 200); }
+  await pr.page.evaluate(() => window.__gd.hold('gas', true));
+  await pr.page.waitForTimeout(1500);
+  await pr.page.evaluate(() => window.__gd.release('gas'));
+  const moved = await pr.page.evaluate(() => window.__gd.pool.state().vehicles[0].speed);
+  await pr.page.screenshot({ path: `${OUT}/practice-drive.png` });
+  log('practice', JSON.stringify({ mode: st?.mode, practice: st?.practice, onlineOn: st?.onlineOn, vehicles: st?.vehicles, check: st?.serverCheck && { ok: st.serverCheck.ok, n: st.serverCheck.n }, card: st?.practiceShown, expanse: w.expanse, inTruck, speed: moved }), 'errors', pr.errors.length, pr.errors.slice(0, 3).join(' | '));
+  st && st.mode === 'solo' && st.practice && st.onlineOn && st.vehicles === 2 && w.visible && st.serverCheck.ok >= 3 && inTruck && Math.abs(moved) > 1 && pr.errors.length === 0
+    ? pass('practiceGround', `key button → the online base alone (expanse, truck + tank); server check ${st.serverCheck.ok}/${st.serverCheck.n} relays working; got in the truck and drove`)
+    : fail('practiceGround', JSON.stringify({ st: st && { mode: st.mode, practice: st.practice, onlineOn: st.onlineOn, vehicles: st.vehicles, check: st.serverCheck }, visible: w.visible, inTruck, moved, errors: pr.errors.slice(0, 2) }));
+  await pr.ctx.close().catch(() => {});
+} catch (e) { fail('practiceGround', String(e).slice(0, 200)); }
+
 await browser.close();
 server.close();
 finished = true;

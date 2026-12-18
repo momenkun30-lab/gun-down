@@ -819,3 +819,17 @@ body:not(.rtl) .tx-status { direction: ltr; }
 body.hud-editing .touch-layer { visibility: hidden; }
 .he-panel { width: min(540px, 64vw); }
 body:not(.rtl) .ar-only { display: none; }
+
+/* practice ground: the key button on the online screen and the server-check card in the game */
+.tx-practice { --fill: rgba(40, 30, 8, 0.78); --edge: rgba(255, 210, 122, 0.75); --acc: var(--tx-gold); position: absolute; top: clamp(10px, 4vh, 40px); inset-inline-end: clamp(14px, 3vw, 56px);
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 14px 7px; border: 0; background: none; color: var(--tx-gold); cursor: pointer; z-index: 2; }
+.tx-practice .pk { display: flex; font-size: clamp(20px, 6vh, 34px); filter: drop-shadow(0 0 8px rgba(255, 196, 90, 0.6)); }
+.tx-practice b { font: 700 clamp(11px, 3vh, 16px) var(--font-ar); color: #ffe7b0; white-space: nowrap; }
+.tx-practice:hover { filter: brightness(1.15); }
+#online .tx-body { position: absolute; }
+.practice-card { position: absolute; top: calc(var(--sat) + 64px); left: 50%; transform: translateX(-50%); z-index: 25; max-width: min(620px, 86vw); padding: 10px 18px; display: flex; flex-direction: column; gap: 4px; text-align: center;
+  background: rgba(10, 16, 24, 0.86); border: 1px solid rgba(255, 210, 122, 0.6); color: var(--tx-steel); font: 600 clamp(12px, 3.4vh, 17px)/1.35 var(--font-ar); pointer-events: none; transition: opacity 0.4s; }
+.practice-card b { color: var(--tx-gold); letter-spacing: 0.04em; }
+.practice-card.good { border-color: rgba(43, 227, 122, 0.7); } .practice-card.good span:first-of-type { color: #8ff5b8; }
+.practice-card.bad { border-color: rgba(255, 42, 60, 0.7); } .practice-card.bad span:first-of-type { color: #ff9aa2; }
+.practice-card.hidden { opacity: 0; }

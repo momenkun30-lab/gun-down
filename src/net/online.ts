@@ -382,8 +382,12 @@ export class OnlineRoom {
     if (this.closed) return;
     if (m.kind === 'hello') {
       if (this.link?.open) { if (m.from !== this.guest) this.hub?.send(m.from, { gd: 1, kind: 'full', from: this.me, n: rid() }); return; }
-      // the same guest again (a repeated hello, or one through another relay): the same offer again
-      if (m.from === this.guest && this.offer && this.link) { this.hub?.send(m.from, { gd: 1, kind: 'offer', from: this.me, code: this.offer, n: rid() }); return; }
+      // the same guest again (a repeated hello, or one through another relay): the same offer again,
+      // or nothing while it is still being made (a new link would restart the candidate gathering)
+      if (m.from === this.guest && this.link) {
+        if (this.offer) this.hub?.send(m.from, { gd: 1, kind: 'offer', from: this.me, code: this.offer, n: rid() });
+        return;
+      }
       this.guest = m.from;
       this.answered = false;
       this.onStatus('guest');

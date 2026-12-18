@@ -21,6 +21,8 @@ export class OnlineScreen {
   onJoin: (code: string) => void = () => {};
   onScan: () => void = () => {};
   onBack: () => void = () => {};
+  /** The key button: the online base alone, with a server check. */
+  onPractice: () => void = () => {};
 
   constructor(root: HTMLElement) {
     this.el = el(root, 'online', 'overlay tx-screen hidden', txScreenHtml(ICON.globe, 'online.title', ''));
@@ -40,6 +42,7 @@ export class OnlineScreen {
       if (act === 'copy-link') this.copy(this.link);
       if (act === 'share') void this.share();
       if (act === 'save-qr') this.saveQr();
+      if (act === 'practice') this.onPractice();
     });
     this.el.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') this.onJoin((e.target as HTMLInputElement).value); });
   }
@@ -59,7 +62,9 @@ export class OnlineScreen {
   }
   private idle: I18nKey = 'online.ready';
 
-  choose(): void { this.render('online.sub', txChoiceHtml('online.join'), 'online.ready'); }
+  choose(): void {
+    this.render('online.sub', txChoiceHtml('online.join') + `<button class="tx-practice" data-tx="cut:10;corners:tl,br;accent:1" data-act="practice" title="${t('online.practiceSub')}"><span class="pk">${ICON.keyPlain}</span><b data-i18n="online.practice"></b></button>`, 'online.ready');
+  }
 
   showJoin(prefill = ''): void {
     this.render('online.enter', `
