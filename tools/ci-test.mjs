@@ -810,8 +810,15 @@ try {
     await shot(`settings-${tb}`);
     tabs[tb] = await ph.page.evaluate(() => { const p = document.querySelector('#settings .set-page.on'); const d = document.querySelector('#settings .set-done'); if (!p || !d) return false; const r = p.getBoundingClientRect(); const kids = [...p.children].map(c => c.getBoundingClientRect()); return kids.every(k => k.bottom <= d.getBoundingClientRect().top + 2 || k.right <= d.getBoundingClientRect().left) && r.width > 200; });
   }
-  // music volume / mute in settings, kept across a reload
+  // the soundtrack is playing (the taps above count as the first gesture), loops, and follows the volume
   await ph.page.click('#settings [data-tab="basic"]');
+  await ph.page.waitForTimeout(3000);
+  const m0 = await ph.page.evaluate(() => window.__gd.music());
+  await ph.page.evaluate(() => window.__gd.setMusic(0.2, false));
+  const m1 = await ph.page.evaluate(() => window.__gd.music());
+  log('soundtrack', JSON.stringify(m0), 'at 20 %', JSON.stringify(m1));
+  m0.available && m0.playing && m0.level > 0.3 && Math.abs(m1.level - 0.2) < 0.02 ? pass('soundtrack', `playing at ${Math.round(m0.level * 100)} % after the menu taps, follows the volume slider at once (${Math.round(m1.level * 100)} %)`) : fail('soundtrack', JSON.stringify({ m0, m1 }));
+  // music volume / mute in settings, kept across a reload
   await ph.page.evaluate(() => { const r = document.querySelector('#settings [data-key="musicVolume"]'); r.value = '0.35'; r.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#settings [data-bool="musicMuted"]').click(); });
   const mus = await ph.page.evaluate(() => window.__gd.music());
   log('menu', menuOk, 'wifi QR', JSON.stringify({ wq, ww }), 'online join fits', joinOk, 'settings tabs fit', JSON.stringify(tabs), 'music', JSON.stringify(mus));
@@ -847,7 +854,7 @@ try {
   log('HUD draft', JSON.stringify(draft), 'fire before', JSON.stringify(f0), 'after', JSON.stringify(f1), 'after reload', JSON.stringify(f2), 'jump shown', after.some(b => b.id === 'jump'), 'music after reload', JSON.stringify(mus2));
   live ? pass('hudEditor', `FIRE moved to the top middle (${f1.cx},${f1.cy}), ${f1.size}px (140 %), opacity ${f1.opacity}; JUMP hidden; joystick placed`) : fail('hudEditor', JSON.stringify({ f0, f1, draft }));
   f2 && Math.abs(f2.cx - f1.cx) < 3 && !reloaded.some(b => b.id === 'jump') ? pass('hudEditorSaved', 'the custom layout is kept after a reload (localStorage)') : fail('hudEditorSaved', JSON.stringify(f2));
-  Math.abs(mus2.volume - 0.35) < 0.01 && mus2.muted ? pass('musicSettings', `music volume ${Math.round(mus2.volume * 100)} %, muted, kept after a reload; soundtrack file ${mus2.available ? 'loaded' : 'not added yet'}`) : fail('musicSettings', JSON.stringify(mus2));
+  Math.abs(mus2.volume - 0.35) < 0.01 && mus2.muted ? pass('musicSettings', `music volume ${Math.round(mus2.volume * 100)} %, muted, kept after a reload; soundtrack ${mus2.available ? 'loaded' : 'missing'}`) : fail('musicSettings', JSON.stringify(mus2));
   log('ui errors', ph.errors.length, ph.errors.slice(0, 5).join(' | '));
   ph.errors.length === 0 ? pass('uiErrors') : fail('uiErrors', ph.errors[0]);
   await ph.ctx.close().catch(() => {});

@@ -12,3 +12,8 @@ declare module '*.jpg' {
   const url: string;
   export default url;
 }
+declare module '*.m4a' {
+  /** Bytes in the single-file build, a URL from a dev server. */
+  const track: string | Uint8Array;
+  export default track;
+}

@@ -116,6 +116,7 @@ four files is a run.
 ## Online, intro and vehicles (2026-12-17)
 
 - SD GENESIS logo: supplied by SD Genesis (the black background keyed to transparency).
+- Soundtrack: supplied by SD GENESIS (audio taken from the supplied video, trailing silence cut).
 - Room signalling: the free public MQTT brokers broker.hivemq.com, broker.emqx.io and
   test.mosquitto.org, used only to pass the WebRTC offer and answer (no library bundled).
 - STUN: stun.l.google.com, stun.cloudflare.com.
