@@ -202,6 +202,18 @@ export class Armor extends Enemy {
         const l = this.clear(this.heading + 0.6, look), r = this.clear(this.heading - 0.6, look);
         want = this.heading + (l >= r ? 1 : -1) * 1.2;
       }
+      // never cut across the bases: when the way ahead leads into the keep-out box, run along
+      // its nearest edge instead (whichever way is closer to where it wants to go)
+      const K = ARMOR_KEEP_OUT;
+      const inside = (x: number, z: number) => x > K.x0 && x < K.x1 && z > K.z0 && z < K.z1;
+      if (!inside(this.x, this.z) && inside(this.x + Math.sin(want) * 18, this.z + Math.cos(want) * 18)) {
+        const out = [K.x0 - this.x, this.x - K.x1, K.z0 - this.z, this.z - K.z1];
+        const m = Math.max(...out);
+        const opts = m === out[0] || m === out[1] ? [0, Math.PI] : [Math.PI / 2, -Math.PI / 2];
+        let best = opts[0], bd = 9;
+        for (const o of opts) { let d = o - want; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; if (Math.abs(d) < bd) { bd = Math.abs(d); best = o; } }
+        want = best;
+      }
       // keep apart from other armour
       for (const e of this.host.enemies) {
         if (e === this || !e.alive || !(e instanceof Armor)) continue;

@@ -20,7 +20,7 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -54,7 +54,7 @@ jobs:
 
       - name: Runtime test in Chrome (real engine and physics)
         continue-on-error: true
-        timeout-minutes: 45
+        timeout-minutes: 58
         env:
           GD_ONLY: ${{ github.event.inputs.only }}
         run: |

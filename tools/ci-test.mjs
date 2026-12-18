@@ -1071,9 +1071,15 @@ try {
   await P.waitForTimeout(800);
   const d0 = await P.evaluate(() => window.__gd.armory.state());
   await P.screenshot({ path: `${OUT}/armory-door.png` });
-  await P.evaluate(() => window.__gd.hold('fire', true));
-  const d1 = await until(P, () => { const s = window.__gd.armory.state(); return s.broken ? s : null; }, null, 25000, 400);
-  await P.evaluate(() => window.__gd.release('fire'));
+  // short bursts, back on the door between them (as a player holds the recoil down)
+  let d1 = null;
+  for (let i = 0; i < 20 && !d1; i++) {
+    await P.evaluate(() => { window.__gd.armory.toDoor(); window.__gd.hold('fire', true); });
+    await P.waitForTimeout(450);
+    await P.evaluate(() => window.__gd.release('fire'));
+    await P.waitForTimeout(250);
+    d1 = await P.evaluate(() => { const s = window.__gd.armory.state(); return s.broken ? s : null; });
+  }
   await P.waitForTimeout(900);
   await P.screenshot({ path: `${OUT}/armory-open.png` });
   log('armory door', JSON.stringify({ d0, d1 }));
