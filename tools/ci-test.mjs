@@ -987,7 +987,8 @@ try {
 
   // ---- a live technical hunts the player: turns its gun on them and fires
   const techId = await P.evaluate(() => { window.__gd.teleport(98, 0.05, -40, 0); return window.__gd.armor.spawn('truck', 75, false); });
-  await P.waitForTimeout(9000);
+  // game time on a busy software-rendered page runs behind the clock: wait for its first burst
+  await until(P, id => (window.__gd.armor.state().units.find(u => u.id === id)?.shots ?? 0) > 3 ? 1 : null, techId, 30000, 500);
   await P.evaluate(id => window.__gd.armor.lookAt(id), techId);
   await P.waitForTimeout(400);
   await P.screenshot({ path: `${OUT}/armor-technical.png` });

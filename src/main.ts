@@ -798,12 +798,12 @@ async function boot(): Promise<void> {
   scene.add(armory.root);
   armory.onChange = (hp, broken) => { if (mode === 'host') coop?.link.send('door', Math.round(hp * 1000) / 1000, broken ? 1 : 0); };
   armory.onNetHit = amount => coop?.link.send('doorhit', Math.round(amount * 10) / 10);
+  const bazookaFull = () => arsenal.bazookaUnlocked && arsenal.ammo.bazooka.mag + arsenal.ammo.bazooka.reserve >= BAZOOKA.rockets;
   /** E near the open armory's crate: the bazooka (topped up to 218 rockets). */
   const armoryTake = (): boolean => {
     if (!armory.root.visible || player.riding || health.dead || health.downed) return false;
     if (!input.wasPressed('interact') || !armory.canTake(player.x, player.z)) return false;
-    const a = arsenal.ammo.bazooka;
-    if (arsenal.bazookaUnlocked && a.mag + a.reserve >= BAZOOKA.rockets) { hud.alert('alert.bazookaFull'); return true; }
+    if (bazookaFull()) { hud.alert('alert.bazookaFull'); return true; }
     arsenal.unlockBazooka(BAZOOKA.rockets);
     audio.play('pickup', 'ui', 0.9);
     stageHud.showBanner('RPG-7', t('armory.got'), '', 3);
@@ -889,7 +889,7 @@ async function boot(): Promise<void> {
       html = `<div class="veh-line"><b>${name}</b><span>${seat}</span><span dir="ltr">${Math.round(st.speed)} km/h</span>${st.seat === 'passenger' ? `<span>${ammo}</span>` : ''}</div>${help}`;
       vehHud.classList.toggle('gun', st.seat === 'passenger');
     } else if (motorPool.canEnter(player.x, player.z) && !health.dead) html = `<div class="veh-hint">${t(touchMode ? 'veh.enterTouch' : 'veh.enter')}</div>`;
-    else if (!player.riding && !health.dead && armory.canTake(player.x, player.z)) html = `<div class="veh-hint">${t(touchMode ? 'armory.takeTouch' : 'armory.take')}</div>`;
+    else if (!player.riding && !health.dead && armory.canTake(player.x, player.z) && !bazookaFull()) html = `<div class="veh-hint">${t(touchMode ? 'armory.takeTouch' : 'armory.take')}</div>`;
     else if (!player.riding && !health.dead && armory.root.visible && !armory.broken && Math.hypot(player.x - 122, player.z - 33) < 14) html = `<div class="veh-hint">${t('armory.door')} · ${Math.round(armory.hpFrac * 100)}%</div>`;
     if (html !== vehHudText) { vehHudText = html; vehHud.innerHTML = html; }
     vehHud.classList.toggle('on', !!html);
@@ -1178,7 +1178,7 @@ async function boot(): Promise<void> {
       try {
         coop?.update(frameDt);
         drive.render(frameDt, player.x, player.z, touchMode ? t('drive.promptTouch') : t('drive.prompt'));
-        touch.setInteract(drive.canEnter(player.x, player.z) || motorPool.canEnter(player.x, player.z) || (!player.riding && armory.canTake(player.x, player.z)));
+        touch.setInteract(drive.canEnter(player.x, player.z) || motorPool.canEnter(player.x, player.z) || (!player.riding && armory.canTake(player.x, player.z) && !bazookaFull()));
         vehicleHud();
         enemies.render(frameDt);
         bot.render(frameDt);
