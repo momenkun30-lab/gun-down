@@ -592,7 +592,7 @@ const oh = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, i
   const probes = await oh.page.evaluate(() => window.__gd.online.probe()).catch(e => [{ name: 'probe', ok: false, error: String(e) }]);
   log('relay probes', JSON.stringify(probes));
   const okNames = probes.filter(p => p.ok).map(p => p.name);
-  const ok443 = okNames.filter(n => ['damus', 'noslol', 'primal', 'snort', 'shiftr', 'ntfy', 'firebase'].includes(n));
+  const ok443 = okNames.filter(n => ['damus', 'noslol', 'primal', 'snort', 'shiftr', 'firebase'].includes(n));
   okNames.length >= 4 && ok443.length >= 3 ? pass('relayProbe', `relays delivering: ${probes.filter(p => p.ok).map(p => `${p.name} ${p.ms} ms`).join(', ')}; failing: ${probes.filter(p => !p.ok).map(p => `${p.name} (${p.error})`).join(', ') || 'none'}`) : fail('relayProbe', JSON.stringify(probes));
 }
 let og = null;
@@ -742,7 +742,7 @@ try {
 } catch (e) { fail('online', String(e).slice(0, 200)); log('online error', String(e)); }
 // the same room with only the port-443 relays (as on a mobile network that blocks other ports)
 try {
-  const R = 'relays=damus,noslol,primal,snort,shiftr,ntfy';
+  const R = 'relays=damus,noslol,primal,snort,shiftr';
   const qh = await open({ viewport: { width: 1280, height: 720 } }, `?debug=1&autostart=0&${R}`);
   await qh.page.evaluate(() => window.__gd.online.host());
   const qr = await until(qh.page, () => { const s = window.__gd.online.state(); return s.code ? s : null; }, null, 40000, 400);

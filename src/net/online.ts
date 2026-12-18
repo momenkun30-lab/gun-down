@@ -7,15 +7,14 @@
 // stop a room. Relays (all free, no account):
 //   - Nostr relays on port 443 (damus, nos.lol, primal, snort): short-lived signed events
 //   - MQTT over secure WebSocket on port 443: shiftr.io public
-//   - ntfy.sh (HTTPS on port 443: server-sent events in, POST out)
 //   - MQTT on its usual ports: HiveMQ 8884, EMQX 8084, Mosquitto 8081 (often blocked on mobile data)
 //   - optionally the game's own Firebase Realtime Database (see firebase-config.ts)
 // The host keeps every relay open (and reopens any that drops) until a guest links up. The guest
 // repeats its hello every 3 s until the host answers, and its answer until the devices link.
 //
 // Room code: GD-1234. The host listens on the room's address; the guest listens on a random
-// address. (The PeerJS cloud server was tried first: it hangs up on any message that is not from
-// its own client library.)
+// address. (Tried and dropped: the PeerJS cloud server hangs up on any message that is not from
+// its own client library; ntfy.sh refused browser posts; the Eclipse broker did not answer.)
 import { Link } from './link';
 import { FIREBASE_DB_URL } from './firebase-config';
 import { fromHex, publicKey, sha256, sign, toHex } from './schnorr';
@@ -139,43 +138,6 @@ class MqttRelay implements Relay {
   close(): void { this.shut = true; clearInterval(this.ping); try { this.raw(new Uint8Array([0xe0, 0])); this.ws.close(); } catch { /* ignore */ } }
 }
 
-// ------------------------------------------------------------------ ntfy.sh (HTTPS, port 443)
-
-const ntfyTopic = (addr: string) => `sdgenesis-gundown-v1-${addr}`;
-
-class NtfyRelay implements Relay {
-  readonly name = 'ntfy';
-  onMessage: (m: Msg) => void = () => {};
-  onClose: () => void = () => {};
-  private shut = false;
-  private constructor(private es: EventSource) {
-    es.onmessage = e => {
-      try {
-        const d = JSON.parse(String(e.data)) as { event?: string; message?: string };
-        if (d.event !== 'message' || !d.message) return;
-        const m = JSON.parse(d.message) as Msg;
-        if (m?.gd === 1) { note(`ntfy in ${m.kind} ${m.from}`); this.onMessage(m); }
-      } catch { /* not ours */ }
-    };
-    // EventSource reconnects by itself; only a hard close counts as a drop
-    es.onerror = () => { if (es.readyState === EventSource.CLOSED && !this.shut) { note('ntfy closed'); this.onClose(); } };
-  }
-  static open(addr: string, timeoutMs = 20000): Promise<NtfyRelay> {
-    return new Promise((resolve, reject) => {
-      let es: EventSource;
-      try { es = new EventSource(`https://ntfy.sh/${ntfyTopic(addr)}/sse`); } catch { reject(new Error('ntfy-unreachable')); return; }
-      const timer = setTimeout(() => { es.close(); reject(new Error('ntfy-timeout')); }, timeoutMs);
-      es.onopen = () => { clearTimeout(timer); note('ntfy ready'); resolve(new NtfyRelay(es)); };
-      es.onerror = () => { if (es.readyState === EventSource.CLOSED) { clearTimeout(timer); reject(new Error('ntfy-unreachable')); } };
-    });
-  }
-  send(to: string, m: Msg): void {
-    note(`ntfy out ${m.kind} -> ${to}`);
-    void fetch(`https://ntfy.sh/${ntfyTopic(to)}`, { method: 'POST', body: JSON.stringify(m) }).catch(() => note('ntfy send failed'));
-  }
-  close(): void { this.shut = true; this.es.close(); }
-}
-
 // ------------------------------------------------------------------ Firebase Realtime Database (REST + streaming)
 
 class FirebaseRelay implements Relay {
@@ -295,7 +257,6 @@ const ALL_RELAYS: RelaySpec[] = [
   { name: 'primal', open: a => NostrRelay.open('nostr:primal', 'wss://relay.primal.net', a) },
   { name: 'snort', open: a => NostrRelay.open('nostr:snort', 'wss://relay.snort.social', a) },
   { name: 'shiftr', open: a => MqttRelay.open('mqtt:shiftr', 'wss://public.cloud.shiftr.io:443', a, 'public', 'public') },
-  { name: 'ntfy', open: a => NtfyRelay.open(a) },
   { name: 'hivemq', open: a => MqttRelay.open('mqtt:hivemq', 'wss://broker.hivemq.com:8884/mqtt', a) },
   { name: 'emqx', open: a => MqttRelay.open('mqtt:emqx', 'wss://broker.emqx.io:8084/mqtt', a) },
   { name: 'mosquitto', open: a => MqttRelay.open('mqtt:mosquitto', 'wss://test.mosquitto.org:8081/mqtt', a) },

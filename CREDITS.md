@@ -117,8 +117,10 @@ four files is a run.
 
 - SD GENESIS logo: supplied by SD Genesis (the black background keyed to transparency).
 - Soundtrack: supplied by SD GENESIS (audio taken from the supplied video, trailing silence cut).
-- Room signalling: the free public MQTT brokers broker.hivemq.com, broker.emqx.io and
-  test.mosquitto.org, used only to pass the WebRTC offer and answer (no library bundled).
+- Room signalling: the free public Nostr relays relay.damus.io, nos.lol, relay.primal.net,
+  relay.snort.social and the MQTT brokers public.cloud.shiftr.io, broker.hivemq.com,
+  broker.emqx.io, test.mosquitto.org, used only to pass the WebRTC offer and answer (no library
+  bundled; Schnorr signing in src/net/schnorr.ts).
 - STUN: stun.l.google.com, stun.cloudflare.com.
 - The big base, the Dushka, rocket pods, steering wheel and haze are built in code (no new assets,
   nothing generated on Customuse or Higgsfield).
