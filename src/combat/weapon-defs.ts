@@ -3,7 +3,7 @@
 export interface RecoilStep { pitch: number; yaw: number }
 
 export interface WeaponDef {
-  id: 'carbine' | 'shotgun' | 'skylance';
+  id: 'carbine' | 'shotgun' | 'skylance' | 'bazooka';
   name: string;
   mode: 'auto' | 'pump' | 'launcher';
   damage: number;
@@ -75,6 +75,27 @@ export const WEAPONS: Record<WeaponDef['id'], WeaponDef> = {
     falloffStart: 999, falloffEnd: 1000, falloffMin: 1, critMul: 1, range: 300,
     adsFov: 0.6, adsTime: 0.26, drawTime: 0.6, holsterTime: 0.38, tracerEvery: 1,
   },
+  // online armory: RPG-7 style anti-armour launcher, 218 rockets (1 loaded + 217 spare)
+  bazooka: {
+    id: 'bazooka', name: 'RPG-7 BAZOOKA', mode: 'launcher',
+    damage: 520, pellets: 1, rpm: 34, magazine: 1, reserve: 217,
+    reloadTactical: 2.2, reloadEmpty: 2.2, reloadStart: 0, reloadShell: 0, reloadEnd: 0,
+    spreadHip: 0.01, spreadAds: 0.002, bloomPerShot: 0, bloomMax: 0, bloomRecover: 1,
+    recoil: [{ pitch: 0.06, yaw: 0.006 }], patternLoop: 0, recoilRecover: 0.8,
+    falloffStart: 999, falloffEnd: 1000, falloffMin: 1, critMul: 1, range: 450,
+    adsFov: 0.72, adsTime: 0.28, drawTime: 0.62, holsterTime: 0.4, tracerEvery: 1,
+  },
+};
+
+/** Bazooka rocket: fast, a little drop, smoke trail; the direct hit is what cracks armour. */
+export const BAZOOKA = {
+  rockets: 218,
+  speed: 78,
+  drop: 3.2,
+  direct: 520,
+  blastRadius: 6,
+  blastDamage: 170,
+  fuse: 7,
 };
 
 export const SKYLANCE = {

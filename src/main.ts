@@ -71,6 +71,10 @@ import { SOUNDTRACK_URL } from './assets/audio/soundtrack';
 import type { FireEvent } from './game/mounted';
 import type { Collider } from './world/layout-types';
 import type { Enemy } from './enemies/enemy';
+import { Armory } from './world/armory';
+import { Armor } from './enemies/armor';
+import { ArmorSquad } from './game/armor-squad';
+import { BAZOOKA } from './combat/weapon-defs';
 
 const layout = layoutJson as unknown as WorldLayout;
 /** Forward Base NILE: waves 5-10, reached by the drive after wave 4. */
@@ -267,8 +271,10 @@ async function boot(): Promise<void> {
     fx.explosion(x, y, z, scale);
     // scaled blasts: grenade-size, small, or the large missile / shell / crash boom
     audio.play(scale >= 1.45 ? 'explosion_big' : scale >= 0.95 ? 'grenade_blast' : 'explosion_small', 'world', Math.min(1, 0.7 + scale * 0.3), scale > 2.4 ? 0.85 : 1, x, y, z);
-    for (const t of [...targets]) {
+    // enemies and the explosive props (barrels, the fuel tanker, the armory door)
+    for (const t of [...targets, ...enemies.enemies]) {
       if (!t.alive) continue;
+      if (!fromPlayer && t.team === 'enemy') continue;   // enemy shells and grenades spare their own side
       const dx = t.px - x, dy = t.py - y, dz = t.pz - z;
       const d = Math.max(0, Math.hypot(dx, dy, dz) - t.radius * 0.5);
       if (d > radius) continue;
@@ -493,6 +499,11 @@ async function boot(): Promise<void> {
     const sp = calm ? PRACTICE_SPAWN : { x: layout.playerSpawn.pos.x, y: layout.playerSpawn.pos.y, z: layout.playerSpawn.pos.z, yaw: layout.playerSpawn.yaw };
     if (bot.enabled) bot.spawn(sp.x, sp.y, sp.z + (calm ? 3 : 0), sp.yaw); else bot.hide();
     if (calm) motorPool.home();
+    if (online) {
+      armory.reset();
+      // the host (or a solo player) runs the roaming armour; the guest gets puppets
+      if (m !== 'client') armorSquad.start(calm); else armorSquad.stop();
+    }
     startGame();
     // practice: straight onto the big map, standing in front of the combat vehicle and the tank
     if (calm) player.teleport(sp.x, sp.y, sp.z, sp.yaw);
@@ -742,12 +753,12 @@ async function boot(): Promise<void> {
     requestImmersive(touchMode); audio.unlock();
     startMission('solo');
     serverCheck = null;
-    showPractice([t('practice.checking'), t('practice.vehicles')], null, 60000);
+    showPractice([t('practice.checking'), t('practice.vehicles'), t('practice.armory')], null, 60000);
     // every relay on its own, at once: the same check the room uses
     void Promise.all(relaySpecs().map(sp => probeRelay(sp.name))).then(rs => {
       serverCheck = { ok: rs.filter(r => r.ok).length, n: rs.length, relays: rs };
       if (!practice || mode !== 'solo') return;
-      showPractice([serverCheck.ok ? tf('practice.ok', { ok: serverCheck.ok, n: serverCheck.n }) : t('practice.bad'), t('practice.vehicles')], serverCheck.ok > 0, 12000);
+      showPractice([serverCheck.ok ? tf('practice.ok', { ok: serverCheck.ok, n: serverCheck.n }) : t('practice.bad'), t('practice.vehicles'), t('practice.armory'), t('practice.armor')], serverCheck.ok > 0, 15000);
     });
   };
   onlineScreen.onScan = () => {
@@ -781,6 +792,23 @@ async function boot(): Promise<void> {
   const bot = new BotTeammate(scene, shadows, ctx, enemies);
   const motorPool = new MotorPool(physics, audio, shadows, ctx, input);
   scene.add(motorPool.group);
+  // enemy tanks / technicals roaming the open map, and the armory with the bazooka
+  const armorSquad = new ArmorSquad(enemies);
+  const armory = new Armory(ctx);
+  scene.add(armory.root);
+  armory.onChange = (hp, broken) => { if (mode === 'host') coop?.link.send('door', Math.round(hp * 1000) / 1000, broken ? 1 : 0); };
+  armory.onNetHit = amount => coop?.link.send('doorhit', Math.round(amount * 10) / 10);
+  /** E near the open armory's crate: the bazooka (topped up to 218 rockets). */
+  const armoryTake = (): boolean => {
+    if (!armory.root.visible || player.riding || health.dead || health.downed) return false;
+    if (!input.wasPressed('interact') || !armory.canTake(player.x, player.z)) return false;
+    const a = arsenal.ammo.bazooka;
+    if (arsenal.bazookaUnlocked && a.mag + a.reserve >= BAZOOKA.rockets) { hud.alert('alert.bazookaFull'); return true; }
+    arsenal.unlockBazooka(BAZOOKA.rockets);
+    audio.play('pickup', 'ui', 0.9);
+    stageHud.showBanner('RPG-7', t('armory.got'), '', 3);
+    return true;
+  };
   let expanse: Expanse | null = null;
   let onlineOn = false;
   const original = new Map<string, Collider>([...layout.colliders, ...roadColliders()].map(c => [c.id, c]));
@@ -796,6 +824,8 @@ async function boot(): Promise<void> {
   };
   motorPool.weapons.onBlast = (x, y, z, r, d, sc) => coop?.link.send('vblast', +x.toFixed(2), +y.toFixed(2), +z.toFixed(2), r, d, sc);
   const applyOnline = (on: boolean) => {
+    armory.setActive(on);
+    if (!on) armorSquad.stop();
     if (on) {
       if (!expanse) { expanse = buildExpanse(shadows); scene.add(expanse.root); }
       expanse.root.visible = true;
@@ -859,6 +889,8 @@ async function boot(): Promise<void> {
       html = `<div class="veh-line"><b>${name}</b><span>${seat}</span><span dir="ltr">${Math.round(st.speed)} km/h</span>${st.seat === 'passenger' ? `<span>${ammo}</span>` : ''}</div>${help}`;
       vehHud.classList.toggle('gun', st.seat === 'passenger');
     } else if (motorPool.canEnter(player.x, player.z) && !health.dead) html = `<div class="veh-hint">${t(touchMode ? 'veh.enterTouch' : 'veh.enter')}</div>`;
+    else if (!player.riding && !health.dead && armory.canTake(player.x, player.z)) html = `<div class="veh-hint">${t(touchMode ? 'armory.takeTouch' : 'armory.take')}</div>`;
+    else if (!player.riding && !health.dead && armory.root.visible && !armory.broken && Math.hypot(player.x - 122, player.z - 33) < 14) html = `<div class="veh-hint">${t('armory.door')} · ${Math.round(armory.hpFrac * 100)}%</div>`;
     if (html !== vehHudText) { vehHudText = html; vehHud.innerHTML = html; }
     vehHud.classList.toggle('on', !!html);
   };
@@ -877,6 +909,9 @@ async function boot(): Promise<void> {
       case 'vs': { const [i, x, z, yaw, speed, steer] = a as number[]; motorPool.remoteState(vId(i), { x, z, yaw, speed, steer }); break; }
       case 'va': { const [i, yaw, pitch] = a as number[]; motorPool.remoteAim(vId(i), yaw, pitch); break; }
       case 'vblast': { if (coop?.isHost) { const [x, y, z, r, d, sc] = a as number[]; realExplode(x, y, z, r, d, true, sc); } break; }
+      // the armory door: the host owns its health
+      case 'doorhit': { if (coop?.isHost && !armory.broken) armory.hurt(Number(a[0]) || 0, 0, 1); break; }
+      case 'door': { if (!coop?.isHost) armory.setNet(Number(a[0]), !!a[1]); break; }
       case 'vfire': { const e = (a[0] as FireEvent).slice() as FireEvent; e[0] = vId(e[0]); if (e[0] >= 0) motorPool.remoteFire(e); break; }
     }
   };
@@ -1074,7 +1109,7 @@ async function boot(): Promise<void> {
       if (input.wasPressed('fury')) activateFury();
       if (pausedOverlayOnly) { lookScratch.fill(0); }
       if (!paused && !health.dead && !health.downed && !pausedOverlayOnly) {
-        if (motorPool.mine?.seat === 'passenger') motorPool.look(lookScratch[0], lookScratch[1]);
+        if (motorPool.mine?.seat === 'passenger' || motorPool.crew) motorPool.look(lookScratch[0], lookScratch[1]);
         else player.applyLook(lookScratch[0], lookScratch[1]);
         enemies.aimPoints(assist.points);
         const assisted = input.lastSource === Source.Touch || input.lastSource === Source.Gamepad;
@@ -1102,7 +1137,9 @@ async function boot(): Promise<void> {
           if (director.wave === 4 && base === 1) { if (drive.state === 'off') { startDrive(); coop?.sendDrive('start'); } }
           else if (director.wave < 10) director.begin(director.wave + 1);
         }
-        if (!poolTick(dt)) driveTick(dt);
+        if (!poolTick(dt) && !armoryTake()) driveTick(dt);
+        if (started && !ended && onlineOn && mode !== 'client') armorSquad.update(dt);
+        armory.update(dt);
         if (started && !ended) bot.update(dt, player.x, player.y, player.z, player.yaw, player.riding);
         heat.update(dt);
         // co-op: both players down = mission failed (host decides)
@@ -1141,7 +1178,7 @@ async function boot(): Promise<void> {
       try {
         coop?.update(frameDt);
         drive.render(frameDt, player.x, player.z, touchMode ? t('drive.promptTouch') : t('drive.prompt'));
-        touch.setInteract(drive.canEnter(player.x, player.z) || motorPool.canEnter(player.x, player.z));
+        touch.setInteract(drive.canEnter(player.x, player.z) || motorPool.canEnter(player.x, player.z) || (!player.riding && armory.canTake(player.x, player.z)));
         vehicleHud();
         enemies.render(frameDt);
         bot.render(frameDt);
@@ -1274,7 +1311,7 @@ async function boot(): Promise<void> {
               startButton: !!lobby.el.querySelector('[data-act="start"]'), startEnabled: !!lobby.el.querySelector('[data-act="start"]:not([disabled])'),
               lobbyChat: [...lobby.el.querySelectorAll('.chat-line')].map(e => e.textContent), gameChat: [...chatHost.querySelectorAll('.chat-line')].map(e => e.textContent),
               toasts: chatHost.querySelectorAll('.chat-toast').length, chatVisible: !chatHost.classList.contains('hidden'),
-              online, onlineOn, practice, serverCheck, practiceShown: !practiceCard.classList.contains('hidden') ? practiceCard.textContent : '', vehicles: motorPool.vehicles.length, vehicleAt: motorPool.vehicles.map(v => [Math.round(v.x), Math.round(v.z)]), playerAt: [Math.round(player.x), Math.round(player.z)], enemies: enemies.enemies.length, waves: director.enabled, mode, coop: !!coop, linkOpen: !!coop?.link.open, signal: [...signalLog],
+              online, onlineOn, practice, serverCheck, practiceShown: !practiceCard.classList.contains('hidden') ? practiceCard.textContent : '', vehicles: motorPool.vehicles.length, vehicleAt: motorPool.vehicles.map(v => [Math.round(v.x), Math.round(v.z)]), playerAt: [Math.round(player.x), Math.round(player.z)], enemies: enemies.enemies.filter(e => !e.roaming).length, waves: director.enabled, mode, coop: !!coop, linkOpen: !!coop?.link.open, signal: [...signalLog],
             };
           },
         },
@@ -1310,6 +1347,70 @@ async function boot(): Promise<void> {
           state: () => ({ enabled: bot.enabled, kills: bot.kills, shots: bot.shots }),
           /** A trooper `dist` metres in front of the player (it is held still). */
           target: (dist: number) => { const e = enemies.add(enemies.makeGround('trooper', player.x - Math.sin(player.yaw) * dist, player.z - Math.cos(player.yaw) * dist)); (e as unknown as { holdStill?: boolean }).holdStill = true; return true; },
+        },
+        armor: {
+          state: () => ({
+            active: armorSquad.active, passive: armorSquad.passive, destroyed: armorSquad.destroyed,
+            units: enemies.enemies.filter((e): e is Armor => e instanceof Armor).map(e => ({ id: e.netId, kind: e.kind, x: Math.round(e.x), z: Math.round(e.z), alive: e.alive, hp: +e.hpFrac.toFixed(3), engaged: e.engaged, gunYaw: +e.gunYaw.toFixed(3), gunPitch: +e.gunPitch.toFixed(3), heading: +e.heading.toFixed(3), shots: e.shotsFired, puppet: e.puppet, passive: e.passive, dist: Math.round(e.dist) })),
+          }),
+          /** An enemy vehicle `dist` m in front of the player, facing them (`hold`: stands still, holds fire). */
+          spawn: (kind: 'tank' | 'truck', dist: number, hold = false) => {
+            const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
+            const x = player.x + fx * dist, z = player.z + fz * dist;
+            const u = new Armor(enemies, kind, x, z, Math.atan2(player.x - x, player.z - z));
+            u.passive = false; u.hold = hold;
+            enemies.add(u);
+            return u.netId;
+          },
+          spawnAt: (kind: 'tank' | 'truck', x: number, z: number, hold = false) => {
+            const u = new Armor(enemies, kind, x, z, Math.atan2(player.x - x, player.z - z));
+            u.passive = false; u.hold = hold;
+            enemies.add(u);
+            return u.netId;
+          },
+          place: (id: number, x: number, z: number) => { const e = enemies.enemies.find(q => q.netId === id); if (!e) return false; e.x = x; e.z = z; return true; },
+          hold: (id: number, on: boolean) => { const e = enemies.enemies.find(q => q.netId === id); if (e instanceof Armor) e.hold = on; return !!e; },
+          /** Points the player's view at an enemy vehicle's hull. */
+          lookAt: (id: number) => {
+            const e = enemies.enemies.find(q => q.netId === id); if (!e) return null;
+            const dx = e.x - player.x, dz = e.z - player.z, dy = 1.3 - (player.y + player.eye);
+            player.yaw = Math.atan2(-dx, -dz); player.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+            return { dist: +Math.hypot(dx, dz).toFixed(1) };
+          },
+          /** The seated player's guns onto an enemy vehicle (gunner or crew driver). */
+          gunAt: (id: number) => {
+            const v = motorPool.myVehicle, e = enemies.enemies.find(q => q.netId === id); if (!v || !e) return null;
+            const m = (v.kind === 'tank' ? v.cannonMuzzle : v.dushka.muzzle).getWorldPosition(new THREE.Vector3());
+            const dx = e.x - m.x, dz = e.z - m.z, dy = 1.4 - m.y;
+            let want = Math.atan2(dx, dz) - v.yaw - v.aimYaw; while (want > Math.PI) want -= Math.PI * 2; while (want < -Math.PI) want += Math.PI * 2;
+            motorPool.look(want, Math.atan2(dy, Math.hypot(dx, dz)) - v.aimPitch);
+            return { aimYaw: +v.aimYaw.toFixed(3), aimPitch: +v.aimPitch.toFixed(3), dist: +Math.hypot(dx, dz).toFixed(1) };
+          },
+          shots: () => ({ rpgFired: proj.rpgFired, rpgHits: proj.rpgHits, mounted: { ...motorPool.weapons.stats } }),
+        },
+        armory: {
+          state: () => ({ visible: armory.root.visible, broken: armory.broken, hp: +armory.hpFrac.toFixed(3), hits: armory.hits, canTake: armory.canTake(player.x, player.z), bazooka: arsenal.bazookaUnlocked, ammo: { ...arsenal.ammo.bazooka }, weapon: arsenal.current, state: arsenal.state }),
+          /** In front of the door, looking at it. */
+          toDoor: () => { player.teleport(122, 0.05, 25, Math.PI); player.pitch = Math.atan2(1.6 - (0.05 + player.eye), 9); return true; },
+          /** Beside the bazooka crate inside. */
+          toCrate: () => { player.teleport(122, 0.05, 41.4, Math.PI); player.pitch = 0; return true; },
+          /** A hit on the door as if this player shot it (guest: goes to the host). */
+          hit: (amount: number) => { armory.hurt(amount, 0, 1); return armory.hpFrac; },
+        },
+        map: {
+          /** Downward rays over the whole online map: every point must land on something solid. */
+          probe: (step = 40) => {
+            let n = 0, miss = 0, high = 0;
+            const lim = 840;
+            for (let x = -lim; x <= lim; x += step) for (let z = -lim; z <= lim; z += step) {
+              n++;
+              const d = physics.rayDistance(x, 60, z, 0, -1, 0, 62, undefined, GROUP_WORLD);
+              if (d < 0) miss++; else if (60 - d > 12) high++;
+            }
+            return { points: n, miss, high };
+          },
+          /** Puts my vehicle near the outer wall facing out. */
+          vehicleTo: (x: number, z: number, yaw: number) => { const v = motorPool.myVehicle; if (!v) return false; v.teleport(x, z, yaw); return true; },
         },
         hud: {
           open: () => { panel.open(); panel.showTab('controls'); panel.onCustomize(); },

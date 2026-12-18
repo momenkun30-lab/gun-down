@@ -545,7 +545,7 @@ html[lang="ar"] .play-opt b, html[lang="ar"] .play-opt span, html[lang="ar"] .pl
 body.touch .veh-hud { bottom: auto; top: calc(var(--sat) + 10px); }
 html[lang="ar"] .veh-line, html[lang="ar"] .veh-hint, html[lang="ar"] .veh-help { font-family: var(--font-ar); letter-spacing: 0; }
 .touch-layer.gunner .joy-hint, .touch-layer.gunner .joy-base { display: none; }
-.touch-layer.gunner .tbtn.tb-rocket { color: #ff8a2a; }
+.touch-layer.gunner .tbtn.tb-rocket, .touch-layer.driving .tbtn.tb-rocket { color: #ff8a2a; }
 .touch-layer .tbtn.tb-seat, .touch-layer .tbtn.tb-cam { color: var(--cyan); }
 .scan-video.hidden { display: none; }
 .chat-ingame.hidden { display: none; }

@@ -8,11 +8,11 @@ import { swapWhenReady } from '../world/AssetRegistry';
 import { attachGloveHands, gloveIndexTip } from './vm-hands';
 import { KnifeRig } from './knife';
 import { skinCarbine, skinShotgun, skinGrenades, ringInHand } from './vm-glb';
-import { buildCarbine, buildFragRig, buildMuzzleFlash, buildShotgun, buildSkylance, INDEX_TIP, ringInHandR } from './vm-models';
+import { buildBazooka, buildCarbine, buildFragRig, buildMuzzleFlash, buildShotgun, buildSkylance, INDEX_TIP, ringInHandR } from './vm-models';
 import { carbineClips, type ClipDef, type ClipEvent, fragClips, shotgunClips, skylanceClips } from './vm-clips';
 import { WEAPONS } from './weapon-defs';
 
-export type WeaponId = 'carbine' | 'shotgun' | 'skylance';
+export type WeaponId = 'carbine' | 'shotgun' | 'skylance' | 'bazooka';
 /** View-model slots: the two weapons and the grenade-throw hands. */
 export type SlotId = WeaponId | 'frag';
 
@@ -101,6 +101,7 @@ export class ViewModel {
       this.slots.set(id, this.makeSlot(id, build(), clips));
     }
     this.slots.set('skylance', this.makeSlot('skylance', buildSkylance(), r => skylanceClips(r, WEAPONS.skylance.reloadTactical, WEAPONS.skylance.drawTime, WEAPONS.skylance.holsterTime), new THREE.Vector3(0.2, -0.235, -0.42), 0.34)); // looks through the open sight frame from further back
+    this.slots.set('bazooka', this.makeSlot('bazooka', buildBazooka(), r => skylanceClips(r, WEAPONS.bazooka.reloadTactical, WEAPONS.bazooka.drawTime, WEAPONS.bazooka.holsterTime), new THREE.Vector3(0.2, -0.235, -0.42), 0.34));
     this.slots.set('frag', this.makeSlot('frag', buildFragRig(HIP), r => {
       // with the glove hands the ring hooks onto the glove's own index tip
       const tip = gloveIndexTip(r) ?? INDEX_TIP;
@@ -130,6 +131,12 @@ export class ViewModel {
     const adsPos = new THREE.Vector3(0, 0, -((root.userData.adsDist as number | undefined) ?? adsDist)).sub(sightInRoot);
     const slot: ViewModelSlot = { id, root, clips: clipFactory(root), mixer: new THREE.AnimationMixer(root), weapon, muzzle, sight, ejection, bolt: get('bolt'), flash, adsPos, hip };
     return slot;
+  }
+
+  /** Shows or hides a named part of a weapon (the bazooka's loaded warhead). */
+  setPartVisible(id: SlotId, name: string, on: boolean): void {
+    const o = this.slots.get(id)?.root.getObjectByName(name);
+    if (o) o.visible = on;
   }
 
   /** Hides / shows the equipped weapon (the knife takes the view for a moment). */

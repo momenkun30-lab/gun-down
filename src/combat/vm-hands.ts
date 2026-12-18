@@ -50,7 +50,7 @@ const LEFT_HANDGUARD: HandPose = {
 };
 
 /** Grip poses per weapon (arm_r / arm_l space, which is weapon space at rest). */
-export const HAND_POSES: Record<'carbine' | 'shotgun' | 'skylance' | 'frag', WeaponHands> = {
+export const HAND_POSES = {
   carbine: {
     scale: HAND_SCALE,
     right: RIGHT_GRIP,
@@ -88,7 +88,9 @@ export const HAND_POSES: Record<'carbine' | 'shotgun' | 'skylance' | 'frag', Wea
       thumb: [[0, 0.1, 0], [0, 0, 0.1], [0, 0, 0.1]],
     },
   },
-};
+} as Record<'carbine' | 'shotgun' | 'skylance' | 'bazooka' | 'frag', WeaponHands>;
+// the bazooka's grips sit where the Skylance's do
+HAND_POSES.bazooka = HAND_POSES.skylance;
 
 const v3 = (a: V3) => new THREE.Vector3(a[0], a[1], a[2]).normalize();
 

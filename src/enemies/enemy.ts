@@ -9,7 +9,7 @@ import type { CombatCtx } from '../combat/context';
 import type { Damageable, DamageKind, DamageResult, HitPart, ImpactSurface } from '../combat/types';
 import type { Target } from '../combat/target';
 
-export type EnemyType = 'trooper' | 'rusher' | 'gunner' | 'pinwheel' | 'bulwark' | 'lobber' | 'gnat' | 'vulture' | 'javelin' | 'mule' | 'skybreaker' | 'tank';
+export type EnemyType = 'trooper' | 'rusher' | 'gunner' | 'pinwheel' | 'bulwark' | 'lobber' | 'gnat' | 'vulture' | 'javelin' | 'mule' | 'skybreaker' | 'tank' | 'atank' | 'atruck';
 
 export interface EnemyHost {
   ctx: CombatCtx;
@@ -67,6 +67,8 @@ export abstract class Enemy implements Damageable {
   burn = 0; burnT = 0;
   /** Air units are skipped by ground-only logic (cover, flow field). */
   readonly air: boolean = false;
+  /** Online map armour: roams on its own, outside the director's waves (not counted for wave clears). */
+  readonly roaming: boolean = false;
 
   constructor(protected host: EnemyHost, hp: number, x: number, z: number) {
     hp *= host.ctx.difficulty.hp;
@@ -208,7 +210,7 @@ export abstract class Enemy implements Damageable {
   }
 
   /** Hitscan bullet at the player with spread; returns true if it hit. */
-  protected shootAtPlayer(ox: number, oy: number, oz: number, spread: number, damage: number, tracer: boolean): boolean {
+  protected shootAtPlayer(ox: number, oy: number, oz: number, spread: number, damage: number, tracer: boolean, range = 90): boolean {
     const c = this.host.ctx, p = this.tgt;
     let dx = p.x - ox, dy = p.y + 0.9 + Math.random() * 0.6 - oy, dz = p.z - oz;
     const d = Math.hypot(dx, dy, dz);
@@ -217,8 +219,8 @@ export abstract class Enemy implements Damageable {
     dx += (Math.random() - 0.5) * 2 * sp; dy += (Math.random() - 0.5) * 2 * sp; dz += (Math.random() - 0.5) * 2 * sp;
     const l = Math.hypot(dx, dy, dz); dx /= l; dy /= l; dz /= l;
     const hit = this.rayHit;
-    let hitPlayer: Target | null = null, end = 90;
-    if (c.physics.rayHit(ox, oy, oz, dx, dy, dz, 90, 0x0001 | 0x0004, hit, this.body)) {
+    let hitPlayer: Target | null = null, end = range;
+    if (c.physics.rayHit(ox, oy, oz, dx, dy, dz, range, 0x0001 | 0x0004, hit, this.body)) {
       end = hit.toi;
       for (const t of c.players) if (t.handles.has(hit.handle)) hitPlayer = t;
       if (hitPlayer) { /* player hit */ }

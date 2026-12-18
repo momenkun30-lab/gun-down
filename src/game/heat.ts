@@ -20,6 +20,7 @@ export type HeatEvent = 'kill' | 'crit' | 'multi' | 'air' | 'lock' | 'boss' | 'w
 const BASE: Record<string, number> = {
   trooper: 40, rusher: 45, gunner: 90, pinwheel: 30, bulwark: 160, lobber: 120,
   gnat: 35, vulture: 260, javelin: 240, mule: 220, skybreaker: 600,
+  tank: 400, atank: 450, atruck: 200,
 };
 
 export interface FeedLine { text: string; pts: number; t: number }

@@ -649,6 +649,23 @@ try {
   await og.page.screenshot({ path: `${OUT}/online-base-guest.png` });
   wH?.expanse && wH.visible && wG?.visible && far.y > -0.5 && far.grounded ? pass('onlineBase', `${JSON.stringify(wH.expanse)}, camera far ${wH.far}; standing at (300, -300) y ${far.y}`) : fail('onlineBase', JSON.stringify({ wH, wG, far }));
 
+  // enemy armour and the armory door, as both phones see them
+  try {
+    await oh.page.waitForTimeout(1500);
+    const aH = await oh.page.evaluate(() => window.__gd.armor.state());
+    const aG = await until(og.page, n => { const s = window.__gd.armor.state(); return s.units.filter(u => u.alive).length >= n ? s : null; }, aH.units.filter(u => u.alive).length, 12000, 400);
+    const live = u => u.filter(x => x.alive);
+    log('armour host', JSON.stringify(aH.units.map(u => [u.kind, u.x, u.z, u.puppet])), 'guest', JSON.stringify(aG?.units.map(u => [u.kind, u.x, u.z, u.puppet])));
+    const same = aG && live(aG.units).length === live(aH.units).length && live(aG.units).every(u => u.puppet) && live(aH.units).every(u => !u.puppet)
+      && live(aG.units).every(g => live(aH.units).some(h => h.id === g.id && Math.hypot(h.x - g.x, h.z - g.z) < 25));
+    same && live(aH.units).length === 5 ? pass('armorSync', `host runs ${live(aH.units).length} enemy vehicles (${aH.units.filter(u => u.kind === 'tank').length} tanks); the guest sees the same ones in the same places`) : fail('armorSync', JSON.stringify({ host: aH.units.length, guest: aG?.units.length }));
+    // the guest shoots the door: the host's door takes it, both phones see it break
+    for (let i = 0; i < 12; i++) { await og.page.evaluate(() => window.__gd.armory.hit(40)); await og.page.waitForTimeout(120); }
+    const dH = await until(oh.page, () => { const s = window.__gd.armory.state(); return s.broken ? s : null; }, null, 8000, 300);
+    const dG = await until(og.page, () => { const s = window.__gd.armory.state(); return s.broken ? s : null; }, null, 8000, 300);
+    dH && dG ? pass('armoryDoorSync', 'the guest\'s shots broke the host\'s door; it is open on both phones') : fail('armoryDoorSync', JSON.stringify({ host: await oh.page.evaluate(() => window.__gd.armory.state()), guest: await og.page.evaluate(() => window.__gd.armory.state()) }));
+  } catch (e) { fail('armorSync', String(e).slice(0, 200)); }
+
   log('## Online: vehicles (driver + gunner across the two devices)');
   await og.page.evaluate(() => window.__gd.teleport(70, 0.05, 0, 0));
   await oh.page.evaluate(() => window.__gd.pool.to(0));
@@ -942,6 +959,157 @@ try {
     : fail('practiceGround', JSON.stringify({ st: st && { mode: st.mode, practice: st.practice, onlineOn: st.onlineOn, vehicles: st.vehicles, check: st.serverCheck }, visible: w.visible, inTruck, moved, errors: pr.errors.slice(0, 2) }));
   await pr.ctx.close().catch(() => {});
 } catch (e) { fail('practiceGround', String(e).slice(0, 200)); }
+
+
+// -------------------------------------------------------------- online map: armour, turret aim, armory + bazooka, map audit
+log('## Online map: enemy armour, turret aim, armory, bazooka');
+try {
+  const ar = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');
+  const P = ar.page;
+  await P.click('#menu [data-act="online"]');
+  await P.waitForTimeout(500);
+  await P.click('#online [data-act="practice"]');
+  await until(P, () => window.__gd.online.state().practice ? 1 : null, null, 30000, 300);
+  await P.evaluate(() => window.__gd.god(true));
+  await P.waitForTimeout(2500);
+
+  // ---- map audit: every point of the 3 km² map lands on something solid
+  const probe = await P.evaluate(() => window.__gd.map.probe(40));
+  log('map probe', JSON.stringify(probe));
+  probe.miss === 0 && probe.points > 1500 ? pass('mapNoHoles', `${probe.points} downward probes over the whole map, none fell through (${probe.high} land on buildings / walls)`) : fail('mapNoHoles', JSON.stringify(probe));
+
+  // ---- roaming armour on the practice ground
+  const s0 = await P.evaluate(() => window.__gd.armor.state());
+  const outside = s0.units.every(u => !(u.x > -145 && u.x < 350 && u.z > -135 && u.z < 135));
+  log('armour at start', JSON.stringify(s0));
+  s0.active && s0.units.length === 3 && s0.units.every(u => u.alive && u.passive) && outside ? pass('armorRoaming', `practice ground: ${s0.units.map(u => u.kind).join(', ')} roaming outside the bases, holding fire until provoked`) : fail('armorRoaming', JSON.stringify(s0));
+
+  // ---- a live technical hunts the player: turns its gun on them and fires
+  const techId = await P.evaluate(() => { window.__gd.teleport(98, 0.05, -40, 0); return window.__gd.armor.spawn('truck', 75, false); });
+  await P.waitForTimeout(9000);
+  await P.evaluate(id => window.__gd.armor.lookAt(id), techId);
+  await P.waitForTimeout(400);
+  await P.screenshot({ path: `${OUT}/armor-technical.png` });
+  const t1 = (await P.evaluate(() => window.__gd.armor.state())).units.find(u => u.id === techId);
+  const pl = await P.evaluate(() => window.__gd.world());
+  const wantYaw = Math.atan2(pl.x - t1.x, pl.z - t1.z);
+  let gunErr = wantYaw - (t1.heading + t1.gunYaw); while (gunErr > Math.PI) gunErr -= Math.PI * 2; while (gunErr < -Math.PI) gunErr += Math.PI * 2;
+  log('technical', JSON.stringify(t1), 'gun error', gunErr.toFixed(3));
+  t1 && t1.engaged && t1.shots > 0 && Math.abs(gunErr) < 0.35 ? pass('armorAI', `enemy technical engaged at ${t1.dist} m, gun on the player (error ${Math.abs(gunErr).toFixed(2)} rad), ${t1.shots} rounds fired`) : fail('armorAI', JSON.stringify({ t1, gunErr }));
+  await P.evaluate(id => window.__gd.armor.hold(id, true), techId);
+
+  // ---- my tank: the driver alone works the turret (crew mode), 360° and up / down
+  await P.evaluate(() => window.__gd.pool.to(1));
+  await P.waitForTimeout(400);
+  let inTank = null;
+  for (let i = 0; i < 4 && !inTank; i++) { await P.evaluate(() => window.__gd.press('interact', 300)); inTank = await until(P, () => window.__gd.pool.state().mine, null, 3000, 200); }
+  const camMode = (await P.evaluate(() => window.__gd.pool.state())).cam;
+  const yaws = [];
+  for (let i = 0; i < 5; i++) { await P.evaluate(() => window.__gd.pool.aim(0.9, 0)); await P.waitForTimeout(120); yaws.push((await P.evaluate(() => window.__gd.pool.rig(1))).aimYaw); }
+  let swept = 0; for (let i = 1; i < yaws.length; i++) { let d = yaws[i] - yaws[i - 1]; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; swept += d; }
+  await P.evaluate(() => window.__gd.pool.aim(0, 2)); await P.waitForTimeout(100);
+  const up = (await P.evaluate(() => window.__gd.pool.rig(1))).aimPitch;
+  await P.evaluate(() => window.__gd.pool.aim(0, -3)); await P.waitForTimeout(100);
+  const down = (await P.evaluate(() => window.__gd.pool.rig(1))).aimPitch;
+  const touchMode = (await P.evaluate(() => window.__gd.pool.state())).touch;
+  const btns = await P.evaluate(() => window.__gd.hud.buttons().filter(b => b.size > 0).map(b => b.id));
+  log('tank crew', JSON.stringify({ inTank, camMode, yaws, swept, up, down, touchMode, btns }));
+  inTank?.seat === 'driver' && camMode === 'aim' && swept > 3.3 && up > 0.4 && down < -0.12 && btns.includes('fire') && btns.includes('rocket')
+    ? pass('turretAim', `tank driver alone aims the turret: swept ${(swept * 57.3).toFixed(0)}° round, elevation ${(up * 57.3).toFixed(0)}° up / ${(down * 57.3).toFixed(0)}° down; camera follows the turret; FIRE + cannon buttons on the drive layout`)
+    : fail('turretAim', JSON.stringify({ inTank, camMode, swept, up, down, btns }));
+
+  // ---- tank cannon against an enemy tank
+  const eTank = await P.evaluate(() => window.__gd.pool.state().vehicles[1]);
+  // an enemy tank 70 m east of my tank, standing still
+  const tankId = await P.evaluate(([x, z]) => window.__gd.armor.spawnAt('tank', x + 70, z, true), [eTank.x, eTank.z]);
+  let shells = 0, tankDead = false;
+  for (let i = 0; i < 14 && !tankDead; i++) {
+    await P.evaluate(id => window.__gd.armor.gunAt(id), tankId);
+    await P.waitForTimeout(300);
+    await P.evaluate(() => window.__gd.press('ads', 150));
+    await P.waitForTimeout(3500);
+    shells = (await P.evaluate(() => window.__gd.armor.shots())).mounted.shells;
+    tankDead = !(await P.evaluate(id => window.__gd.armor.state().units.find(u => u.id === id)?.alive ?? false, tankId));
+  }
+  await P.waitForTimeout(500);
+  await P.screenshot({ path: `${OUT}/armor-tank-kill.png` });
+  tankDead ? pass('tankKillsTank', `my tank's cannon destroyed an enemy tank with ${shells} shells (explosion, debris, burning wreck)`) : fail('tankKillsTank', JSON.stringify({ shells, st: await P.evaluate(id => window.__gd.armor.state().units.find(u => u.id === id), tankId) }));
+
+  // ---- the technical's rockets + Dushka against an enemy technical
+  await P.evaluate(() => window.__gd.press('interact', 300));
+  await P.waitForTimeout(600);
+  await P.evaluate(() => window.__gd.pool.to(0));
+  await P.waitForTimeout(400);
+  let inTruck = null;
+  for (let i = 0; i < 4 && !inTruck; i++) { await P.evaluate(() => window.__gd.press('interact', 300)); inTruck = await until(P, () => { const m = window.__gd.pool.state().mine; return m && m.i === 0 ? m : null; }, null, 3000, 200); }
+  const tr = (await P.evaluate(() => window.__gd.pool.state())).vehicles[0];
+  await P.evaluate(([id, x, z]) => window.__gd.armor.place(id, x + 60, z), [techId, tr.x, tr.z]);
+  let techDead = false, rk = 0;
+  for (let i = 0; i < 24 && !techDead; i++) {
+    await P.evaluate(id => window.__gd.armor.gunAt(id), techId);
+    await P.evaluate(() => { window.__gd.hold('fire', true); window.__gd.press('ads', 120); });
+    await P.waitForTimeout(700);
+    techDead = !(await P.evaluate(id => window.__gd.armor.state().units.find(u => u.id === id)?.alive ?? false, techId));
+  }
+  await P.evaluate(() => window.__gd.release('fire'));
+  rk = (await P.evaluate(() => window.__gd.armor.shots())).mounted.rockets;
+  techDead ? pass('truckKillsTechnical', `combat vehicle (driver alone on the guns) destroyed an enemy technical: ${rk} rockets + Dushka`) : fail('truckKillsTechnical', JSON.stringify({ inTruck, rk, st: await P.evaluate(id => window.__gd.armor.state().units.find(u => u.id === id), techId) }));
+
+  // ---- vehicles cannot leave the map: drive at the outer wall
+  await P.evaluate(() => window.__gd.map.vehicleTo(828, 0, Math.PI / 2));
+  await P.evaluate(() => window.__gd.hold('gas', true));
+  await P.waitForTimeout(3500);
+  await P.evaluate(() => window.__gd.release('gas'));
+  const atWall = (await P.evaluate(() => window.__gd.pool.state())).vehicles[0];
+  log('at wall', JSON.stringify(atWall));
+  atWall.x < 848 && atWall.x > 820 ? pass('mapWall', `drove into the outer wall at full throttle: stopped at x ${atWall.x} (wall at 848.5)`) : fail('mapWall', JSON.stringify(atWall));
+  await P.evaluate(() => window.__gd.press('interact', 300));
+  await P.waitForTimeout(600);
+
+  // ---- the armory: shoot the door open, take the bazooka
+  await P.evaluate(() => window.__gd.armory.toDoor());
+  await P.waitForTimeout(800);
+  const d0 = await P.evaluate(() => window.__gd.armory.state());
+  await P.screenshot({ path: `${OUT}/armory-door.png` });
+  await P.evaluate(() => window.__gd.hold('fire', true));
+  const d1 = await until(P, () => { const s = window.__gd.armory.state(); return s.broken ? s : null; }, null, 25000, 400);
+  await P.evaluate(() => window.__gd.release('fire'));
+  await P.waitForTimeout(900);
+  await P.screenshot({ path: `${OUT}/armory-open.png` });
+  log('armory door', JSON.stringify({ d0, d1 }));
+  d0.visible && !d0.broken && d1 && d1.hits >= 5 ? pass('armoryDoor', `the steel door took ${d1.hits} rifle hits (sparks, dents, cracks) and burst open`) : fail('armoryDoor', JSON.stringify({ d0, d1: d1 ?? await P.evaluate(() => window.__gd.armory.state()) }));
+  await P.evaluate(() => window.__gd.armory.toCrate());
+  await P.waitForTimeout(500);
+  const can = (await P.evaluate(() => window.__gd.armory.state())).canTake;
+  await P.evaluate(() => window.__gd.press('interact', 300));
+  const got = await until(P, () => { const s = window.__gd.armory.state(); return s.bazooka && s.weapon === 'bazooka' && s.state === 'ready' ? s : null; }, null, 6000, 200);
+  await P.waitForTimeout(300);
+  await P.screenshot({ path: `${OUT}/bazooka.png` });
+  got && can && got.ammo.mag + got.ammo.reserve === 218 ? pass('bazookaPickup', `took the RPG-7 from the crate: ${got.ammo.mag} loaded + ${got.ammo.reserve} spare = 218 rockets`) : fail('bazookaPickup', JSON.stringify({ can, got: got ?? await P.evaluate(() => window.__gd.armory.state()) }));
+
+  // ---- bazooka against an enemy tank: a few direct hits
+  await P.evaluate(() => { window.__gd.teleport(100, 0.05, -26, -Math.PI / 2); });
+  await P.waitForTimeout(400);
+  const bzId = await P.evaluate(() => window.__gd.armor.spawn('tank', 55, true));
+  let bzDead = false, fired = 0;
+  for (let i = 0; i < 6 && !bzDead; i++) {
+    await P.evaluate(id => window.__gd.armor.lookAt(id), bzId);
+    await until(P, () => window.__gd.armory.state().state === 'ready' && window.__gd.armory.state().ammo.mag > 0 ? 1 : null, null, 5000, 100);
+    await P.evaluate(() => window.__gd.press('fire', 120));
+    await P.waitForTimeout(1600);
+    if (i === 0) await P.screenshot({ path: `${OUT}/bazooka-shot.png` });
+    bzDead = !(await P.evaluate(id => window.__gd.armor.state().units.find(u => u.id === id)?.alive ?? false, bzId));
+  }
+  const sh = await P.evaluate(() => window.__gd.armor.shots());
+  fired = sh.rpgFired;
+  const left = (await P.evaluate(() => window.__gd.armory.state())).ammo;
+  log('bazooka', JSON.stringify({ sh, left, bzDead }));
+  bzDead && fired <= 4 ? pass('bazookaKillsTank', `${fired} bazooka rockets (${sh.rpgHits} direct hits) destroyed an enemy tank; ${left.mag + left.reserve} rockets left`) : fail('bazookaKillsTank', JSON.stringify({ sh, left, st: await P.evaluate(id => window.__gd.armor.state().units.find(u => u.id === id), bzId) }));
+
+  log('armour page errors', ar.errors.length, ar.errors.slice(0, 4).join(' | '));
+  ar.errors.length === 0 ? pass('armorErrors') : fail('armorErrors', ar.errors[0]);
+  await ar.ctx.close().catch(() => {});
+} catch (e) { fail('onlineArmor', String(e).slice(0, 300)); log('armour error', String(e)); }
 
 await browser.close();
 server.close();

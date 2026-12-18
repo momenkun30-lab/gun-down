@@ -17,8 +17,8 @@ export type MountedGun = 'mg' | 'rocket' | 'cannon';
 export type FireEvent = [number, MountedGun, number, number, number, number, number, number, number];
 
 const MG = { rate: 10, damage: 34, range: 420, spread: 0.011 };
-const ROCKET = { cooldown: 0.55, magazine: 8, reload: 5, speed: 85, radius: 7, damage: 190, scale: 2.8, turn: 2.2 };
-const SHELL = { cooldown: 3.5, speed: 240, radius: 6.5, damage: 240, scale: 3.0 };
+const ROCKET = { cooldown: 0.55, magazine: 8, reload: 5, speed: 85, radius: 7, damage: 190, scale: 2.8, turn: 2.2, direct: 120 };
+const SHELL = { cooldown: 3.5, speed: 240, radius: 6.5, damage: 240, scale: 3.0, direct: 300 };
 
 interface Round {
   active: boolean; kind: 'rocket' | 'shell'; auth: boolean;
@@ -212,6 +212,15 @@ export class MountedWeapons {
       if (hit || ground || r.t > 6) {
         const t = hit ? this.hit.toi : step;
         const x = r.p.x + this.d.x * t, y = Math.max(0.2, r.p.y + this.d.y * t), z = r.p.z + this.d.z * t;
+        // a direct hit on a target: the warhead / shell on the part it struck, then the blast
+        if (hit && r.auth && !c.visualOnly) {
+          const tg = c.hits.get(this.hit.handle);
+          if (tg && tg.target.alive) {
+            const res = tg.target.damage(r.kind === 'rocket' ? ROCKET.direct : SHELL.direct, tg.part, 'explosion', this.d.x, this.d.y, this.d.z, true);
+            this.stats.hits++;
+            if (res.killed && tg.target.team === 'enemy') c.onKill(tg.target, res.crit, 'explosion');
+          }
+        }
         this.blast(r, x, y, z);
         continue;
       }

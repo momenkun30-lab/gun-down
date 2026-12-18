@@ -100,7 +100,7 @@ export class Avatar {
       this.rig.weapon.quaternion.copy(this.tq2.multiply(this.tq));
       this.rig.weapon.position.set(0, -0.06, 0.02);
     }
-    this.launcher.visible = c.weapon === 2;
+    this.launcher.visible = c.weapon === 2 || c.weapon === 3;
   }
 
   /** Muzzle point for remote tracers (world). */

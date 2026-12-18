@@ -10,13 +10,13 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Physics } from '../world/physics';
-import { GROUP_WORLD, groups, queryGroups } from '../world/physics';
+import { GROUP_ENEMY, GROUP_WORLD, groups, queryGroups } from '../world/physics';
 import type { AudioMixer, LoopHandle } from '../audio/audio';
 import { glbVisual, type GlbVisual } from '../enemies/glb-visual';
 
 export type VehicleKind = 'truck' | 'tank';
 export type Seat = 'driver' | 'passenger';
-export type CamMode = 'chase' | 'cockpit' | 'gunner';
+export type CamMode = 'chase' | 'cockpit' | 'gunner' | 'aim';
 type V3 = [number, number, number];
 
 interface Spec {
@@ -42,7 +42,7 @@ export const SPECS: Record<VehicleKind, Spec> = {
     model: 'pzh', scale: 0.85, half: [1.6, 0.95, 3.45], offZ: -1.36,
     maxFwd: 11, maxRev: 4.5, accel: 4.2, brake: 12, coast: 3.5, wheelbase: 4, maxLock: 0, skid: 0.85,
     driver: [0.62, 1.95, 1.35], gunner: [0, 4.55, -5.4], mount: [0, 2.0 * 0.85, -3.2 * 0.85],
-    yawLimit: Math.PI, pitchMin: -5 * DEG, pitchMax: 22 * DEG,
+    yawLimit: Math.PI, pitchMin: -8 * DEG, pitchMax: 25 * DEG,
   },
 };
 
@@ -85,6 +85,7 @@ export class DriveVehicle {
   private barrelRest = new THREE.Vector3();
   readonly camPos = new THREE.Vector3();
   readonly camLook = new THREE.Vector3();
+  private camScratch = new THREE.Vector3();
   private camInit = false;
   private tq = new THREE.Quaternion();
   private up = new THREE.Vector3(0, 1, 0);
@@ -260,7 +261,7 @@ export class DriveVehicle {
   private move(dt: number): void {
     const want = { x: Math.sin(this.yaw) * this.speed * dt, y: 0, z: Math.cos(this.yaw) * this.speed * dt };
     this.body.setNextKinematicRotation(this.tq.setFromAxisAngle(this.up, this.yaw));
-    this.cc.computeColliderMovement(this.col, want, undefined, queryGroups(GROUP_WORLD));
+    this.cc.computeColliderMovement(this.col, want, undefined, queryGroups(GROUP_WORLD | GROUP_ENEMY));   // walls, and enemy armour / soldiers
     const got = this.cc.computedMovement();
     const wl = Math.hypot(want.x, want.z), gl = Math.hypot(got.x, got.z);
     if (wl > 1e-4 && gl < wl * 0.6) {
@@ -319,7 +320,7 @@ export class DriveVehicle {
       // the launcher turret slews toward the aim (slower: a heavy mount)
       let d = this.aimYaw - this.launcherYaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
       this.launcherYaw += THREE.MathUtils.clamp(d, -dt * 1.6, dt * 1.6);
-      if (this.launcher) this.launcher.rotation.y = this.launcherYaw;
+      if (this.launcher) { this.launcher.rotation.y = this.launcherYaw; this.launcher.rotation.x = -THREE.MathUtils.clamp(this.aimPitch, -0.08, 0.45) * 0.85; }
     } else {
       if (this.turret) this.turret.rotation.y = this.aimYaw;
       if (this.barrel) { this.barrel.rotation.x = -this.aimPitch; this.barrel.position.set(this.barrelRest.x, this.barrelRest.y, this.barrelRest.z - D.recoil * 0.3); }
@@ -354,6 +355,23 @@ export class DriveVehicle {
       m.x -= dx * back; m.z -= dz * back; m.y += up - dy * back * 0.5;
       cam.lookAt(m.x + dx * 40, m.y + dy * 40, m.z + dz * 40);
       this.camInit = false;
+      return;
+    }
+    if (mode === 'aim') {
+      // driver with nobody on the gun: the chase camera swings with the turret (aim = crosshair)
+      const a = this.yaw + this.aimYaw, cp = Math.cos(this.aimPitch);
+      const dx = Math.sin(a) * cp, dy = Math.sin(this.aimPitch), dz = Math.cos(a) * cp;
+      const tank = this.kind === 'tank';
+      const back = tank ? 13 : 9, up = tank ? 5.2 : 3.6;
+      const tx = this.x - Math.sin(a) * back, ty = up - dy * back * 0.45, tz = this.z - Math.cos(a) * back;
+      const m = this.toWorld(this.spec.mount, this.camScratch);
+      const lx = m.x + dx * 80, ly = m.y + dy * 80, lz = m.z + dz * 80;
+      if (!this.camInit) { this.camPos.set(tx, ty, tz); this.camLook.set(lx, ly, lz); this.camInit = true; }
+      const k = 1 - Math.exp(-dt * 9);
+      this.camPos.x += (tx - this.camPos.x) * k; this.camPos.y += (Math.max(1.2, ty) - this.camPos.y) * k; this.camPos.z += (tz - this.camPos.z) * k;
+      this.camLook.x += (lx - this.camLook.x) * k; this.camLook.y += (ly - this.camLook.y) * k; this.camLook.z += (lz - this.camLook.z) * k;
+      cam.position.copy(this.camPos);
+      cam.lookAt(this.camLook);
       return;
     }
     const tank = this.kind === 'tank';
@@ -395,7 +413,7 @@ const gunDark = new THREE.MeshStandardMaterial({ color: 0x1c1d1f, roughness: 0.6
 const rubber = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.85, metalness: 0.05 });
 
 /** DShK 12.7 mm on a pintle: receiver, finned barrel, muzzle brake, spade grips, ammo box, shield. */
-function buildDushka(muzzle: THREE.Object3D): THREE.Group {
+export function buildDushka(muzzle: THREE.Object3D): THREE.Group {
   const g = new THREE.Group(); g.name = 'dushka';
   const box = (w: number, h: number, d: number, x: number, y: number, z: number, m = gunMetal) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); g.add(b); return b; };
   const cyl = (r: number, len: number, z: number, y = 0, m = gunMetal, seg = 10) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, seg), m); c.rotation.x = Math.PI / 2; c.position.set(0, y, z); g.add(c); return c; };

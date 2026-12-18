@@ -80,7 +80,7 @@ export class Director {
       // the last 3 of a wave are marked after 10 s
       if (this.queue.length === 0 && this.enemies.alive > 0 && this.enemies.alive <= 3) {
         this.lastFew += dt;
-        if (this.lastFew > 10) for (const e of this.enemies.enemies) if (e.alive) e.marked = true;
+        if (this.lastFew > 10) for (const e of this.enemies.enemies) if (e.alive && !e.roaming) e.marked = true;
       } else this.lastFew = 0;
     }
   }

@@ -111,7 +111,15 @@ export class MotorPool {
   }
 
   toggleCam(): void { this.cam = this.cam === 'chase' ? 'cockpit' : 'chase'; this.myVehicle?.resetCamera(); }
-  get camMode(): CamMode { return this.mine?.seat === 'passenger' ? 'gunner' : this.cam; }
+  get camMode(): CamMode { return this.mine?.seat === 'passenger' ? 'gunner' : this.crew && this.cam === 'chase' ? 'aim' : this.cam; }
+  /**
+   * This player drives and nobody is on the gun: the driver works the turret too (look controls aim
+   * it, fire = machine gun, the aim button = rockets / cannon), parked or on the move.
+   */
+  get crew(): boolean {
+    const v = this.myVehicle;
+    return !!v && this.mine?.seat === 'driver' && v.passenger === null;
+  }
 
   /** Partner's seat from the network. */
   setPartner(o: Occupancy | null): void { this.partner = o; this.sync(); }
@@ -133,7 +141,7 @@ export class MotorPool {
   /** Gunner look input (radians, from the same look deltas that turn the player's head). */
   look(dYaw: number, dPitch: number): void {
     const v = this.myVehicle;
-    if (v && this.mine?.seat === 'passenger') v.aim(dYaw, dPitch);
+    if (v && (this.mine?.seat === 'passenger' || this.crew)) v.aim(dYaw, dPitch);
   }
 
   /** Simulation step. Returns the seat position for the local player, if seated. */
@@ -150,7 +158,7 @@ export class MotorPool {
         const s = this.remoteDrive.get(v.id);
         if (s) v.applyRemote(s, dt); else v.idle(dt);
       } else v.idle(dt);
-      if (v.passenger === 'local') {
+      if (v.passenger === 'local' || (v.driver === 'local' && v.passenger === null)) {
         this.net?.aim(v.id, v.aimYaw, v.aimPitch);
         // crosshair point: the first thing along the aim (or 400 m out)
         const m = v.dushka.muzzle.getWorldPosition(this.tmp);

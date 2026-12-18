@@ -127,6 +127,11 @@ export function layoutDrive(viewW: number, viewH: number, inset: Insets, request
     // online vehicles: swap seat and cockpit / chase camera, under the get-out button
     add('seat', 'seat', right - S, top + (S + GAP) * 2, S, 'SEAT');
     add('cam', 'cam', right - S * 2 - GAP, top + S + GAP, S, 'CAM');
+    // the driver also works the turret when nobody is on the gun: fire and rockets / cannon above
+    // the pedals (the free screen aims, like the gunner's seat)
+    const fy = bottom - P * 2 - GAP * 3, fx = right - S - GAP - P - GAP;
+    add('fire', 'fire', fx, fy, P, 'FIRE');
+    add('rocket', 'ads', fx - S - GAP * 1.5, fy + (P - S) / 2, S, 'RKT');
   }
   return { buttons: b, scale, leftZoneWidth: 0, joystickRadius: 0 };
 }

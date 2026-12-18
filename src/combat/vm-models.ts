@@ -437,6 +437,66 @@ export function buildSkylance(): THREE.Group {
   return root;
 }
 
+/**
+ * RPG-7 style bazooka (online armory): olive tube with two wooden heat guards, flared blast cone,
+ * optical sight on the left, a loaded warhead (bulb + cone) sticking out of the front. Grips sit
+ * where the Skylance's do, so the same hand poses and reload clip fit it.
+ */
+export function buildBazooka(): THREE.Group {
+  const b = bucket();
+  const TUBE = 0x3f4730, WOOD = 0x7a4f2a, WARHEAD = 0x56603f;
+  add(b, cylZ(0.048, 0.048, 0.95, 18), TUBE, 'soft', v(0, 0.095, -0.3));                   // tube
+  add(b, cylZ(0.062, 0.062, 0.24, 18), WOOD, 'soft', v(0, 0.095, -0.05));                  // rear heat guard
+  add(b, cylZ(0.058, 0.058, 0.14, 18), WOOD, 'soft', v(0, 0.095, -0.48));                  // front heat guard
+  add(b, new THREE.CylinderGeometry(0.09, 0.05, 0.16, 18).rotateX(Math.PI / 2), TUBE, 'soft', v(0, 0.095, 0.24)); // blast cone (flares to the rear)
+  add(b, cylZ(0.052, 0.052, 0.03, 18), C.black, 'hard', v(0, 0.095, -0.77));              // muzzle ring
+  for (const z of [-0.62, -0.2, 0.1]) add(b, cylZ(0.051, 0.051, 0.018, 18), C.black, 'hard', v(0, 0.095, z)); // bands
+  // optical sight on the left (the eye looks along it under ADS)
+  add(b, box(0.03, 0.05, 0.2), C.dark, 'hard', v(-0.07, 0.17, -0.18));
+  add(b, cylZ(0.016, 0.016, 0.07, 12), C.black, 'hard', v(-0.07, 0.205, -0.08));
+  add(b, box(0.05, 0.006, 0.04), C.black, 'hard', v(-0.07, 0.244, -0.24));
+  for (const sx of [-1, 1]) add(b, box(0.006, 0.05, 0.04), C.black, 'hard', v(-0.07 + sx * 0.022, 0.22, -0.24));
+  add(b, box(0.03, 0.035, 0.1), C.dark, 'hard', v(0, 0.03, -0.02));                         // grip mount
+  add(b, box(0.028, 0.095, 0.036), WOOD, 'soft', v(0, -0.058, 0.012), [-0.36, 0, 0]);       // pistol grip
+  add(b, box(0.006, 0.006, 0.055), C.gun, 'hard', v(0, -0.036, -0.045));                    // trigger
+  add(b, box(0.03, 0.09, 0.035), WOOD, 'soft', v(0, 0.005, -0.31), [0.15, 0, 0]);           // fore-grip
+  const reticle = bucket();
+  add(reticle, new THREE.TorusGeometry(0.008, 0.0008, 3, 4), 0xff6a3a, 'glow', undefined, [0, 0, Math.PI / 4]);
+  add(reticle, new THREE.SphereGeometry(0.0012, 6, 4), 0xff6a3a, 'glow');
+  const ret = meshes(reticle, 'reticle');
+  ret.position.set(-0.07, 0.22, -0.26);
+  // loaded warhead in the muzzle
+  const wb = bucket();
+  add(wb, cylZ(0.03, 0.03, 0.14, 12), WARHEAD, 'soft', v(0, 0, 0.0));
+  add(wb, new THREE.SphereGeometry(0.075, 14, 10).scale(1, 1, 1.25), WARHEAD, 'soft', v(0, 0, -0.14));
+  add(wb, new THREE.ConeGeometry(0.075, 0.16, 14).rotateX(-Math.PI / 2), WARHEAD, 'soft', v(0, 0, -0.3));
+  add(wb, cylZ(0.012, 0.012, 0.05, 8), C.gun, 'hard', v(0, 0, -0.4));                        // fuze tip
+  const warhead = meshes(wb, 'warhead');
+  warhead.name = 'warhead';
+  warhead.position.set(0, 0.095, -0.85);
+  const body = meshes(b, 'weapon_mesh');
+  const weapon = new THREE.Group();
+  weapon.name = 'weapon';
+  weapon.add(body, ret, warhead);
+  weapon.add(marker('muzzle', 0, 0.095, -0.95), marker('sight', -0.07, 0.22, -0.28), marker('ejection', 0, 0.095, 0.3));
+  weapon.add(rightArm({ wrist: v(0.012, -0.112, 0.07), slant: -0.36 }));
+  const arm = leftArm(v(-0.035, -0.03, -0.31), 0.025, 0.085);
+  // the spare warhead the left hand brings up on reload
+  const mb = bucket();
+  add(mb, cylZ(0.03, 0.03, 0.3, 12), WARHEAD, 'soft', v(0, 0, 0.05));
+  add(mb, new THREE.SphereGeometry(0.07, 12, 8).scale(1, 1, 1.25), WARHEAD, 'soft', v(0, 0, -0.16));
+  add(mb, new THREE.ConeGeometry(0.07, 0.15, 12).rotateX(-Math.PI / 2), WARHEAD, 'soft', v(0, 0, -0.31));
+  const missile = meshes(mb, 'missile');
+  missile.name = 'missile'; missile.visible = false;
+  missile.position.set(0.035, 0.09, -0.12);
+  arm.add(missile);
+  weapon.add(arm);
+  const root = new THREE.Group();
+  root.name = 'vm_bazooka';
+  root.add(weapon);
+  return root;
+}
+
 /** Muzzle flash: two crossed additive quads with a star texture. */
 export function buildMuzzleFlash(): THREE.Group {
   const c = document.createElement('canvas'); c.width = c.height = 64;

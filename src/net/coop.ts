@@ -24,8 +24,8 @@ import type { Director } from '../game/director';
 import type { HitPart, DamageKind } from '../combat/types';
 import type { ActionLayer } from '../input/actions';
 
-const TYPES: EnemyType[] = ['trooper', 'rusher', 'gunner', 'pinwheel', 'bulwark', 'lobber', 'gnat', 'vulture', 'javelin', 'mule', 'skybreaker'];
-const WEAPON_IDX = { carbine: 0, shotgun: 1, skylance: 2 } as const;
+const TYPES: EnemyType[] = ['trooper', 'rusher', 'gunner', 'pinwheel', 'bulwark', 'lobber', 'gnat', 'vulture', 'javelin', 'mule', 'skybreaker', 'tank', 'atank', 'atruck'];
+const WEAPON_IDX = { carbine: 0, shotgun: 1, skylance: 2, bazooka: 3 } as const;
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
 export interface CoopHooks {
@@ -105,6 +105,8 @@ export class Coop {
       const proj = this.ctx.proj as unknown as Record<string, (...a: unknown[]) => unknown>;
       const g = proj.throwGrenade.bind(proj);
       proj.throwGrenade = (...a: unknown[]) => { if (a[6] === true) this.link.send('gren', ...(a.slice(0, 6) as number[]).map(r2)); return g(...a); };
+      const rpg = proj.fireRpg.bind(proj);
+      proj.fireRpg = (...a: unknown[]) => { this.link.send('rpg', ...(a.slice(0, 6) as number[]).map(r2)); return rpg(...a); };
       const m = proj.fireMissile.bind(proj);
       proj.fireMissile = (...a: unknown[]) => {
         const lock = a[6] as (Enemy | null);
@@ -284,6 +286,7 @@ export class Coop {
         break;
       }
       case 'gren': { const [x, y, z, vx, vy, vz] = a as number[]; this.ctx.proj.throwGrenade(x, y, z, vx, vy, vz, true); break; }
+      case 'rpg': { const [x, y, z, dx, dy, dz] = a as number[]; this.ctx.proj.fireRpg(x, y, z, dx, dy, dz); break; }
       case 'msl': {
         const [x, y, z, dx, dy, dz, lockId] = a as number[];
         const lock = lockId ? (this.enemies.enemies.find(q => q.netId === lockId) as unknown as { alive: boolean; x: number; y: number; z: number; lockHit: boolean } | undefined) ?? null : null;

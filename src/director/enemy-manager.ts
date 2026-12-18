@@ -4,6 +4,7 @@ import { Tank } from '../enemies/tank';
 import type { AimPoints } from '../combat/aim-assist';
 import type { CombatCtx } from '../combat/context';
 import { Enemy, type EnemyHost, type EnemyType } from '../enemies/enemy';
+import { Armor } from '../enemies/armor';
 import { Soldier } from '../enemies/soldier';
 import { Bulwark, Lobber, Pinwheel } from '../enemies/machines';
 import { type AirUnit, Gnat, Javelin, Mule, Vulture } from '../enemies/air';
@@ -46,7 +47,7 @@ export class EnemyManager implements EnemyHost, BossHost {
 
   get airAlive(): number { let n = 0; for (const e of this.enemies) if (e.alive && e.air) n++; return n; }
   get soldiersAlive(): number { let n = 0; for (const e of this.enemies) if (e.alive && (e.type === 'trooper' || e.type === 'rusher' || e.type === 'gunner')) n++; return n; }
-  get alive(): number { let n = 0; for (const e of this.enemies) if (e.alive) n++; return n; }
+  get alive(): number { let n = 0; for (const e of this.enemies) if (e.alive && !e.roaming) n++; return n; }
 
   /** Test range: spawns `count` enemies of a type at a spawn gate (soldier caps apply). */
   spawn(type: EnemyType, count: number, gateId?: string): number {
@@ -78,6 +79,8 @@ export class EnemyManager implements EnemyHost, BossHost {
       case 'bulwark': return new Bulwark(this, x, z);
       case 'lobber': return new Lobber(this, x, z);
       case 'tank': return new Tank(this, x, z);
+      case 'atank': return new Armor(this, 'tank', x, z);
+      case 'atruck': return new Armor(this, 'truck', x, z);
       default: return new Soldier(this, type as 'trooper' | 'rusher' | 'gunner', x, z);
     }
   }

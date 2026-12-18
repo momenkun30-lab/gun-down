@@ -8,7 +8,7 @@ import { GROUP_ENEMY, GROUP_WORLD, type RayHit } from '../world/physics';
 import type { CombatCtx } from './context';
 import type { Projectiles } from './projectiles';
 import type { ViewModel, WeaponId } from './viewmodel';
-import { falloff, GRENADE, MELEE, SKYLANCE, WEAPONS, type WeaponDef } from './weapon-defs';
+import { BAZOOKA, falloff, GRENADE, MELEE, SKYLANCE, WEAPONS, type WeaponDef } from './weapon-defs';
 import type { KnifeMove } from './knife';
 import type { Lockable } from './projectiles';
 import type { ImpactSurface } from './types';
@@ -32,7 +32,10 @@ export class Arsenal {
     carbine: { mag: WEAPONS.carbine.magazine, reserve: WEAPONS.carbine.reserve },
     shotgun: { mag: WEAPONS.shotgun.magazine, reserve: WEAPONS.shotgun.reserve },
     skylance: { mag: WEAPONS.skylance.magazine, reserve: WEAPONS.skylance.reserve },
+    bazooka: { mag: 0, reserve: 0 },
   };
+  /** Bazooka from the online armory (218 rockets). */
+  bazookaUnlocked = false;
   grenades = GRENADE.carried;
   /** Grenade capacity (FRAG BELT raises it). */
   grenadeMax = GRENADE.max;
@@ -90,6 +93,8 @@ export class Arsenal {
     this.reserveMul = 1;
     this.spreadMul = 1;
     this.skylanceUnlocked = false;
+    this.bazookaUnlocked = false;
+    this.ammo.bazooka = { mag: 0, reserve: 0 };
     this.lockTime = SKYLANCE.lockTime;
     this.clearLock();
     this.shotsFired = 0; this.shotsHit = 0; this.critHits = 0;
@@ -127,9 +132,11 @@ export class Arsenal {
     let want: WeaponId | null = null;
     if (inp.wasPressed('weapon1')) want = 'carbine';
     if (inp.wasPressed('weapon2')) want = 'shotgun';
-    if (inp.wasPressed('weapon3') && this.skylanceUnlocked) want = 'skylance';
+    if (inp.wasPressed('weapon3') && (this.skylanceUnlocked || this.bazookaUnlocked)) want = this.current === 'skylance' && this.bazookaUnlocked ? 'bazooka' : this.skylanceUnlocked ? 'skylance' : 'bazooka';
     if (inp.wasPressed('swap')) {
-      const order: WeaponId[] = this.skylanceUnlocked ? ['carbine', 'shotgun', 'skylance'] : ['carbine', 'shotgun'];
+      const order: WeaponId[] = ['carbine', 'shotgun'];
+      if (this.skylanceUnlocked) order.push('skylance');
+      if (this.bazookaUnlocked) order.push('bazooka');
       want = order[(order.indexOf(this.current) + 1) % order.length];
     }
     if (want && want !== this.current && this.state !== 'holstering' && this.state !== 'throwing' && this.state !== 'melee') this.swapTo(want);
@@ -173,7 +180,8 @@ export class Arsenal {
       if (a.reserve > 0) this.startReload();
       return;
     }
-    if (def.mode === 'launcher') this.fireMissile(eyeX, eyeY, eyeZ);
+    if (this.current === 'bazooka') this.fireRpg();
+    else if (def.mode === 'launcher') this.fireMissile(eyeX, eyeY, eyeZ);
     else this.fire(eyeX, eyeY, eyeZ, yaw, pitch);
     if (a.mag === 0 && a.reserve > 0) this.cooldown = Math.max(this.cooldown, 0.18); // brief beat, then auto-reload
   }
@@ -214,6 +222,42 @@ export class Arsenal {
     this.skylanceUnlocked = true;
     this.ammo.skylance = { mag: WEAPONS.skylance.magazine, reserve: Math.round(WEAPONS.skylance.reserve * this.reserveMul) };
     if (this.state === 'ready' && this.current !== 'skylance') this.swapTo('skylance');
+    this.events.ammo();
+  }
+
+  /** Picked up at the online armory: the launcher with all its rockets, switched to at once. */
+  unlockBazooka(rockets = BAZOOKA.rockets): void {
+    this.bazookaUnlocked = true;
+    this.ammo.bazooka = { mag: 1, reserve: Math.max(0, rockets - 1) };
+    this.vm.setPartVisible('bazooka', 'warhead', true);
+    if ((this.state === 'ready' || this.state === 'drawing') && this.current !== 'bazooka') this.swapTo('bazooka');
+    this.events.ammo();
+  }
+
+  private fireRpg(): void {
+    const a = this.ammo.bazooka;
+    if (!this.ctx.mods.infiniteMag) a.mag--;
+    this.cooldown = 60 / this.def.rpm;
+    this.sinceShot = 0;
+    this.shotsFired++;
+    const m = this.vm.muzzleWorld(this.ctx.camera, this.tmp2);
+    // leaves the muzzle but flies along the line of sight (spread from the hip)
+    const sp = this.ads ? WEAPONS.bazooka.spreadAds : WEAPONS.bazooka.spreadHip;
+    const dx = this.dir.x + (Math.random() - 0.5) * sp, dy = this.dir.y + (Math.random() - 0.5) * sp, dz = this.dir.z + (Math.random() - 0.5) * sp;
+    const l = Math.hypot(dx, dy, dz);
+    this.ctx.proj.fireRpg(m.x + this.dir.x * 0.5, m.y + this.dir.y * 0.5, m.z + this.dir.z * 0.5, dx / l, dy / l, dz / l);
+    this.vm.setPartVisible('bazooka', 'warhead', a.mag > 0);
+    // back-blast, a hard shove, the warhead's whoosh
+    const pl = this.ctx.player;
+    for (let i = 1; i < 6; i++) this.ctx.fx.smokePuff(pl.x + this.dir.x * -i * 0.7, pl.y + this.ctx.player.eye - 0.1, pl.z + this.dir.z * -i * 0.7, 0.7);
+    this.ctx.fx.pulse(m.x, m.y, m.z, 16, 0.1);
+    this.ctx.audio.play('missile', 'weapons', 1, 0.85);
+    this.ctx.audio.play('rocket_whistle', 'weapons', 0.8, 1.1);
+    this.vm.kick(0.16, 0.12);
+    this.ctx.feel.addShake(0.4);
+    this.ctx.feel.vibrate(70, 0.9);
+    pl.pitch += 0.05; this.recoilPitch += 0.05;
+    this.ctx.noise(pl.x, pl.z, 60);
     this.events.ammo();
   }
 
@@ -366,6 +410,7 @@ export class Arsenal {
             const need = def.magazine - a.mag;
             const take = Math.min(need, a.reserve);
             a.mag += take; a.reserve -= take;
+            if (this.current === 'bazooka') this.vm.setPartVisible('bazooka', 'warhead', a.mag > 0);
             this.events.ammo();
           }
           if (e === 'bolt') this.ctx.audio.play('bolt', 'weapons', 0.9);

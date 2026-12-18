@@ -222,8 +222,8 @@ export class TouchControls {
       return;
     }
     const ins = this.insets();
-    if (this.driving && this.vehicleMode !== 'gunner') return;   // driving: only the buttons
-    if (this.vehicleMode === 'gunner') { this.fingers.set(e.pointerId, { kind: 'look', lx: e.clientX, ly: e.clientY }); return; }
+    if (this.driving && !this.vehicleMode) return;   // road drive: only the buttons
+    if (this.vehicleMode === 'gunner' || this.vehicleMode === 'drive') { this.fingers.set(e.pointerId, { kind: 'look', lx: e.clientX, ly: e.clientY }); return; }
     // a joystick the player placed: it starts from its own spot, wherever its ring is touched
     if (this.joyAnchor && this.joyId === -1) {
       const r = this.layout.joystickRadius, a = this.joyAnchor;
