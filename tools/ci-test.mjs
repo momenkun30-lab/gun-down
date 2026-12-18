@@ -1048,8 +1048,10 @@ try {
     await P.waitForTimeout(500);
     const r1 = await P.evaluate(() => window.__gd.pool.rig(1));
     const n0 = (await P.evaluate(() => window.__gd.armor.shots())).mounted.shells;
-    await P.evaluate(() => window.__gd.press('ads', 150));
-    await until(P, n => window.__gd.armor.shots().mounted.shells > n ? 1 : null, n0, 8000, 200);
+    // held until it fires (a short tap can fall between two frames on a slow test page)
+    await P.evaluate(() => window.__gd.hold('ads', true));
+    await until(P, n => window.__gd.armor.shots().mounted.shells > n ? 1 : null, n0, 8000, 100);
+    await P.evaluate(() => window.__gd.release('ads'));
     const last = (await P.evaluate(() => window.__gd.armor.shots())).last;
     await P.screenshot({ path: `${OUT}/turret-sideways.png` });
     const turned = Math.abs(r1.aimYaw - r0.aimYaw), hullMoved = Math.abs(r1.hullYaw - r0.hullYaw);
@@ -1096,12 +1098,14 @@ try {
     await P.waitForTimeout(2600);   // the heavy launcher slews after the Dushka
     const r1 = await P.evaluate(() => window.__gd.pool.rig(0));
     const m0 = (await P.evaluate(() => window.__gd.armor.shots())).mounted.mg;
-    await P.evaluate(() => window.__gd.press('fire', 200));
-    await until(P, n => window.__gd.armor.shots().mounted.mg > n ? 1 : null, m0, 6000, 150);
+    await P.evaluate(() => window.__gd.hold('fire', true));
+    await until(P, n => window.__gd.armor.shots().mounted.mg > n ? 1 : null, m0, 6000, 100);
+    await P.evaluate(() => window.__gd.release('fire'));
     const mg = (await P.evaluate(() => window.__gd.armor.shots())).last;
     const k0 = (await P.evaluate(() => window.__gd.armor.shots())).mounted.rockets;
-    await P.evaluate(() => window.__gd.press('ads', 150));
-    await until(P, n => window.__gd.armor.shots().mounted.rockets > n ? 1 : null, k0, 6000, 150);
+    await P.evaluate(() => window.__gd.hold('ads', true));
+    await until(P, n => window.__gd.armor.shots().mounted.rockets > n ? 1 : null, k0, 6000, 100);
+    await P.evaluate(() => window.__gd.release('ads'));
     const rk = (await P.evaluate(() => window.__gd.armor.shots())).last;
     await P.screenshot({ path: `${OUT}/dushka-sideways.png` });
     const turned = Math.abs(r1.aimYaw - r0.aimYaw), hullMoved = Math.abs(r1.hullYaw - r0.hullYaw);

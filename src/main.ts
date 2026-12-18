@@ -1124,11 +1124,17 @@ async function boot(): Promise<void> {
       if (input.wasPressed('fury')) activateFury();
       if (pausedOverlayOnly) { lookScratch.fill(0); }
       if (!paused && !health.dead && !health.downed && !pausedOverlayOnly) {
-        if (motorPool.mine?.seat === 'passenger' || motorPool.crew) motorPool.look(lookScratch[0], lookScratch[1]);
-        else player.applyLook(lookScratch[0], lookScratch[1]);
-        enemies.aimPoints(assist.points);
-        const assisted = input.lastSource === Source.Touch || input.lastSource === Source.Gamepad;
-        assist.apply(player, lookScratch[2], lookScratch[3], dt, settings.value.aimAssist && assisted, arsenal.ads);
+        if (motorPool.mine?.seat === 'passenger' || motorPool.crew) {
+          // on a gun mount: every look source turns the mount. Touch drags and the gamepad stick
+          // arrive on the assisted channel ([2], [3]), which on foot goes through aim assist to the
+          // soldier; the mount used to get only the mouse channel, so on a phone it never turned.
+          motorPool.look(lookScratch[0] + lookScratch[2], lookScratch[1] + lookScratch[3]);
+        } else {
+          player.applyLook(lookScratch[0], lookScratch[1]);
+          enemies.aimPoints(assist.points);
+          const assisted = input.lastSource === Source.Touch || input.lastSource === Source.Gamepad;
+          assist.apply(player, lookScratch[2], lookScratch[3], dt, settings.value.aimAssist && assisted, arsenal.ads);
+        }
       }
     },
     tick(dt, first) {
