@@ -763,7 +763,8 @@ for (const [R, label] of [['relays=damus,noslol,primal,snort,shiftr', 'online443
   const chat443 = await until(qh.page, () => window.__gd.online.state().lobbyChat.some(l => l.includes('تجربة')), null, 10000, 300);
   await qg.page.screenshot({ path: `${OUT}/online-443-guest.png` });
   log(`${label}: host relays`, JSON.stringify(relaysH), 'guest statuses', JSON.stringify([...seen]), 'signal guest', JSON.stringify((await qg.page.evaluate(() => window.__gd.online.state())).signal.slice(-12)));
-  lob && lobH && chat443 ? pass(label, `joined from the link over ${relaysH.join(', ')} only; guest saw: ${[...seen].join(' → ')}`) : fail(label, JSON.stringify({ lob: !!lob, lobH: !!lobH, chat443, seen: [...seen] }));
+  const gaveUp = [...seen].some(x => /Could not connect|تعذر الاتصال/.test(x));
+  lob && lobH && chat443 && !gaveUp ? pass(label, `joined from the link over ${relaysH.join(', ')} only; guest saw: ${[...seen].join(' → ')}`) : fail(label, JSON.stringify({ lob: !!lob, lobH: !!lobH, chat443, gaveUp, seen: [...seen] }));
   log(`${label} errors host ${qh.errors.length} guest ${qg.errors.length}`, [...qh.errors, ...qg.errors].slice(0, 5).join(' | '));
   await qh.ctx.close().catch(() => {}); await qg.ctx.close().catch(() => {});
 } catch (e) { fail(label, String(e).slice(0, 200)); }

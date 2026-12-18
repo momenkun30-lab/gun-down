@@ -23,7 +23,7 @@ type Kind = 'hello' | 'offer' | 'answer' | 'full';
 /** `n`: a fresh number on every send, so a repeated hello / answer gets through again. */
 interface Msg { gd: 1; kind: Kind; from: string; code?: string; n?: string }
 
-export type OnlineStatus = 'connecting' | 'checking' | 'found' | 'waiting' | 'guest' | 'linking' | 'open' | 'error';
+export type OnlineStatus = 'connecting' | 'checking' | 'slow' | 'found' | 'waiting' | 'guest' | 'linking' | 'open' | 'error';
 
 /** Last signalling events (tests and the debug overlay). */
 export const signalLog: string[] = [];
@@ -429,8 +429,10 @@ export class OnlineRoom {
     };
     // hello through every relay (and those ready later), again every 3 s until the host answers
     this.hub.greet(host, { gd: 1, kind: 'hello', from: this.me, n: rid() });
-    for (let k = 1; k <= 8; k++) this.later(() => { if (!this.link) this.hub?.send(host, { gd: 1, kind: 'hello', from: this.me, n: rid() }); }, k * 3000);
-    this.later(() => { if (!this.link && !this.closed) this.onStatus('error', 'room-not-found'); }, 26000);
+    for (let k = 1; k <= 15; k++) this.later(() => { if (!this.link) this.hub?.send(host, { gd: 1, kind: 'hello', from: this.me, n: rid() }); }, k * 3000);
+    // a slow network or a busy host phone can take a while: say so, keep trying, give up at 48 s
+    this.later(() => { if (!this.link && !this.closed) this.onStatus('slow'); }, 15000);
+    this.later(() => { if (!this.link && !this.closed) this.onStatus('error', 'room-not-found'); }, 48000);
   }
 
   private later(f: () => void, ms: number): void { this.timers.push(window.setTimeout(() => { if (!this.closed) f(); }, ms)); }
