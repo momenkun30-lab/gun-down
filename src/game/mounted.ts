@@ -41,6 +41,8 @@ export class MountedWeapons {
   readonly outbox: FireEvent[] = [];
   /** Counters for tests. */
   stats = { mg: 0, rockets: 0, shells: 0, hits: 0, blasts: 0 };
+  /** Direction the last local shot left in (tests: it must follow the turret, not the hull). */
+  lastShot: { gun: MountedGun; dx: number; dy: number; dz: number; hullYaw: number; aimYaw: number; aimPitch: number; launcherYaw: number } | null = null;
   /**
    * Co-op: every effect and sound already reaches the partner through the effect stream, so a
    * replayed shot only moves the gun and flies the rocket body (no second tracer, flash, sound or
@@ -119,6 +121,7 @@ export class MountedWeapons {
     // spread
     this.d.x += (Math.random() - 0.5) * MG.spread * 2; this.d.y += (Math.random() - 0.5) * MG.spread * 2; this.d.z += (Math.random() - 0.5) * MG.spread * 2;
     this.d.normalize();
+    if (auth) this.lastShot = { gun: 'mg', dx: this.d.x, dy: this.d.y, dz: this.d.z, hullYaw: v.yaw, aimYaw: v.aimYaw, aimPitch: v.aimPitch, launcherYaw: v.rocketYaw };
     const hit = c.physics.rayHit(m.x, m.y, m.z, this.d.x, this.d.y, this.d.z, MG.range, GROUP_WORLD | GROUP_ENEMY, this.hit, v.rigidBody as never);
     const dist = hit ? this.hit.toi : MG.range;
     const e = this.b.set(m.x + this.d.x * dist, m.y + this.d.y * dist, m.z + this.d.z * dist);
@@ -153,6 +156,7 @@ export class MountedWeapons {
     const pitch = v.aimPitch + (kind === 'rocket' ? 0.04 : 0);
     const sp = kind === 'rocket' ? ROCKET.speed * 0.55 : SHELL.speed;
     r.v.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(sp);
+    if (auth) { const l = r.v.length() || 1; this.lastShot = { gun: kind === 'rocket' ? 'rocket' : 'cannon', dx: r.v.x / l, dy: r.v.y / l, dz: r.v.z / l, hullYaw: v.yaw, aimYaw: v.aimYaw, aimPitch: v.aimPitch, launcherYaw: v.rocketYaw }; }
     r.aim.copy(aimPoint);
     Object.assign(r, { active: true, kind, auth, t: 0 });
     r.exclude = v.id;

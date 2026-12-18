@@ -64,6 +64,16 @@ const until = async (pg, fn, arg, ms = 15000, step = 250) => {
   return null;
 };
 const hidden = (pg, id) => pg.evaluate(i => document.getElementById(i)?.classList.contains('hidden') ?? true, id);
+/** A real finger drag on the touch layer (pointer events, as a phone sends them). */
+const drag = (pg, x0, y0, x1, y1, steps = 8) => pg.evaluate(([x0, y0, x1, y1, steps]) => {
+  const el = document.querySelector('.touch-layer');
+  const ev = (type, x, y) => el.dispatchEvent(new PointerEvent(type, { pointerId: 77, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, cancelable: true, isPrimary: true }));
+  ev('pointerdown', x0, y0);
+  for (let i = 1; i <= steps; i++) ev('pointermove', x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps);
+  ev('pointerup', x1, y1);
+}, [x0, y0, x1, y1, steps]);
+/** Angle between a shot direction and a yaw / pitch. */
+const offAim = (s, yaw, pitch) => Math.acos(Math.max(-1, Math.min(1, s.dx * Math.sin(yaw) * Math.cos(pitch) + s.dy * Math.sin(pitch) + s.dz * Math.cos(yaw) * Math.cos(pitch))));
 // GD_ONLY=new runs only the online / intro / AI-teammate checks (quick iteration from the Actions tab)
 const ONLY_NEW = process.env.GD_ONLY === 'new';
 if (!ONLY_NEW) {
@@ -977,6 +987,13 @@ try {
   // ---- map audit: every point of the 3 km² map lands on something solid
   const probe = await P.evaluate(() => window.__gd.map.probe(40));
   log('map probe', JSON.stringify(probe));
+  // no invisible walls: rays all round from spots across both bases and the open map
+  const spots = [[98, 1], [130, -60], [150, 60], [240, -80], [240, 80], [340, 0], [0, -80], [0, 80], [-100, 0], [0, 3], [240, 0], [200, 0]];
+  const scans = [];
+  for (const [x, z] of spots) scans.push([x, z, await P.evaluate(([x, z]) => window.__gd.map.blockers(x, z), [x, z])]);
+  const walls = scans.filter(([, , r]) => r.bad.length);
+  log('blocker scans', JSON.stringify(scans.map(([x, z, r]) => [x, z, r.rays, r.bad])));
+  !walls.length ? pass('noInvisibleWalls', `${scans.reduce((n, [, , r]) => n + r.rays, 0)} rays from ${spots.length} spots (both bases, the road, the open map): nothing solid that is not drawn`) : fail('noInvisibleWalls', JSON.stringify(walls));
   probe.miss === 0 && probe.points > 1500 ? pass('mapNoHoles', `${probe.points} downward probes over the whole map, none fell through (${probe.high} land on buildings / walls)`) : fail('mapNoHoles', JSON.stringify(probe));
 
   // ---- roaming armour on the practice ground
@@ -1020,6 +1037,31 @@ try {
     ? pass('turretAim', `tank driver alone aims the turret: swept ${(swept * 57.3).toFixed(0)}° round, elevation ${(up * 57.3).toFixed(0)}° up / ${(down * 57.3).toFixed(0)}° down; camera follows the turret; FIRE + cannon buttons on the drive layout`)
     : fail('turretAim', JSON.stringify({ inTank, camMode, swept, up, down, btns }));
 
+  // ---- a real finger drag, tank parked sideways: the hull stays put, the turret and barrel turn,
+  //      the shell leaves along the turret (not the hull)
+  {
+    const tk = (await P.evaluate(() => window.__gd.pool.state())).vehicles[1];
+    await P.evaluate(([x, z]) => window.__gd.map.vehicleTo(x, z, 2.2), [tk.x, tk.z]);
+    await P.waitForTimeout(600);
+    const r0 = await P.evaluate(() => window.__gd.pool.rig(1));
+    await drag(P, 300, 210, 470, 175);
+    await P.waitForTimeout(500);
+    const r1 = await P.evaluate(() => window.__gd.pool.rig(1));
+    const n0 = (await P.evaluate(() => window.__gd.armor.shots())).mounted.shells;
+    await P.evaluate(() => window.__gd.press('ads', 150));
+    await until(P, n => window.__gd.armor.shots().mounted.shells > n ? 1 : null, n0, 8000, 200);
+    const last = (await P.evaluate(() => window.__gd.armor.shots())).last;
+    await P.screenshot({ path: `${OUT}/turret-sideways.png` });
+    const turned = Math.abs(r1.aimYaw - r0.aimYaw), hullMoved = Math.abs(r1.hullYaw - r0.hullYaw);
+    const nodeOk = Math.abs(r1.nodes.turretY - r1.aimYaw) < 0.02 && Math.abs(r1.nodes.barrelX + r1.aimPitch) < 0.02;
+    const err = last ? offAim(last, last.hullYaw + last.aimYaw, last.aimPitch) : 9;
+    const offHull = last ? Math.acos(Math.max(-1, Math.min(1, last.dx * Math.sin(last.hullYaw) + last.dz * Math.cos(last.hullYaw)))) : 0;
+    log('tank drag', JSON.stringify({ r0: { aim: r0.aimYaw, hull: r0.hullYaw }, r1: { aim: r1.aimYaw, pitch: r1.aimPitch, hull: r1.hullYaw, nodes: r1.nodes }, last, err, offHull }));
+    turned > 0.15 && hullMoved < 0.003 && nodeOk && last?.gun === 'cannon' && err < 0.02 && offHull > 0.15
+      ? pass('turretTouch', `finger drag on the screen turned the turret ${(turned * 57.3).toFixed(0)}° with the hull parked sideways (hull moved ${(hullMoved * 57.3).toFixed(2)}°); turret / barrel nodes follow; the shell left along the turret (${(err * 57.3).toFixed(2)}° off the aim, ${(offHull * 57.3).toFixed(0)}° off the hull)`)
+      : fail('turretTouch', JSON.stringify({ turned, hullMoved, nodes: r1.nodes, aim: r1.aimYaw, last, err, offHull }));
+  }
+
   // ---- tank cannon against an enemy tank
   const eTank = await P.evaluate(() => window.__gd.pool.state().vehicles[1]);
   // an enemy tank 70 m east of my tank, standing still
@@ -1044,6 +1086,34 @@ try {
   await P.waitForTimeout(400);
   let inTruck = null;
   for (let i = 0; i < 4 && !inTruck; i++) { await P.evaluate(() => window.__gd.press('interact', 300)); inTruck = await until(P, () => { const m = window.__gd.pool.state().mine; return m && m.i === 0 ? m : null; }, null, 3000, 200); }
+  // ---- the same on the combat vehicle: Dushka and rocket launcher follow a finger drag, the hull stays
+  {
+    const t0 = (await P.evaluate(() => window.__gd.pool.state())).vehicles[0];
+    await P.evaluate(([x, z]) => window.__gd.map.vehicleTo(x, z, -1.0), [t0.x, t0.z]);
+    await P.waitForTimeout(600);
+    const r0 = await P.evaluate(() => window.__gd.pool.rig(0));
+    await drag(P, 300, 220, 160, 190);
+    await P.waitForTimeout(2600);   // the heavy launcher slews after the Dushka
+    const r1 = await P.evaluate(() => window.__gd.pool.rig(0));
+    const m0 = (await P.evaluate(() => window.__gd.armor.shots())).mounted.mg;
+    await P.evaluate(() => window.__gd.press('fire', 200));
+    await until(P, n => window.__gd.armor.shots().mounted.mg > n ? 1 : null, m0, 6000, 150);
+    const mg = (await P.evaluate(() => window.__gd.armor.shots())).last;
+    const k0 = (await P.evaluate(() => window.__gd.armor.shots())).mounted.rockets;
+    await P.evaluate(() => window.__gd.press('ads', 150));
+    await until(P, n => window.__gd.armor.shots().mounted.rockets > n ? 1 : null, k0, 6000, 150);
+    const rk = (await P.evaluate(() => window.__gd.armor.shots())).last;
+    await P.screenshot({ path: `${OUT}/dushka-sideways.png` });
+    const turned = Math.abs(r1.aimYaw - r0.aimYaw), hullMoved = Math.abs(r1.hullYaw - r0.hullYaw);
+    const nodes = r1.nodes;
+    const nodeOk = Math.abs(nodes.dushkaY - r1.aimYaw) < 0.02 && Math.abs(nodes.dushkaX + r1.aimPitch) < 0.02 && nodes.launcherY !== null && Math.abs(nodes.launcherY - r1.aimYaw) < 0.08;
+    const mgErr = mg ? offAim(mg, mg.hullYaw + mg.aimYaw, mg.aimPitch) : 9;
+    const rkErr = rk ? offAim(rk, rk.hullYaw + rk.launcherYaw, rk.aimPitch + 0.04) : 9;
+    log('truck drag', JSON.stringify({ turned, hullMoved, nodes, aim: r1.aimYaw, mg, rk, mgErr, rkErr }));
+    turned > 0.15 && hullMoved < 0.003 && nodeOk && mg?.gun === 'mg' && mgErr < 0.05 && rk?.gun === 'rocket' && rkErr < 0.02 && Math.abs(rk.launcherYaw - rk.aimYaw) < 0.08
+      ? pass('dushkaTouch', `finger drag turned the Dushka ${(turned * 57.3).toFixed(0)}° and the rocket launcher with it, hull parked sideways (moved ${(hullMoved * 57.3).toFixed(2)}°); Dushka rounds ${(mgErr * 57.3).toFixed(1)}° and the rocket ${(rkErr * 57.3).toFixed(2)}° off the aim`)
+      : fail('dushkaTouch', JSON.stringify({ turned, hullMoved, nodes, aim: r1.aimYaw, mg, rk, mgErr, rkErr }));
+  }
   const tr = (await P.evaluate(() => window.__gd.pool.state())).vehicles[0];
   await P.evaluate(([id, x, z]) => window.__gd.armor.place(id, x + 60, z), [techId, tr.x, tr.z]);
   let techDead = false, rk = 0;
@@ -1056,6 +1126,22 @@ try {
   await P.evaluate(() => window.__gd.release('fire'));
   rk = (await P.evaluate(() => window.__gd.armor.shots())).mounted.rockets;
   techDead ? pass('truckKillsTechnical', `combat vehicle (driver alone on the guns) destroyed an enemy technical: ${rk} rockets + Dushka`) : fail('truckKillsTechnical', JSON.stringify({ inTruck, rk, st: await P.evaluate(id => window.__gd.armor.state().units.find(u => u.id === id), techId) }));
+
+  // ---- down the road from the practice spot into NILE (once a block of invisible walls)
+  await P.evaluate(() => window.__gd.map.vehicleTo(100, 0, Math.PI / 2));
+  await P.evaluate(() => window.__gd.hold('gas', true));
+  const intoNile = await until(P, () => { const v = window.__gd.pool.state().vehicles[0]; return v.x > 192 ? v : null; }, null, 40000, 300);
+  await P.evaluate(() => window.__gd.release('gas'));
+  await P.waitForTimeout(600);
+  await P.screenshot({ path: `${OUT}/road-into-nile.png` });
+  const atNile = intoNile ?? (await P.evaluate(() => window.__gd.pool.state())).vehicles[0];
+  intoNile ? pass('roadIntoNile', `drove from the practice spot down the road through NILE's gate to x ${atNile.x.toFixed(0)}: no invisible wall`) : fail('roadIntoNile', JSON.stringify(atNile));
+  // and off the road, north across open ground
+  await P.evaluate(() => window.__gd.map.vehicleTo(75, -14, Math.PI));
+  await P.evaluate(() => window.__gd.hold('gas', true));
+  const north = await until(P, () => { const v = window.__gd.pool.state().vehicles[0]; return v.z < -180 ? v : null; }, null, 40000, 300);
+  await P.evaluate(() => window.__gd.release('gas'));
+  north ? pass('openGroundDrive', `drove 170 m north from the motor pool across open ground (z ${north.z.toFixed(0)})`) : fail('openGroundDrive', JSON.stringify((await P.evaluate(() => window.__gd.pool.state())).vehicles[0]));
 
   // ---- vehicles cannot leave the map: drive at the outer wall
   await P.evaluate(() => window.__gd.map.vehicleTo(828, 0, Math.PI / 2));

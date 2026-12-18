@@ -61,6 +61,20 @@ export class WorldView {
     for (const [key, parts] of this.parts) if (parts.some(p => p.group === group)) this.rebuild(key, shadows);
   }
 
+  /** Gate leaves and barrier arms shown (closed) or hidden (the online map opens every gate). */
+  setGatesOpen(ids: string[], open: boolean, shadows: boolean): void {
+    const keys = new Set<MatKey>();
+    for (const id of ids) {
+      const grp = `gate_leaf_${id}`;
+      if (open === this.hidden.has(grp)) continue;
+      if (open) this.hidden.add(grp); else this.hidden.delete(grp);
+      for (const [key, parts] of this.parts) if (parts.some(p => p.group === grp)) keys.add(key);
+    }
+    for (const k of keys) this.rebuild(k, shadows);
+  }
+  /** Gate ids of this base. */
+  get gateIds(): string[] { return this.layout.spawnGates.map(g => g.id); }
+
   private rebuild(key: MatKey, shadows: boolean): void {
     const old = this.merged.get(key);
     if (old) { this.root.remove(old); old.geometry.dispose(); }
@@ -594,19 +608,19 @@ export class WorldView {
           const bar = worldBox(Math.abs(px) * leafLen + 0.08, 0.08, Math.abs(pz) * leafLen + 0.08, 1);
           colorize(bar, new THREE.Color(0x777b76));
           bar.translate(mid.x, y, mid.z);
-          this.push('metal', 'gate', bar);
+          this.push('metal', `gate_leaf_${g.id}`, bar);
         }
         const diag = worldBox(0.07, Math.hypot(leafLen, 2.3), 0.07, 1);
         colorize(diag, new THREE.Color(0x777b76));
         diag.applyMatrix4(new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(-along.z, 0, along.x), s * Math.atan2(leafLen, 2.3)));
         diag.translate(mid.x, 1.45, mid.z);
-        this.push('metal', 'gate', diag);
+        this.push('metal', `gate_leaf_${g.id}`, diag);
       }
       const ax = g.pos.x - g.facing.x * 1.2, az = g.pos.z - g.facing.z * 1.2;
       const arm = worldBox(Math.abs(g.facing.z) > 0.5 ? 6.5 : 0.14, 0.14, Math.abs(g.facing.x) > 0.5 ? 6.5 : 0.14, 1);
       colorize(arm, new THREE.Color(0xc4282f));
       arm.translate(ax, 1.05, az);
-      this.push('metal', 'gate', arm);
+      this.push('metal', `gate_leaf_${g.id}`, arm);
     }
   }
 

@@ -236,3 +236,20 @@ export function openKestrelGates(): { remove: string[]; add: Collider[] } {
   ];
   return { remove: ['bound_n', 'bound_s', 'bound_w', 'bound_e', 'gate_e_door', 'road_wall_-1', 'road_wall_1', 'b2_gate_road_door'], add };
 }
+
+/**
+ * Online map: NILE's four outer gates open like KESTREL's (the full perimeter walls are swapped
+ * for segments that stop at each gate's posts; the road gate is already a gap).
+ */
+export function openNileGates(): { remove: string[]; add: Collider[] } {
+  const wall = (id: string, x0: number, z0: number, x1: number, z1: number): Collider => ({ kind: 'box', id, mat: 'invisible' as never, c: { x: (x0 + x1) / 2, y: 4, z: (z0 + z1) / 2 }, h: { x: (x1 - x0) / 2, y: 5, z: (z1 - z0) / 2 }, yaw: 0, pitch: 0 });
+  const add: Collider[] = [
+    // north (z -42.5): gates at x 250 (posts 245.5 / 254.5) and 284 (279.5 / 288.5)
+    wall('b2_bound_n_a', 183, -43, 245.5, -42), wall('b2_bound_n_b', 254.5, -43, 279.5, -42), wall('b2_bound_n_c', 288.5, -43, 297, -42),
+    // south (z 42.5): gate at x 224 (posts 219.5 / 228.5)
+    wall('b2_bound_s_a', 183, 42, 219.5, 43), wall('b2_bound_s_b', 228.5, 42, 297, 43),
+    // east (x 296.5): gate at z 0 (posts -4.5 / 4.5)
+    wall('b2_bound_e_a', 296, -42, 297, -4.5), wall('b2_bound_e_b', 296, 4.5, 297, 42),
+  ];
+  return { remove: ['b2_bound_n', 'b2_bound_s', 'b2_bound_e'], add };
+}

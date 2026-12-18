@@ -62,7 +62,7 @@ import { qrCanvas, Scanner } from './net/qr';
 import { Coop } from './net/coop';
 import { OnlineRoom, parseRoom, probeRelay, relaySpecs, shareUrl, signalLog, type OnlineStatus } from './net/online';
 import { ChatPanel, LobbyScreen, OnlineScreen, onlineError } from './ui/online-ui';
-import { buildExpanse, openKestrelGates, type Expanse } from './world/expanse';
+import { buildExpanse, openKestrelGates, openNileGates, type Expanse } from './world/expanse';
 import { MotorPool } from './game/motor-pool';
 import { BotTeammate } from './game/bot';
 import { HudEditor } from './ui/hud-editor';
@@ -834,6 +834,15 @@ async function boot(): Promise<void> {
       for (const id of gates.remove) physics.removeWorldCollider(id);
       physics.addWorldColliders(gates.add);
       drive.openGates();
+      // NILE is part of the online map: drawn (its colliders are always in the world, so a hidden
+      // NILE was a block of invisible walls down the road) and its outer gates open too
+      const nile = openNileGates();
+      for (const id of nile.remove) physics.removeWorldCollider(id);
+      physics.addWorldColliders(nile.add);
+      world2.root.visible = true;
+      // every open gate looks open: no closed leaves or barrier arms across a gap you can drive through
+      world.setGatesOpen(world.gateIds, true, shadows);
+      world2.setGatesOpen(world2.gateIds, true, shadows);
       if (!onlineOn) {
         motorPool.clear();
         // outside KESTREL's east gate, facing out into the base
@@ -849,6 +858,12 @@ async function boot(): Promise<void> {
       const gates = openKestrelGates();
       for (const c of gates.add) if (c.id !== 'bound_e_n' && c.id !== 'bound_e_s') physics.removeWorldCollider(c.id);
       physics.addWorldColliders(['bound_n', 'bound_s', 'bound_w', 'road_wall_-1', 'road_wall_1'].map(id => original.get(id)).filter((c): c is Collider => !!c));
+      const nile = openNileGates();
+      for (const c of nile.add) physics.removeWorldCollider(c.id);
+      physics.addWorldColliders(nile.remove.map(id => layout2.colliders.find(c => c.id === id)).filter((c): c is Collider => !!c));
+      world2.root.visible = base === 2;
+      world.setGatesOpen(world.gateIds, false, shadows);
+      world2.setGatesOpen(world2.gateIds, false, shadows);
       drive.reset();
       onlineOn = false;
     }
@@ -1386,7 +1401,7 @@ async function boot(): Promise<void> {
             motorPool.look(want, Math.atan2(dy, Math.hypot(dx, dz)) - v.aimPitch);
             return { aimYaw: +v.aimYaw.toFixed(3), aimPitch: +v.aimPitch.toFixed(3), dist: +Math.hypot(dx, dz).toFixed(1) };
           },
-          shots: () => ({ rpgFired: proj.rpgFired, rpgHits: proj.rpgHits, mounted: { ...motorPool.weapons.stats } }),
+          shots: () => ({ rpgFired: proj.rpgFired, rpgHits: proj.rpgHits, mounted: { ...motorPool.weapons.stats }, last: motorPool.weapons.lastShot }),
         },
         armory: {
           state: () => ({ visible: armory.root.visible, broken: armory.broken, hp: +armory.hpFrac.toFixed(3), hits: armory.hits, canTake: armory.canTake(player.x, player.z), bazooka: arsenal.bazookaUnlocked, ammo: { ...arsenal.ammo.bazooka }, weapon: arsenal.current, state: arsenal.state }),
@@ -1408,6 +1423,28 @@ async function boot(): Promise<void> {
               if (d < 0) miss++; else if (60 - d > 12) high++;
             }
             return { points: n, miss, high };
+          },
+          /**
+           * Rays all round from (x, z) at knee and chest height: anything solid that cannot be seen
+           * (an invisible collider that is not a base's fenced perimeter, or a collider of a base that
+           * is not drawn) is an invisible wall.
+           */
+          blockers: (x: number, z: number, range = 450) => {
+            const bad = new Map<string, number>();
+            const hit: RayHit = { toi: 0, nx: 0, ny: 0, nz: 0, handle: -1 };
+            let rays = 0;
+            for (let a = 0; a < 360; a += 1.5) for (const h of [0.6, 1.4]) {
+              rays++;
+              const dx = Math.sin(a * Math.PI / 180), dz = Math.cos(a * Math.PI / 180);
+              if (!physics.rayHit(x, h, z, dx, 0, dz, range, GROUP_WORLD, hit)) continue;
+              const info = physics.worldColliders.get(hit.handle);
+              const c = (info?.data ?? null) as Collider | null;
+              const id = c?.id ?? '';
+              const hiddenBase = id.startsWith('b2_') && !world2.root.visible;
+              const invisible = c?.mat === 'invisible' && !/^(b2_)?bound_/.test(id);
+              if (hiddenBase || invisible) bad.set(id, (bad.get(id) ?? 0) + 1);
+            }
+            return { rays, bad: [...bad.entries()] };
           },
           /** Puts my vehicle near the outer wall facing out. */
           vehicleTo: (x: number, z: number, yaw: number) => { const v = motorPool.myVehicle; if (!v) return false; v.teleport(x, z, yaw); return true; },

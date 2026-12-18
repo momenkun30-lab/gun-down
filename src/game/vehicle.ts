@@ -395,6 +395,14 @@ export class DriveVehicle {
       steerDeg: r2(this.steerVis / DEG), knuckleY: this.knuckles.map(k => r2(k.rotation.y)), wheelSpin: r2(this.spin % (Math.PI * 2)),
       bodyPitch: r2(this.pitchS), bodyRoll: r2(this.rollS), steeringWheel: this.steeringWheel ? r2(this.steeringWheel.children[0].rotation.z) : null,
       aimYaw: r2(this.aimYaw), aimPitch: r2(this.aimPitch), launcherYaw: r2(this.launcherYaw),
+      hullYaw: r2(this.yaw),
+      // the nodes as drawn: turret / barrel (tank), Dushka ring / cradle and launcher (technical)
+      nodes: {
+        turretY: this.turret ? r2(this.turret.rotation.y) : null, barrelX: this.barrel ? r2(this.barrel.rotation.x) : null,
+        dushkaY: r2(this.dushka.yaw.rotation.y), dushkaX: r2(this.dushka.pitch.rotation.x),
+        launcherY: this.launcher ? r2(this.launcher.rotation.y) : null, launcherX: this.launcher ? r2(this.launcher.rotation.x) : null,
+        parts: { turret: !!this.turret, barrel: !!this.barrel, launcher: !!this.launcher, turretParent: this.turret?.parent?.name ?? null, barrelParent: this.barrel?.parent?.name ?? null },
+      },
     };
   }
 
