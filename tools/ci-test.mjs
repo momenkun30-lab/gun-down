@@ -578,8 +578,16 @@ log(`co-op errors host ${hostP.errors.length} client ${joinP.errors.length}`, [.
 } // end of the full run
 
 // -------------------------------------------------------------- online room over the internet, the big base, vehicles
-log('## Online: room through public MQTT relays, link join, lobby, chat');
+log('## Online: room through the public relays, link join, lobby, chat');
 const oh = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');   // host on a phone in landscape
+{
+  // each relay on its own: a message from one address to another
+  const probes = await oh.page.evaluate(() => window.__gd.online.probe()).catch(e => [{ name: 'probe', ok: false, error: String(e) }]);
+  log('relay probes', JSON.stringify(probes));
+  const okNames = probes.filter(p => p.ok).map(p => p.name);
+  const ok443 = okNames.filter(n => ['ntfy', 'eclipse', 'shiftr', 'firebase'].includes(n));
+  okNames.length >= 3 && ok443.length >= 2 ? pass('relayProbe', `relays delivering: ${probes.filter(p => p.ok).map(p => `${p.name} ${p.ms} ms`).join(', ')}; failing: ${probes.filter(p => !p.ok).map(p => `${p.name} (${p.error})`).join(', ') || 'none'}`) : fail('relayProbe', JSON.stringify(probes));
+}
 let og = null;
 try {
   await oh.page.evaluate(() => window.__gd.online.host());
@@ -725,6 +733,33 @@ try {
   log('tank', JSON.stringify(tank?.mine), JSON.stringify(tank?.status), JSON.stringify(tr));
   tank?.mine?.seat === 'driver' && tr?.kind === 'tank' ? pass('tankSeat', `host drives the tank (${tank.status?.speed?.toFixed?.(1)} km/h)`) : fail('tankSeat', JSON.stringify({ tank: tank?.mine, tr }));
 } catch (e) { fail('online', String(e).slice(0, 200)); log('online error', String(e)); }
+// the same room with only the port-443 relays (as on a mobile network that blocks other ports)
+try {
+  const R = 'relays=ntfy,eclipse,shiftr';
+  const qh = await open({ viewport: { width: 1280, height: 720 } }, `?debug=1&autostart=0&${R}`);
+  await qh.page.evaluate(() => window.__gd.online.host());
+  const qr = await until(qh.page, () => { const s = window.__gd.online.state(); return s.code ? s : null; }, null, 40000, 400);
+  await qh.page.waitForTimeout(2500);
+  const relaysH = await qh.page.evaluate(() => window.__gd.online.relays());
+  const qg = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, `?debug=1&autostart=0&${R}&room=${qr?.code}`);
+  const seen = new Set();
+  const t0 = Date.now();
+  let lob = null;
+  while (Date.now() - t0 < 60000) {
+    const st = await qg.page.evaluate(() => window.__gd.online.state());
+    if (st.status) seen.add(st.status);
+    if (st.lobby) { lob = st; break; }
+    await qg.page.waitForTimeout(250);
+  }
+  const lobH = await until(qh.page, () => { const s = window.__gd.online.state(); return s.lobby && s.slots[1] ? s : null; }, null, 20000, 300);
+  await qg.page.evaluate(() => window.__gd.online.chat('تجربة من شبكة الجوال'));
+  const chat443 = await until(qh.page, () => window.__gd.online.state().lobbyChat.some(l => l.includes('تجربة')), null, 10000, 300);
+  await qg.page.screenshot({ path: `${OUT}/online-443-guest.png` });
+  log('443-only: host relays', JSON.stringify(relaysH), 'guest statuses', JSON.stringify([...seen]), 'signal guest', JSON.stringify((await qg.page.evaluate(() => window.__gd.online.state())).signal.slice(-12)));
+  lob && lobH && chat443 ? pass('online443', `joined from the link over ntfy / Eclipse / shiftr only (host on ${relaysH.join(', ')}); guest saw: ${[...seen].join(' → ')}`) : fail('online443', JSON.stringify({ lob: !!lob, lobH: !!lobH, chat443, seen: [...seen] }));
+  log(`443 errors host ${qh.errors.length} guest ${qg.errors.length}`, [...qh.errors, ...qg.errors].slice(0, 5).join(' | '));
+  await qh.ctx.close().catch(() => {}); await qg.ctx.close().catch(() => {});
+} catch (e) { fail('online443', String(e).slice(0, 200)); }
 log(`online errors host ${oh.errors.length} guest ${og?.errors.length ?? '-'}`, [...oh.errors, ...(og?.errors ?? [])].slice(0, 8).join(' | '));
 (oh.errors.length + (og?.errors.length ?? 0)) === 0 ? pass('onlineErrors') : fail('onlineErrors', [...oh.errors, ...(og?.errors ?? [])][0]);
 await oh.ctx.close().catch(() => {});

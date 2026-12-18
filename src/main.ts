@@ -60,7 +60,7 @@ import { tk } from './ui/i18n';
 import { Link, isLinkCode } from './net/link';
 import { qrCanvas, Scanner } from './net/qr';
 import { Coop } from './net/coop';
-import { OnlineRoom, parseRoom, shareUrl, signalLog, type OnlineStatus } from './net/online';
+import { OnlineRoom, parseRoom, probeRelay, relaySpecs, shareUrl, signalLog, type OnlineStatus } from './net/online';
 import { ChatPanel, LobbyScreen, OnlineScreen, onlineError } from './ui/online-ui';
 import { buildExpanse, openKestrelGates, type Expanse } from './world/expanse';
 import { MotorPool } from './game/motor-pool';
@@ -668,7 +668,8 @@ async function boot(): Promise<void> {
   gameChat.onSend = chatSend;
   const onlineStatus = (s: OnlineStatus, detail?: string) => {
     if (s === 'error') { onlineScreen.setStatus(onlineError(detail), true); return; }
-    onlineScreen.setStatus(s === 'open' ? t('online.open') : t(`online.${s}` as 'online.waiting'));
+    const n = room?.relays.length ?? 0;
+    onlineScreen.setStatus(s === 'open' ? t('online.open') : s === 'waiting' && n ? `${t('online.waiting')} • ${tf('online.relays', { n })}` : t(`online.${s}` as 'online.waiting'));
   };
   const beginOnline = (l: Link) => {
     const host = l.role === 'host';
@@ -705,6 +706,8 @@ async function boot(): Promise<void> {
       const url = shareUrl(code);
       onlineScreen.showRoom(code, url, qrCanvas(url, 6));
       onlineStatus('waiting');
+      // more relays come up after the first: refresh the count
+      for (const ms of [3000, 8000, 20000]) setTimeout(() => { if (room === r && !r.link) onlineStatus('waiting'); }, ms);
     } catch (e) { onlineStatus('error', (e as Error).message); }
   };
   onlineScreen.onJoin = joinRoom;
@@ -1217,6 +1220,8 @@ async function boot(): Promise<void> {
           join: (code: string) => { menu.onOnline(); onlineScreen.showJoin(code); joinRoom(code); },
           start: () => lobby.onStart(),
           chat: (text: string) => chatSend(text),
+          probe: async () => Promise.all(relaySpecs().map(sp => probeRelay(sp.name))),
+          relays: () => room?.relays ?? [],
           state: () => {
             const vis = (el: Element | null) => { if (!el) return null; const r = el.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) }; };
             const qr = onlineScreen.el.querySelector('.room-qr canvas');

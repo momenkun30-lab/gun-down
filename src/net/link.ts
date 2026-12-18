@@ -9,8 +9,11 @@ type Msg = [string, ...unknown[]];
 const PREFIX = { offer: 'GD1H.', answer: 'GD1J.' };
 /** Public STUN servers for online play (no TURN relay: see README for networks that need one). */
 export const ONLINE_ICE: RTCIceServer[] = [
-  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun2.l.google.com:19302', 'stun:stun3.l.google.com:19302'] },
   { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'stun:global.stun.twilio.com:3478' },
+  // port 443, for networks that block the usual STUN ports
+  { urls: 'stun:stun.nextcloud.com:443' },
 ];
 
 async function pack(text: string): Promise<string> {
@@ -59,7 +62,7 @@ export class Link {
    * `online`: also gather public (STUN) candidates so two phones on different networks can meet;
    * the Wi-Fi mode keeps host candidates only (works with no internet at all).
    */
-  constructor(role: LinkRole, online = false) {
+  constructor(role: LinkRole, private online = false) {
     this.role = role;
     this.pc = new RTCPeerConnection({ iceServers: online ? ONLINE_ICE : [] });
     if (role === 'host') {
@@ -81,13 +84,14 @@ export class Link {
     ch.onmessage = e => { try { this.onMessage(JSON.parse(e.data as string) as Msg); } catch { /* ignore bad packet */ } };
   }
 
-  /** Waits for ICE gathering (host candidates are quick); 3 s at most. */
+  /** Waits for ICE gathering: 3 s at most on Wi-Fi (host candidates are quick), 5 s online. */
   private gathered(): Promise<void> {
     if (this.pc.iceGatheringState === 'complete') return Promise.resolve();
     return new Promise(res => {
       const done = () => { if (this.pc.iceGatheringState === 'complete') { this.pc.removeEventListener('icegatheringstatechange', done); res(); } };
       this.pc.addEventListener('icegatheringstatechange', done);
-      setTimeout(res, 3000);
+      // public (STUN) candidates can take a moment on mobile data
+      setTimeout(res, this.online ? 5000 : 3000);
     });
   }
 
