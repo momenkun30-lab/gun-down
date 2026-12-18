@@ -175,6 +175,26 @@ Debug (`?debug=1&autostart=0`): `__gd.mission()`, `wave(n)`, `director()`, `heat
   the gunner's device owns the aim and the shots; both stream over the data channel. Combat
   vehicle gunner: Dushka heavy machine gun (fire) and two rocket pods (right mouse / rocket
   button) firing guided rockets at the crosshair with smoke trails, a whistle and 2.8× blasts.
-  Tank gunner: coaxial machine gun and the main gun.
+  Tank gunner: coaxial machine gun and the main gun. When nobody is on the gun, the driver works
+  it too ("crew" mode): the look controls swing the turret / Dushka / rocket launcher 360° and
+  up / down (tank −8°…+25°, technical −10°…+50°) while parked or driving, the chase camera follows
+  the turret, FIRE and the rocket / cannon button sit above the pedals. Rockets and shells do a
+  direct-hit charge on what they strike, then the blast.
+- **Enemy armour** (online only, `src/enemies/armor.ts`, `src/game/armor-squad.ts`): two battle
+  tanks and three technicals roam the open map outside the bases (a keep-out box around KESTREL,
+  the road and NILE), hunt the nearest player, traverse their guns onto them and fire (tank shells
+  with a ground marker before impact; Dushka bursts and rockets). Health bar over each, smoke
+  under 55 %, fire under 28 %, a big explosion with debris and shockwave, secondary blasts, a
+  burning wreck; replaced after 70 s out of the players' sight. Rifles barely scratch a tank (the
+  engine deck at the rear is its weak spot); the tank cannon, the technical's rockets and the
+  bazooka kill it. Practice ground: one tank, two technicals, holding fire until provoked. Co-op:
+  host-simulated, the guest sees puppets with the same turret aim and health.
+- **Armory** (`src/world/armory.ts`): concrete depot south of the road, outside KESTREL's east
+  gate, with a steel door that dents, cracks and sparks under fire until it bursts open (host-owned
+  health, synced). Inside: rocket crates and the RPG-7 bazooka (E / the car button): 1 loaded +
+  217 spare = 218 rockets, a fast warhead with a smoke trail, back-blast and a strong anti-armour
+  hit (an enemy tank takes about three).
+- **Explosions now damage enemies** (they only hit props and players before): frag grenades,
+  rockets, shells, missiles and the bazooka. Enemy blasts still spare their own side.
 - **ULTRA** graphics tier (settings): 4096 shadow map (2048 on phones), PCF soft shadows, 1600 m
   view distance, denser particles, drifting dust sheets and sun shafts, maximum texture filtering.

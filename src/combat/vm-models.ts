@@ -445,11 +445,11 @@ export function buildSkylance(): THREE.Group {
 export function buildBazooka(): THREE.Group {
   const b = bucket();
   const TUBE = 0x3f4730, WOOD = 0x7a4f2a, WARHEAD = 0x56603f;
-  add(b, cylZ(0.048, 0.048, 0.95, 18), TUBE, 'soft', v(0, 0.095, -0.3));                   // tube
-  add(b, cylZ(0.062, 0.062, 0.24, 18), WOOD, 'soft', v(0, 0.095, -0.05));                  // rear heat guard
+  add(b, cylZ(0.046, 0.046, 0.86, 18), TUBE, 'soft', v(0, 0.095, -0.32));                  // tube (rear ends just behind the grip)
+  add(b, cylZ(0.056, 0.056, 0.2, 18), WOOD, 'soft', v(0, 0.095, -0.1));                    // rear heat guard
   add(b, cylZ(0.058, 0.058, 0.14, 18), WOOD, 'soft', v(0, 0.095, -0.48));                  // front heat guard
-  add(b, new THREE.CylinderGeometry(0.09, 0.05, 0.16, 18).rotateX(Math.PI / 2), TUBE, 'soft', v(0, 0.095, 0.24)); // blast cone (flares to the rear)
-  add(b, cylZ(0.052, 0.052, 0.03, 18), C.black, 'hard', v(0, 0.095, -0.77));              // muzzle ring
+  add(b, new THREE.CylinderGeometry(0.066, 0.046, 0.1, 18).rotateX(Math.PI / 2), TUBE, 'soft', v(0, 0.095, 0.15)); // blast cone (flares to the rear)
+  add(b, cylZ(0.05, 0.05, 0.03, 18), C.black, 'hard', v(0, 0.095, -0.75));                // muzzle ring
   for (const z of [-0.62, -0.2, 0.1]) add(b, cylZ(0.051, 0.051, 0.018, 18), C.black, 'hard', v(0, 0.095, z)); // bands
   // optical sight on the left (the eye looks along it under ADS)
   add(b, box(0.03, 0.05, 0.2), C.dark, 'hard', v(-0.07, 0.17, -0.18));
@@ -468,17 +468,17 @@ export function buildBazooka(): THREE.Group {
   // loaded warhead in the muzzle
   const wb = bucket();
   add(wb, cylZ(0.03, 0.03, 0.14, 12), WARHEAD, 'soft', v(0, 0, 0.0));
-  add(wb, new THREE.SphereGeometry(0.075, 14, 10).scale(1, 1, 1.25), WARHEAD, 'soft', v(0, 0, -0.14));
-  add(wb, new THREE.ConeGeometry(0.075, 0.16, 14).rotateX(-Math.PI / 2), WARHEAD, 'soft', v(0, 0, -0.3));
-  add(wb, cylZ(0.012, 0.012, 0.05, 8), C.gun, 'hard', v(0, 0, -0.4));                        // fuze tip
+  add(wb, new THREE.SphereGeometry(0.064, 14, 10).scale(1, 1, 1.25), WARHEAD, 'soft', v(0, 0, -0.13));
+  add(wb, new THREE.ConeGeometry(0.064, 0.15, 14).rotateX(-Math.PI / 2), WARHEAD, 'soft', v(0, 0, -0.27));
+  add(wb, cylZ(0.01, 0.01, 0.05, 8), C.gun, 'hard', v(0, 0, -0.37));                         // fuze tip
   const warhead = meshes(wb, 'warhead');
   warhead.name = 'warhead';
-  warhead.position.set(0, 0.095, -0.85);
+  warhead.position.set(0, 0.095, -0.82);
   const body = meshes(b, 'weapon_mesh');
   const weapon = new THREE.Group();
   weapon.name = 'weapon';
   weapon.add(body, ret, warhead);
-  weapon.add(marker('muzzle', 0, 0.095, -0.95), marker('sight', -0.07, 0.22, -0.28), marker('ejection', 0, 0.095, 0.3));
+  weapon.add(marker('muzzle', 0, 0.095, -0.92), marker('sight', -0.07, 0.22, -0.28), marker('ejection', 0, 0.095, 0.2));
   weapon.add(rightArm({ wrist: v(0.012, -0.112, 0.07), slant: -0.36 }));
   const arm = leftArm(v(-0.035, -0.03, -0.31), 0.025, 0.085);
   // the spare warhead the left hand brings up on reload

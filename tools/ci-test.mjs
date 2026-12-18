@@ -726,7 +726,8 @@ try {
   await og.page.screenshot({ path: `${OUT}/vehicle-gunner-dushka.png` });
   await og.page.evaluate(() => window.__gd.release('fire'));
   await og.page.evaluate(() => window.__gd.hold('ads', true));
-  await og.page.waitForTimeout(2200);
+  // a busy software-rendered page runs game time slower than the clock: wait for two launches
+  await until(og.page, () => window.__gd.pool.state().stats.rockets >= 2 ? 1 : null, null, 9000, 300);
   await og.page.screenshot({ path: `${OUT}/vehicle-gunner-rockets.png` });
   await og.page.evaluate(() => window.__gd.release('ads'));
   await og.page.waitForTimeout(2500);
