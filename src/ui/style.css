@@ -655,7 +655,7 @@ body:not(.rtl) .pause-head h1 { font-family: 'Oswald', Arial, sans-serif; letter
 .pause-info .bars { width: 160px; height: 10px; background: repeating-linear-gradient(90deg, rgba(160, 186, 206, 0.6) 0 1px, transparent 1px 6px); opacity: 0.6; }
 
 /* ---------------------------------------------------------------- settings */
-#settings.set-screen { display: block; padding: 0; background: linear-gradient(90deg, rgba(5, 8, 12, 0.96) 0%, rgba(8, 12, 18, 0.88) 30%, rgba(8, 12, 18, 0.8) 100%); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+#settings.set-screen { display: block; padding: 0; z-index: 40; background: linear-gradient(90deg, rgba(5, 8, 12, 0.96) 0%, rgba(8, 12, 18, 0.88) 30%, rgba(8, 12, 18, 0.8) 100%); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .set-wrap { position: absolute; top: var(--sat); right: var(--sar); bottom: var(--sab); left: var(--sal); display: grid; grid-template-columns: clamp(118px, 17vw, 230px) 1fr; grid-template-rows: auto 1fr; color: var(--tx-steel); }
 .set-top { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; padding: clamp(4px, 1.5vh, 12px) clamp(10px, 2vw, 24px) clamp(4px, 1.5vh, 10px); border-bottom: 1px solid rgba(0, 229, 255, 0.3);
   background: linear-gradient(90deg, rgba(0, 160, 190, 0.22), rgba(0, 0, 0, 0) 45%); }
