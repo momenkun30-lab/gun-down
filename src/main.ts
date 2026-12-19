@@ -87,7 +87,7 @@ const layout2 = base2Json as unknown as WorldLayout;
 /** Practice ground start: on the road east of KESTREL, looking back west at the truck (75,-14) and the tank (79,16). */
 const PRACTICE_SPAWN = { x: 98, y: 0.05, z: 1, yaw: Math.PI / 2 };
 /** Battles: the yard between the four warehouses, facing east toward the enemy. */
-const BATTLE_SPAWN = { x: -214, y: 0.05, z: 0, yaw: -Math.PI / 2 };
+const BATTLE_SPAWN = { x: -214, y: 0.05, z: 6, yaw: -Math.PI / 2 };
 const BATTLE_NAME = { ops: ['MILITARY OPERATIONS', 'عمليات عسكرية'], capture: ['CAPTURE', 'الاستيلاء'], war: ['FULL WAR', 'حرب شاملة'] } as const;
 const params = new URLSearchParams(location.search);
 // Hosted pages only pass a plain #name: #debug (overlay + __gd) and #bench (benchmark) work there too.

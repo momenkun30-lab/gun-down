@@ -36,8 +36,14 @@ const ZONES: [string, string, string, number, number][] = [
 ];
 const OUTPOSTS: [number, number][] = [[380, -440], [620, -100], [690, 480], [180, 430], [-60, -380], [-600, 250]];
 const ENEMY_SPAWNS: [number, number][] = [[720, -360], [720, 360], [560, -700], [560, 700], [780, 0], [300, 700], [300, -700]];
-export const ALLY_BASE = { x: -225, z: 6 };
-const CORE = { x0: -140, x1: 345, z0: -130, z1: 130 };
+export const ALLY_BASE = { x: -244, z: 8 };
+/** Where the AI crews' vehicles line up at the start: the south side of the warehouse yard, facing east. */
+const STAGING: [number, number][] = [[-214, -14], [-228, -14], [-242, -14], [-256, -14], [-214, -20], [-228, -20]];
+/** What vehicles drive around (x0, x1, z0, z1): the two walled bases in the middle, the four warehouses. */
+const OBSTACLES: [number, number, number, number][] = [
+  [-160, 365, -150, 150],
+  [-208, -172, -69, -24], [-280, -244, -69, -24], [-208, -172, 24, 69], [-280, -244, 24, 69],
+];
 const COL = { ally: 0x3fd65a, enemy: 0xe8463a, none: 0xb9b2a2 };
 
 type Struct = 'bunker' | 'hut' | 'tent';
@@ -325,6 +331,8 @@ export class Battle {
       const v = this.pool.vehicles.find(q => q.kind === kind && !used.has(q.id) && q.driver === null);
       if (!v) continue;
       used.add(v.id);
+      const st = STAGING[this.crews.length % STAGING.length];
+      v.teleport(st[0], st[1], Math.PI / 2);
       const driver = crew.find(a => a.role === 'driver') ?? crew[0];
       const riders = crew.filter(a => a !== driver).slice(0, 4);
       // the crew starts aboard (the warehouses are their barracks); later re-boarding is on foot
@@ -333,22 +341,24 @@ export class Battle {
     }
   }
 
-  private routeTo(fx: number, fz: number, tx: number, tz: number): [number, number][] {
-    const out: [number, number][] = [];
-    // around the two walled bases in the middle of the map
-    const crosses = (ax: number, az: number, bx: number, bz: number) => {
-      for (let i = 0; i <= 20; i++) { const x = ax + (bx - ax) * i / 20, z = az + (bz - az) * i / 20; if (x > CORE.x0 && x < CORE.x1 && z > CORE.z0 && z < CORE.z1) return true; }
-      return false;
+  /** Waypoints from (fx, fz) to (tx, tz) around the obstacles (corner to corner, a few levels deep). */
+  private routeTo(fx: number, fz: number, tx: number, tz: number, depth = 0): [number, number][] {
+    const hit = (ax: number, az: number, bx: number, bz: number): [number, number, number, number] | null => {
+      const n = Math.max(8, Math.ceil(Math.hypot(bx - ax, bz - az) / 4));
+      for (let i = 1; i < n; i++) {
+        const x = ax + (bx - ax) * i / n, z = az + (bz - az) * i / n;
+        for (const o of OBSTACLES) if (x > o[0] && x < o[1] && z > o[2] && z < o[3]) return o;
+      }
+      return null;
     };
-    if (crosses(fx, fz, tx, tz)) {
-      const corners: [number, number][] = [[CORE.x0 - 20, CORE.z0 - 20], [CORE.x1 + 20, CORE.z0 - 20], [CORE.x0 - 20, CORE.z1 + 20], [CORE.x1 + 20, CORE.z1 + 20]];
-      corners.sort((a, b) => (Math.hypot(a[0] - fx, a[1] - fz) + Math.hypot(a[0] - tx, a[1] - tz)) - (Math.hypot(b[0] - fx, b[1] - fz) + Math.hypot(b[0] - tx, b[1] - tz)));
-      const c = corners.find(q => !crosses(fx, fz, q[0], q[1]) && !crosses(q[0], q[1], tx, tz)) ?? corners[0];
-      if (crosses(fx, fz, c[0], c[1])) out.push([fx < CORE.x0 ? CORE.x0 - 20 : CORE.x1 + 20, fz]);
-      out.push(c);
-    }
-    out.push([tx, tz]);
-    return out;
+    const o = depth < 4 ? hit(fx, fz, tx, tz) : null;
+    if (!o) return [[tx, tz]];
+    const m = 8;
+    const corners: [number, number][] = [[o[0] - m, o[2] - m], [o[1] + m, o[2] - m], [o[0] - m, o[3] + m], [o[1] + m, o[3] + m]];
+    corners.sort((a, b) => (Math.hypot(a[0] - fx, a[1] - fz) + Math.hypot(a[0] - tx, a[1] - tz)) - (Math.hypot(b[0] - fx, b[1] - fz) + Math.hypot(b[0] - tx, b[1] - tz)));
+    // a corner reachable without crossing this same obstacle
+    const c = corners.find(q => hit(fx, fz, q[0], q[1]) !== o) ?? corners[0];
+    return [...this.routeTo(fx, fz, c[0], c[1], depth + 1), ...this.routeTo(c[0], c[1], tx, tz, depth + 1)];
   }
 
   private tickCrews(dt: number): void {

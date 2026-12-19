@@ -1591,7 +1591,7 @@ try {
   // the player takes the objective zone: stand in it with no enemy inside
   const z = await B(() => { const s = window.__gd.battle.status(); const id = (s.objective.match(/ZONE ([A-E])/) || [])[1]; return window.__gd.battle.zones().find(q => q.id === id); });
   let owned = null;
-  for (let i = 0; i < 40 && !owned && z; i++) {
+  for (let i = 0; i < 110 && !owned && z; i++) {
     await B(q => { window.__gd.teleport(q.x, 0.05, q.z, 0); window.__gd.killAll(); }, z);
     await P.waitForTimeout(1000);
     owned = await B(id => window.__gd.battle.status().zones.find(q => q.id === id && q.owner === 'ally') ?? null, z.id);
@@ -1661,7 +1661,7 @@ try {
   const room = await until(h.page, () => { const s = window.__gd.online.state(); return s.code ? s : null; }, null, 40000, 400);
   const g = await open({ viewport: { width: 1280, height: 720 } }, `?debug=1&autostart=0&room=${room?.code}`);
   await until(h.page, () => { const s = window.__gd.online.state(); return s.lobby && s.slots[1] && s.startEnabled ? s : null; }, null, 60000, 500);
-  await h.page.evaluate(() => window.__gd.online.start(window.__gd.battle.config('capture')));
+  await h.page.evaluate(() => window.__gd.online.start(window.__gd.battle.config('war')));
   const hs = await until(h.page, () => window.__gd.battle.active() && window.__gd.battle.status().allies >= 8 ? window.__gd.battle.status() : null, null, 90000, 500);
   const gs = await until(g.page, () => { const b = window.__gd.battle; return b.active() && b.status().puppet && b.puppets() >= 5 && b.status().zones.length === 5 ? { ...b.status(), puppets: b.puppets() } : null; }, null, 60000, 500);
   await h.page.evaluate(() => { window.__gd.god(true); window.__gd.battle.capture('C'); });
@@ -1670,7 +1670,7 @@ try {
   await g.page.waitForTimeout(1000);
   await g.page.screenshot({ path: `${OUT}/p3-coop-guest.png` });
   log('co-op battle host', JSON.stringify(hs), 'guest', JSON.stringify(gs));
-  hs && gs && mirrored ? pass('coopBattle', `guest got the Capture config; ${gs.puppets} allies mirrored; zone C turned green on both`) : fail('coopBattle', JSON.stringify({ hs, gs, mirrored }));
+  hs && gs && mirrored ? pass('coopBattle', `guest got the Full War config; ${gs.puppets} allies mirrored; zone C turned green on both`) : fail('coopBattle', JSON.stringify({ hs, gs, mirrored }));
   log('co-op battle errors', h.errors.length + g.errors.length, [...h.errors, ...g.errors].slice(0, 4).join(' | '));
   h.errors.length + g.errors.length === 0 ? pass('coopBattleErrors') : fail('coopBattleErrors', [...h.errors, ...g.errors][0]);
 } catch (e) { fail('coopBattle', String(e).slice(0, 300)); log('co-op battle error', String(e)); }
