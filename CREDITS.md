@@ -99,8 +99,8 @@ Decimation library: meshoptimizer (MIT, https://github.com/zeux/meshoptimizer), 
 | PzH 2000 | `pzh_2000_sph.glb` | Enemy tank (waves 5, 6, 8, 9) | 16k triangles, 512 textures; turret and barrel split |
 | Toyota Type 93 | `toyota_type_93.glb` | The truck you drive from base 1 to base 2 | 15k triangles; four wheels split (spin + steer); converted from spec/gloss |
 | WW2 grenade crate | `ww2_grenade_crate_newly_made.glb` | Supply-drop crate | 4.5k triangles |
-| M2 Browning on M3 tripod | `m2-browning.glb` — Ara_my45yt (https://sketchfab.com/Ara_my45yt), **CC-BY-4.0** | Every unarmed vehicle's roof gun (the Hilux) and the fixed M2 positions on watchtowers, gates and strong points | 59k → 5k triangles, 512 textures; gun split from the tripod (yaw / pitch pivot at the mount pin); on vehicles only the gun on a pintle |
-| 2022 Toyota Hilux | `2022_toyota_hilux.glb` — BHP3D (https://sketchfab.com/BHP3D), **CC-BY-4.0** | Drivable unarmed pickup (online map), with an M2 in the bed | 983k → 21k triangles, 1024 textures; four wheels split (spin + steer) |
+| M2 Browning on M3 tripod | `m2-browning.glb` — Ara_my45yt (https://sketchfab.com/Ara_my45yt), **CC-BY-4.0** | Every unarmed vehicle's roof gun (the Hilux) and the fixed M2 positions on watchtowers, gates and strong points | 59k → 5k triangles; gun split from the tripod (yaw / pitch pivot at the mount pin); textures baked into vertex colours (15 → 2 draw calls); on vehicles only the gun on a pintle |
+| 2022 Toyota Hilux | `2022_toyota_hilux.glb` — BHP3D (https://sketchfab.com/BHP3D), **CC-BY-4.0** | Drivable unarmed pickup (online map), with an M2 in the bed | 983k → 21k triangles; four wheels split (spin + steer); 61 materials baked into vertex colours (85 → 5 draw calls) |
 
 **Same licence caveat as above.** None of these files came with a licence. Most look like Sketchfab
 downloads (CC-BY needs the author named in the game; some are paid or "editorial"), and the grenade's

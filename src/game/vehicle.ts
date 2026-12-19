@@ -94,6 +94,8 @@ export class DriveVehicle {
   private wheelR = 0.43;
   /** Engine start-up left (s): no drive until it has caught. */
   starting = 0;
+  /** Starts with a cranking sequence (the online motor pool's vehicles; the solo escape truck is already running). */
+  ignition = false;
   readonly rocketPods: THREE.Object3D[] = [];
   readonly cannonMuzzle = new THREE.Object3D();
   private spin = 0;
@@ -394,8 +396,8 @@ export class DriveVehicle {
     const occupied = this.driver !== null;
     if (occupied && !this.engine && !this.cranking) {
       this.cranking = true;
-      this.starting = E.startTime;
-      this.audio.play(E.start, 'world', 0.9, 1, this.x, 1, this.z);
+      this.starting = this.ignition ? E.startTime : 0;
+      if (this.ignition) this.audio.play(E.start, 'world', 0.9, 1, this.x, 1, this.z);
     }
     if (this.cranking && dt > 0) {
       this.starting = Math.max(0, this.starting - dt);

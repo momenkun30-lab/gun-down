@@ -4,6 +4,7 @@
 // M3 tripod with the ammo can. On a vehicle only the gun sits on a pintle post; on the ground the
 // whole tripod stands. Without the model a procedural gun takes its place.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { glbVisual } from '../enemies/glb-visual';
 
 export interface M2Rig {
@@ -82,22 +83,22 @@ export function buildM2(shadows: boolean, tripod: boolean, post = 0.75): M2Rig {
   return { root, yaw, pitch, muzzle, gun, pinHeight: tripod ? pin : post };
 }
 
-/** Sandbag ring around a ground M2 (no collider: a low parapet you can step over). */
-export function sandbagRing(shadows: boolean, r = 1.5, openYaw = Math.PI): THREE.Group {
-  const g = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color: 0x9b8763, roughness: 1 });
-  // flat, low bags: knee-high parapet that does not block the gunner's view
-  const bag = new THREE.CapsuleGeometry(0.12, 0.36, 3, 6).rotateZ(Math.PI / 2).scale(1, 0.65, 1);
+/** Sandbag ring around a ground M2 (no collider: a low parapet), one merged mesh (one draw call). */
+export function sandbagRing(shadows: boolean, r = 1.5, openYaw = Math.PI): THREE.Mesh {
+  const parts: THREE.BufferGeometry[] = [];
+  // flat, low bags: a knee-high parapet that does not block the gunner's view
   const n = 18;
   for (let row = 0; row < 2; row++) for (let i = 0; i < n; i++) {
     const a = (i + (row ? 0.5 : 0)) / n * Math.PI * 2;
     let d = a - openYaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
     if (Math.abs(d) < 0.55) continue;   // a gap behind the gunner
-    const m = new THREE.Mesh(bag, mat);
-    m.position.set(Math.sin(a) * r, 0.09 + row * 0.16, Math.cos(a) * r);
-    m.rotation.y = a + Math.PI / 2;
-    m.castShadow = shadows; m.receiveShadow = true;
-    g.add(m);
+    const bag = new THREE.CapsuleGeometry(0.12, 0.36, 2, 6).rotateZ(Math.PI / 2).scale(1, 0.65, 1);
+    bag.rotateY(a + Math.PI / 2);
+    bag.translate(Math.sin(a) * r, 0.09 + row * 0.16, Math.cos(a) * r);
+    parts.push(bag);
   }
-  return g;
+  const m = new THREE.Mesh(mergeGeometries(parts, false)!, new THREE.MeshStandardMaterial({ color: 0x9b8763, roughness: 1 }));
+  m.castShadow = shadows; m.receiveShadow = true;
+  m.name = 'sandbags';
+  return m;
 }

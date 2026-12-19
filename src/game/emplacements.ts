@@ -162,7 +162,7 @@ export class Emplacements {
     this.lodT -= dt;
     if (this.lodT <= 0) {
       this.lodT = 0.4;
-      for (const x of this.list) x.rig.root.visible = this.active.has(x.group) && (x === this.mine || Math.hypot(x.x - camX, x.z - camZ) < 260);
+      for (const x of this.list) x.rig.root.visible = this.active.has(x.group) && (x === this.mine || Math.hypot(x.x - camX, x.z - camZ) < 140);
     }
     for (const x of this.list) {
       if (!x.rig.root.visible) continue;

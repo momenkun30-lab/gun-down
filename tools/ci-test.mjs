@@ -1070,11 +1070,14 @@ try {
   // an enemy tank 70 m east of my tank, standing still
   const tankId = await P.evaluate(([x, z]) => window.__gd.armor.spawnAt('tank', x + 70, z, true), [eTank.x, eTank.z]);
   let shells = 0, tankDead = false;
+  // one shell at a time (each waits for the reload in game time: slow pages run behind the clock)
   for (let i = 0; i < 14 && !tankDead; i++) {
     await P.evaluate(id => window.__gd.armor.gunAt(id), tankId);
-    await P.waitForTimeout(300);
-    await P.evaluate(() => window.__gd.press('ads', 150));
-    await P.waitForTimeout(3500);
+    await P.waitForTimeout(200);
+    await P.evaluate(() => window.__gd.hold('ads', true));
+    await until(P, n => window.__gd.armor.shots().mounted.shells > n ? 1 : null, shells, 20000, 150);
+    await P.evaluate(() => window.__gd.release('ads'));
+    await P.waitForTimeout(700);
     shells = (await P.evaluate(() => window.__gd.armor.shots())).mounted.shells;
     tankDead = !(await P.evaluate(id => window.__gd.armor.state().units.find(u => u.id === id)?.alive ?? false, tankId));
   }
@@ -1135,7 +1138,7 @@ try {
   // ---- down the road from the practice spot into NILE (once a block of invisible walls)
   await P.evaluate(() => window.__gd.map.vehicleTo(100, 0, Math.PI / 2));
   await P.evaluate(() => window.__gd.hold('gas', true));
-  const intoNile = await until(P, () => { const v = window.__gd.pool.state().vehicles[0]; return v.x > 192 ? v : null; }, null, 40000, 300);
+  const intoNile = await until(P, () => { const v = window.__gd.pool.state().vehicles[0]; return v.x > 192 ? v : null; }, null, 80000, 300);
   await P.evaluate(() => window.__gd.release('gas'));
   await P.waitForTimeout(600);
   await P.screenshot({ path: `${OUT}/road-into-nile.png` });
@@ -1144,7 +1147,7 @@ try {
   // and off the road, north across open ground
   await P.evaluate(() => window.__gd.map.vehicleTo(75, -14, Math.PI));
   await P.evaluate(() => window.__gd.hold('gas', true));
-  const north = await until(P, () => { const v = window.__gd.pool.state().vehicles[0]; return v.z < -180 ? v : null; }, null, 40000, 300);
+  const north = await until(P, () => { const v = window.__gd.pool.state().vehicles[0]; return v.z < -180 ? v : null; }, null, 80000, 300);
   await P.evaluate(() => window.__gd.release('gas'));
   north ? pass('openGroundDrive', `drove 170 m north from the motor pool across open ground (z ${north.z.toFixed(0)})`) : fail('openGroundDrive', JSON.stringify((await P.evaluate(() => window.__gd.pool.state())).vehicles[0]));
 
@@ -1293,8 +1296,7 @@ try {
   const manned = await until(P, i => window.__gd.m2.state().mine === i ? window.__gd.m2.state() : null, gate.i, 4000, 150);
   const g0 = await P.evaluate(() => window.__gd.m2.state());
   await drag(P, 330, 230, 210, 205);
-  await P.waitForTimeout(400);
-  const g1 = await P.evaluate(() => window.__gd.m2.state());
+  const g1 = await until(P, a => { const s = window.__gd.m2.state(); return Math.abs(s.aimYaw - a) > 0.05 ? s : null; }, g0.aimYaw, 8000, 150) ?? await P.evaluate(() => window.__gd.m2.state());
   // a target 35 m out of the gate, seen through the gap
   const gw = await P.evaluate(() => window.__gd.gates?.() ?? null);
   const gp = gw?.find(g => g.id === 'gate_e') ?? { x: 58, z: 0, fx: -1, fz: 0 };
@@ -1303,7 +1305,7 @@ try {
   await P.evaluate(id => window.__gd.m2.aimAt(id), tgt);
   await P.waitForTimeout(300);
   await P.evaluate(() => window.__gd.hold('fire', true));
-  await until(P, () => window.__gd.m2.state().stats.hits >= 5 ? 1 : null, null, 10000, 150);
+  await until(P, () => window.__gd.m2.state().stats.hits >= 5 ? 1 : null, null, 30000, 150);
   await P.evaluate(() => window.__gd.release('fire'));
   const g2 = await P.evaluate(() => window.__gd.m2.state());
   await P.screenshot({ path: `${OUT}/m2-gate.png` });

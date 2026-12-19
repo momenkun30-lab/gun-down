@@ -53,6 +53,7 @@ export class MotorPool {
 
   spawn(kind: VehicleKind, x: number, z: number, yaw: number): DriveVehicle {
     const v = new DriveVehicle(this.phys, this.audio, this.shadows, x, z, yaw, kind);
+    v.ignition = true;
     this.vehicles.push(v);
     this.spots.set(v.id, [x, z, yaw]);
     this.group.add(v.object);
