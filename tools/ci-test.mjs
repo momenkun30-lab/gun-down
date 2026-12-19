@@ -1992,9 +1992,9 @@ try {
   await until(P, () => { const b = window.__gd.battle; return b.active() && b.crews().length >= 2 ? 1 : null; }, null, 120000, 500);
   await B(() => window.__gd.god(true));
   const gB = await B(() => window.__gd.battle.grenades());
-  await B(() => window.__gd.press('grenade', 150));
-  await P.waitForTimeout(2500);
-  const gB2 = await B(() => window.__gd.battle.grenades());
+  // (the rifle may still be coming up after the start: press again until the throw goes)
+  let gB2 = gB;
+  for (let k = 0; k < 6 && gB2.count >= gB.count; k++) { await B(() => window.__gd.press('grenade', 400)); await P.waitForTimeout(2000); gB2 = await B(() => window.__gd.battle.grenades()); }
   log('grenades', JSON.stringify({ gC, gB, gB2 }));
   !gC.locked && gC.count > 0 && !gB.locked && gB.count > 0 && gB2.count < gB.count ? pass('grenadesUnlocked', `grenades in hand from the start (campaign ${gC.count}, battle ${gB.count}); one thrown → ${gB2.count}`) : fail('grenadesUnlocked', JSON.stringify({ gC, gB, gB2 }));
   // ---- continuous fire in a crowded battle: every shot sounds, none dropped
@@ -2047,7 +2047,7 @@ try {
     await B(x => window.__gd.battle.toPickup(x), w);
     await P.waitForTimeout(700);
     await B(() => window.__gd.press('interact', 200));
-    await P.waitForTimeout(900);
+    await P.waitForTimeout(4000);   // the gun comes up (draw) before it fires
     const sA = await B(() => window.__gd.battle.shots());
     await B(() => window.__gd.hold('fire', true)); await P.waitForTimeout(1500); await B(() => window.__gd.release('fire'));
     const sB = await B(() => window.__gd.battle.shots());

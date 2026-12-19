@@ -277,3 +277,17 @@ Debug (`?debug=1&autostart=0`): `__gd.mission()`, `wave(n)`, `director()`, `heat
   - A stationed enemy tank or technical comes out to fight once someone gets within ~115 m of it or it is hit.
 - **Graphics:** phones with 6 GB of memory and 8 or more cores now start on HIGH; the quality is detected once more on this update.
 - **Tests:** `GD_ONLY=p4` runs only the phase 4 checks.
+
+### Phase 5 fixes
+
+- **Gunfire sound:** the voice budget (28 sounds at once) used to drop the player's shots in big battles. Now the player's weapons are never dropped; past 24 overlapping shots the oldest is faded out, and enemy and world sounds give way first (`AudioMixer.dropped` counts what was skipped).
+- **Engines:** they have their own bus, set below the gunfire. While you fire from a vehicle, gun mount or aircraft, the engines duck to 60 % and come back smoothly.
+- **Convoy:**
+  - The squad's vehicles wait lined up in the yard.
+  - When you drive off, the first one leads toward the objective (it waits if it gets more than 110 m ahead of you) and the rest follow in a column 13 m apart behind your vehicle.
+  - They break off near the objective or if you stop driving for 8 s; after 18 s without you driving they go on their own.
+  - Infantry slots (no vehicle) walk.
+- **Enemy battalions** (Capture, Full War, every ~2 min): a commander with 6 troops, a technical and a technical or tank. They leave an enemy base and advance in formation behind him; on contact (within 120 m) or if he dies, every unit fights freely.
+- **Weapons warehouse:** the machine guns on the two back tables can be taken too (the LMG slot, a full belt each time).
+- **Grenades:** in hand from the start in every mode; the campaign no longer locks them until wave 2.
+- **HIGH graphics:** desert haze on desktop.
