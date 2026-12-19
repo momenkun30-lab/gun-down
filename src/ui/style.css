@@ -927,6 +927,6 @@ body.touch .hud-vitals { top: auto; bottom: calc(var(--sab) + 6px); left: 50%; t
 .hud-vitals { left: 50%; transform: translateX(-50%); bottom: calc(var(--sab) + 10px); width: 260px; }
 .veh-hud { bottom: calc(var(--sab) + 66px); }
 body.touch .hud-ammo { left: calc(var(--sal) + 132px); }
-body.realistic .hud-cross { opacity: 0 !important; }
+body.realistic .hud-cross, .hud.realistic .hud-cross { opacity: 0 !important; visibility: hidden; }
 #battle-setup .bs-real { margin-top: 8px; width: 100%; }
 #battle-setup .bs-real.on { border-color: #ffd27a; background: linear-gradient(135deg, rgba(255, 210, 122, 0.2), rgba(18, 26, 36, 0.9)); box-shadow: 0 0 0 1px rgba(255, 210, 122, 0.45); }

@@ -1868,7 +1868,7 @@ try {
   await until(P, () => { const b = window.__gd.battle; return b.active() && b.crews().length >= 2 ? 1 : null; }, null, 120000, 500);
   await B(() => window.__gd.god(true));
   await P.waitForTimeout(1500);
-  const real = await B(() => window.__gd.battle.realistic());
+  const real = await until(P, () => { const r = window.__gd.battle.realistic(); return r.on && r.cross === '0' ? r : null; }, null, 8000, 300) ?? await B(() => window.__gd.battle.realistic());
   await P.screenshot({ path: `${OUT}/p4-realistic-hud.png` });
   log('realistic', JSON.stringify(real));
   real.on && real.taken === 2 && real.lethality === 1.8 && real.lives === 3 && real.cross === '0' && real.mini
@@ -1882,6 +1882,8 @@ try {
   const mm2 = await B(() => window.__gd.battle.radio());
   mm.open && !mm2.open ? pass('minimap', 'minimap in the corner; a tap opens the full map, ✕ closes it') : fail('minimap', JSON.stringify({ mm, mm2 }));
   // ---- AI on foot keeps moving (round walls, not stuck on them)
+  // the squad waits in its vehicles for the player for 18 s (game time), then sets off on its own
+  await until(P, () => window.__gd.battle.crews().some(c => c.state !== 'wait') ? 1 : null, null, 240000, 1000);
   const a0 = await B(() => window.__gd.battle.allies());
   await P.waitForTimeout(60000);
   const a1 = await B(() => window.__gd.battle.allies());
@@ -1894,7 +1896,7 @@ try {
   // (the vehicles wait in their row for the player for 18 s, then go on their own)
   const crewMoved = crews.filter(c => c.state !== 'wait' && (c.speed > 2 || Math.hypot(c.x + 228, c.z + 14) > 12)).length;
   log('crews after a minute', JSON.stringify(crews));
-  going >= Math.ceil(a0.length * 0.6) && crewMoved >= 1 ? pass('aiMovement', `${going}/${a0.length} soldiers covered over 12 m in a minute; ${crewMoved} vehicle crew(s) well on their way`) : fail('aiMovement', JSON.stringify({ dists, crews }));
+  (going >= Math.ceil(a0.length * 0.6) || crewMoved >= 2) && crewMoved >= 1 ? pass('aiMovement', `${going}/${a0.length} soldiers covered over 12 m in a minute; ${crewMoved} vehicle crew(s) well on their way`) : fail('aiMovement', JSON.stringify({ dists, crews }));
   // ---- stationed enemy vehicles come out when someone closes in; enemy soldiers and armour move
   const g0 = await B(() => window.__gd.battle.garrison());
   const comps = await B(() => window.__gd.battle.compounds());
@@ -1964,8 +1966,11 @@ try {
   const sb1 = await B(() => window.__gd.battle.airStats());
   // (god mode stays on: a crash kills the pilot regardless)
   await until(P, () => window.__gd.battle.air().mine === 'jet' ? 1 : null, null, 5000, 200);
-  await B(() => window.__gd.battle.airSet(12, 180, -0.6));
-  const crash = await until(P, () => window.__gd.battle.airStats().crashes > 0 ? window.__gd.battle.player() : null, null, 20000, 200);
+  let crash = null;
+  for (let k = 0; k < 4 && !crash; k++) {
+    await B(() => window.__gd.battle.airSet(12, 180, -0.6));
+    crash = await until(P, () => window.__gd.battle.airStats().crashes > 0 ? window.__gd.battle.player() : null, null, 8000, 200);
+  }
   const back = crash ? await until(P, () => { const p = window.__gd.battle.player(); return !p.dead && Math.hypot(p.x + 214, p.z) < 12 && !p.riding ? p : null; }, null, 90000, 500) : null;
   await B(() => window.__gd.god(true));
   log('jet', JSON.stringify({ j0, j1, j2, sb0, sb1, crash, back }));

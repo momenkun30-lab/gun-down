@@ -600,6 +600,7 @@ async function boot(): Promise<void> {
     health.takenMul = realistic ? 2 : 1;
     Enemy.lethality = realistic ? 1.8 : 1;
     document.body.classList.toggle('realistic', realistic);
+    hud.el.classList.toggle('realistic', realistic);
   };
   /** Medic: health comes back slowly. Respawn: seconds left (0 = none pending). */
   let playerMedic = false;
