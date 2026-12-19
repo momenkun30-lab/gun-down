@@ -81,7 +81,9 @@ const drag = (pg, x0, y0, x1, y1, steps = 8) => pg.evaluate(([x0, y0, x1, y1, st
 const offAim = (s, yaw, pitch) => Math.acos(Math.max(-1, Math.min(1, s.dx * Math.sin(yaw) * Math.cos(pitch) + s.dy * Math.sin(pitch) + s.dz * Math.cos(yaw) * Math.cos(pitch))));
 // GD_ONLY=new runs only the online / intro / AI-teammate checks (quick iteration from the Actions tab)
 const ONLY_NEW = process.env.GD_ONLY === 'new';
-if (!ONLY_NEW) {
+// GD_ONLY=p2 runs only the phase 2 checks (warehouses, vehicles, districts, jets, M249 / RPG-7)
+const ONLY_P2 = process.env.GD_ONLY === 'p2';
+if (!ONLY_NEW && !ONLY_P2) {
 // -------------------------------------------------------------- desktop run
 const { page, errors } = await open({ viewport: { width: 1280, height: 720 } });
 log('## Boot');
@@ -599,6 +601,7 @@ log(`co-op errors host ${hostP.errors.length} client ${joinP.errors.length}`, [.
 
 } // end of the full run
 
+if (!ONLY_P2) {
 // -------------------------------------------------------------- online room over the internet, the big base, vehicles
 log('## Online: room through the public relays, link join, lobby, chat');
 const oh = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');   // host on a phone in landscape
@@ -1354,6 +1357,161 @@ try {
   mp.errors.length === 0 ? pass('phase1Errors') : fail('phase1Errors', mp.errors[0]);
   await mp.ctx.close().catch(() => {});
 } catch (e) { fail('phase1', String(e).slice(0, 300)); log('phase 1 error', String(e)); }
+} // end of !ONLY_P2
+
+// -------------------------------------------------------------- phase 2: warehouses, the supplied vehicles, districts, jets, M249 / RPG-7
+await closeAll();
+log('## Phase 2: warehouses, vehicles, districts, jets, M249, RPG-7');
+try {
+  const wp = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');
+  const P = wp.page;
+  await P.click('#menu [data-act="online"]', { timeout: 120000 });
+  await P.waitForTimeout(500);
+  await P.click('#online [data-act="practice"]');
+  await until(P, () => window.__gd.online.state().practice ? 1 : null, null, 30000, 300);
+  await P.evaluate(() => window.__gd.god(true));
+  const ready = await until(P, () => window.__gd.outposts.ready() && window.__gd.outposts.stats().vehicles.length >= 13 ? 1 : null, null, 120000, 500);
+  const st = await P.evaluate(() => window.__gd.outposts.stats());
+  log('outposts', JSON.stringify(st));
+  const kinds = ['police', 'hilux16', 'lc79', 'lc200', 'novator', 'spartan', 'challenger', 'arx', 'bogdana', 'antelope'];
+  ready && st.warehouses === 4 && st.jets === 20 && st.helis === 2 && st.districts.length === 3 && kinds.every(k => st.vehicles.includes(k))
+    ? pass('p2World', `4 warehouses, districts ${st.districts.join(' / ')}, ${st.jets} parked jets, ${st.helis} helicopters, ${st.colliders} colliders; vehicles: ${st.vehicles.join(', ')}`)
+    : fail('p2World', JSON.stringify({ ready, st }));
+
+  // ---- every supplied vehicle: its own model, wheels that spin (front ones on knuckles), a turret on the tanks
+  const vs = await P.evaluate(() => window.__gd.outposts.vehicles());
+  log('vehicles', JSON.stringify(vs));
+  const bad = vs.filter(v => kinds.includes(v.kind)).filter(v => !v.glb || (v.kind === 'challenger' ? !v.turret : v.wheels < 4 || ((v.kind === 'arx' || v.kind === 'bogdana') && !v.turret) || v.knuckles < 2));
+  bad.length === 0 && vs.filter(v => kinds.includes(v.kind)).length === 10
+    ? pass('p2VehicleRigs', vs.filter(v => kinds.includes(v.kind)).map(v => `${v.kind} ${v.wheels}w/${v.knuckles}k${v.turret ? '+turret' : ''}`).join(', ')) : fail('p2VehicleRigs', JSON.stringify(bad.length ? bad : vs));
+
+  // ---- the vehicles warehouse: shoot the roller door open with the rifle
+  const look = async (x, y, z, tx, ty, tz) => P.evaluate(a => window.__gd.outposts.hover(...a), [x, y, z, tx, ty, tz]);
+  await P.evaluate(() => { window.__gd.refill(); window.__gd.outposts.toDoor('vehicles', 12); });
+  await P.waitForTimeout(800);
+  await P.screenshot({ path: `${OUT}/warehouse-door.png` });
+  let d1 = null;
+  for (let i = 0; i < 90 && !d1; i++) {
+    await P.evaluate(() => { const a = window.__gd.combat().ammo.carbine; if (a && a.mag + a.reserve < 20) window.__gd.refill(); window.__gd.outposts.toDoor('vehicles', 12); window.__gd.hold('fire', true); });
+    await P.waitForTimeout(500);
+    await P.evaluate(() => window.__gd.release('fire'));
+    await P.waitForTimeout(200);
+    d1 = await P.evaluate(() => window.__gd.outposts.doors().find(d => d.id === 'vehicles' && d.broken) ?? null);
+  }
+  await P.waitForTimeout(1500);
+  await P.screenshot({ path: `${OUT}/warehouse-open.png` });
+  log('warehouse door', JSON.stringify(d1 ?? await P.evaluate(() => window.__gd.outposts.doors())));
+  d1 && d1.hits >= 10 ? pass('warehouseDoor', `the vehicles warehouse's roller door took ${d1.hits} rifle hits and fell in`) : fail('warehouseDoor', JSON.stringify(await P.evaluate(() => window.__gd.outposts.doors())));
+
+  // ---- the police Hilux drives out of the warehouse (start-up, then it moves)
+  const vi = vs.find(v => v.kind === 'police')?.i ?? 3;
+  await P.evaluate(i => window.__gd.pool.to(i), vi);
+  await P.waitForTimeout(400);
+  let inV = null;
+  for (let i = 0; i < 4 && !inV; i++) { await P.evaluate(() => window.__gd.press('interact', 300)); inV = await until(P, i2 => { const m = window.__gd.pool.state().mine; return m && m.i === i2 ? m : null; }, vi, 3000, 150); }
+  const v0 = await P.evaluate(i => window.__gd.pool.state().vehicles[i], vi);
+  await P.evaluate(() => window.__gd.hold('gas', true));
+  const vMoved = await until(P, a => { const v = window.__gd.pool.state().vehicles[a[0]]; return Math.hypot(v.x - a[1], v.z - a[2]) > 4 ? v : null; }, [vi, v0.x, v0.z], 30000, 200);
+  await P.evaluate(() => window.__gd.release('gas'));
+  await P.waitForTimeout(500);
+  await P.screenshot({ path: `${OUT}/warehouse-drive.png` });
+  await P.evaluate(() => window.__gd.press('interact', 300));
+  log('warehouse vehicle', JSON.stringify({ vi, inV, v0, vMoved }));
+  inV && vMoved ? pass('warehouseVehicle', `got into the police Hilux in the warehouse and drove it ${Math.hypot(vMoved.x - v0.x, vMoved.z - v0.z).toFixed(1)} m`) : fail('warehouseVehicle', JSON.stringify({ inV, v0, vMoved }));
+
+  // ---- the tanks warehouse (door blown by the debug hook): the Challenger 2 fires its cannon
+  await P.evaluate(() => window.__gd.outposts.hit('tanks', 5000));
+  const ci = vs.find(v => v.kind === 'challenger')?.i;
+  await P.evaluate(i => window.__gd.pool.to(i), ci);
+  await P.waitForTimeout(400);
+  let inT = null;
+  for (let i = 0; i < 4 && !inT; i++) { await P.evaluate(() => window.__gd.press('interact', 300)); inT = await until(P, i2 => { const m = window.__gd.pool.state().mine; return m && m.i === i2 ? m : null; }, ci, 3000, 150); }
+  await until(P, i => !window.__gd.pool.rig(i).starting ? 1 : null, ci, 15000, 200);
+  const sh0 = (await P.evaluate(() => window.__gd.armor.shots())).mounted.shells;
+  await P.evaluate(() => window.__gd.hold('ads', true));
+  const fired = await until(P, n => window.__gd.armor.shots().mounted.shells > n ? 1 : null, sh0, 20000, 150);
+  await P.evaluate(() => window.__gd.release('ads'));
+  await P.waitForTimeout(600);
+  await P.screenshot({ path: `${OUT}/challenger.png` });
+  const snd = await P.evaluate(() => window.__gd.sounds());
+  await P.evaluate(() => window.__gd.press('interact', 300));
+  log('challenger', JSON.stringify({ ci, inT, fired, tankEngine: snd.tank_engine, ignite: snd.ignite_tank }));
+  inT && fired ? pass('p2Tank', 'the Challenger 2 in the tanks warehouse: got in, the engine started, the cannon fired') : fail('p2Tank', JSON.stringify({ ci, inT, fired }));
+
+  // ---- weapons warehouse: the M249 (own model, own sound) and the RPG-7 model
+  await P.evaluate(() => window.__gd.outposts.hit('weapons', 5000));
+  await P.waitForTimeout(600);
+  const atL = await P.evaluate(() => window.__gd.outposts.toPickup('lmg'));
+  await P.waitForTimeout(300);
+  await P.evaluate(() => window.__gd.press('interact', 300));
+  const lmg = await until(P, () => { const w = window.__gd.outposts.weapon(); return w.current === 'lmg' && w.state === 'ready' ? w : null; }, null, 10000, 200);
+  const m0 = (await P.evaluate(() => window.__gd.sounds())).m249 ?? 0;
+  await P.evaluate(() => window.__gd.hold('fire', true));
+  await P.waitForTimeout(1200);
+  await P.evaluate(() => window.__gd.release('fire'));
+  const m1 = (await P.evaluate(() => window.__gd.sounds())).m249 ?? 0;
+  const lmgAfter = await P.evaluate(() => window.__gd.outposts.weapon());
+  await P.screenshot({ path: `${OUT}/m249.png` });
+  log('m249', JSON.stringify({ atL, lmg, m0, m1, lmgAfter }));
+  atL === 'lmg' && lmg && lmg.glb === 'm249' && m1 > m0 && lmgAfter.ammo.mag < 100
+    ? pass('m249', `took the M249 SAW from the weapons warehouse (its own model), fired ${100 - lmgAfter.ammo.mag} rounds on its own sound`) : fail('m249', JSON.stringify({ atL, lmg, m0, m1, lmgAfter }));
+  const atR = await P.evaluate(() => window.__gd.outposts.toPickup('rpg'));
+  await P.waitForTimeout(300);
+  await P.evaluate(() => window.__gd.press('interact', 300));
+  const rpg = await until(P, () => { const w = window.__gd.outposts.weapon(); return w.current === 'bazooka' && w.state === 'ready' ? w : null; }, null, 10000, 200);
+  await P.screenshot({ path: `${OUT}/rpg7.png` });
+  log('rpg7', JSON.stringify({ atR, rpg }));
+  atR === 'rpg' && rpg && rpg.glb === 'rpg7' ? pass('rpg7Model', `the RPG-7 from the weapons warehouse is the supplied model (${rpg.ammo.mag} loaded + ${rpg.ammo.reserve})`) : fail('rpg7Model', JSON.stringify({ atR, rpg }));
+
+  // ---- supply warehouse: ammo, armour and health back to full
+  await P.evaluate(() => window.__gd.outposts.hit('supply', 5000));
+  await P.evaluate(() => { window.__gd.god(false); });
+  const before = await P.evaluate(() => window.__gd.combat());
+  const atS = await P.evaluate(() => window.__gd.outposts.toPickup('supply'));
+  await P.waitForTimeout(300);
+  await P.evaluate(() => window.__gd.press('interact', 300));
+  await P.waitForTimeout(800);
+  const after = await P.evaluate(() => window.__gd.combat());
+  await P.evaluate(() => window.__gd.god(true));
+  log('supply', JSON.stringify({ atS, before: { h: before.health, a: before.armour, g: before.grenades }, after: { h: after.health, a: after.armour, g: after.grenades, ammo: after.ammo } }));
+  atS === 'supply' && after.health >= 100 && after.armour >= 100 && after.ammo.lmg?.reserve === 400 ? pass('supply', 'resupplied in the supply warehouse: health, armour, every magazine and the M249 belt full') : fail('supply', JSON.stringify({ atS, after }));
+
+  // ---- enemy armour drives the supplied models too
+  const ids = await P.evaluate(() => [window.__gd.armor.spawnAt('tank', -120, -300, true, 1), window.__gd.armor.spawnAt('tank', -100, -300, true, 2), window.__gd.armor.spawnAt('truck', -80, -300, true, 1), window.__gd.armor.spawnAt('truck', -60, -300, true, 2)]);
+  await P.waitForTimeout(500);
+  const units = (await P.evaluate(() => window.__gd.armor.state())).units.filter(u => ids.includes(u.id));
+  log('enemy variants', JSON.stringify(units));
+  units.length === 4 && units.map(u => u.variant).join() === '1,2,1,2' ? pass('enemyVariants', 'enemy tanks drive the Challenger 2 and the ARX, technicals the Land Cruiser 79 and the Hilux 2016') : fail('enemyVariants', JSON.stringify(units));
+  await P.evaluate(() => window.__gd.killAll());
+
+  // ---- views (and the draw calls they cost on this software renderer)
+  const views = [
+    ['p2-warehouses', -225, 2, 0, -225, 6, -48],
+    ['p2-warehouse-inside', -190, 1, -32, -190, 3, -60],
+    ['p2-tanks-inside', -262, 1, -32, -262, 3, -60],
+    ['p2-weapons-inside', -190, 1, 32, -190, 2, 60],
+    ['p2-jets', -300, 12, -560, -120, 2, -600],
+    ['p2-helipads', -300, 6, -10, -330, 1, -45],
+    ['p2-area51', 400, 40, 140, 470, 5, 240],
+    ['p2-airbase', -700, 20, 60, -745, 5, 0],
+    ['p2-village', -700, 25, -700, -745, 2, -745],
+    ['p2-towers', 700, 14, 820, 850, 8, 850],
+  ];
+  const drawn = {};
+  for (const [name, x, y, z, tx, ty, tz] of views) {
+    await look(x, y, z, tx, ty, tz);
+    await P.waitForTimeout(1200);
+    drawn[name] = (await P.evaluate(() => window.__gd.perf())).drawCalls;
+    await P.screenshot({ path: `${OUT}/${name}.png` });
+  }
+  await P.evaluate(() => window.__gd.outposts.land());
+  log('p2 draw calls', JSON.stringify(drawn));
+  Math.max(...Object.values(drawn)) < 700 ? pass('p2DrawCalls', Object.entries(drawn).map(([k, v]) => `${k} ${v}`).join(', ')) : fail('p2DrawCalls', JSON.stringify(drawn));
+
+  log('phase 2 page errors', wp.errors.length, wp.errors.slice(0, 4).join(' | '));
+  wp.errors.length === 0 ? pass('phase2Errors') : fail('phase2Errors', wp.errors[0]);
+  await wp.ctx.close().catch(() => {});
+} catch (e) { fail('phase2', String(e).slice(0, 300)); log('phase 2 error', String(e)); }
 
 await browser.close();
 server.close();

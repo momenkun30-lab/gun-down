@@ -88,9 +88,11 @@ export const HAND_POSES = {
       thumb: [[0, 0.1, 0], [0, 0, 0.1], [0, 0, 0.1]],
     },
   },
-} as Record<'carbine' | 'shotgun' | 'skylance' | 'bazooka' | 'frag', WeaponHands>;
+} as Record<'carbine' | 'shotgun' | 'skylance' | 'bazooka' | 'lmg' | 'frag', WeaponHands>;
 // the bazooka's grips sit where the Skylance's do
 HAND_POSES.bazooka = HAND_POSES.skylance;
+// the M249 is held like the rifle (pistol grip, left hand under the handguard)
+HAND_POSES.lmg = HAND_POSES.carbine;
 
 const v3 = (a: V3) => new THREE.Vector3(a[0], a[1], a[2]).normalize();
 

@@ -25,7 +25,7 @@ import type { HitPart, DamageKind } from '../combat/types';
 import type { ActionLayer } from '../input/actions';
 
 const TYPES: EnemyType[] = ['trooper', 'rusher', 'gunner', 'pinwheel', 'bulwark', 'lobber', 'gnat', 'vulture', 'javelin', 'mule', 'skybreaker', 'tank', 'atank', 'atruck'];
-const WEAPON_IDX = { carbine: 0, shotgun: 1, skylance: 2, bazooka: 3 } as const;
+const WEAPON_IDX = { carbine: 0, shotgun: 1, skylance: 2, bazooka: 3, lmg: 4 } as const;
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
 export interface CoopHooks {
@@ -231,7 +231,7 @@ export class Coop {
       case 'javelin': return new Javelin(this.enemies, s[1] ?? x, s[2] ?? z, s[3] ?? 0);
       case 'mule': return new Mule(this.enemies, lanes[0], x, z, []);
       case 'skybreaker': { const b = new Skybreaker(this.enemies); this.enemies.boss = b; return b; }
-      default: { const e = this.enemies.makeGround(type, x, z); e.y = y; return e; }
+      default: { const e = this.enemies.makeGround(type, x, z, (type === 'atank' || type === 'atruck') ? s[6] ?? 0 : 0); e.y = y; return e; }
     }
   }
 

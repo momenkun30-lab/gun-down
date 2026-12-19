@@ -18,7 +18,8 @@ export type SoundName =
   // every weapon its own voice: M2 .50 cal, the tank's coax, the bazooka, the AI teammate's rifle
   | 'm2' | 'coax' | 'rpg_launch' | 'bot_rifle'
   // engines: each vehicle type its own, and a start-up for each
-  | 'engine_petrol' | 'tank_engine' | 'ignite_diesel' | 'ignite_petrol' | 'ignite_tank';
+  | 'engine_petrol' | 'tank_engine' | 'ignite_diesel' | 'ignite_petrol' | 'ignite_tank'
+  | 'engine_heavy' | 'engine_armored' | 'ignite_heavy' | 'ignite_armored' | 'm249' | 'jet_idle';
 
 const SR = 44100; // full bandwidth: the crack of a shot lives above 8 kHz
 
@@ -393,6 +394,16 @@ const SYNTH: Record<SoundName, () => Float32Array> = {
   ignite_diesel: () => mix(1.9, [crank(0.9, 9, 0.55), 1], [lowpass(noise(1.0, 0.6, 0.02), 700), 0.5, 0.85], [tone(1.0, 30, 46, 0.8, 'saw'), 0.5, 0.85]),
   ignite_petrol: () => mix(1.5, [crank(0.6, 13, 0.4), 0.9], [tone(0.25, 300, 190, 0.2, 'saw'), 0.4, 0.62], [lowpass(noise(0.8, 0.4, 0.02), 1600), 0.35, 0.62], [tone(0.7, 70, 80, 0.5, 'saw'), 0.35, 0.68]),
   ignite_tank: () => mix(2.6, [tone(1.2, 200, 1400, 999), 0.12], [crank(1.1, 6, 0.7), 1.1, 0.15], [tone(1.4, 18, 27, 1.1, 'saw'), 0.8, 1.2], [lowpass(noise(1.4, 0.9, 0.05), 420), 0.7, 1.2]),
+  // 8x8 / 6x6 heavy diesel (ARX, Bogdana): slow V8 beat, deep exhaust and a turbo whistle
+  engine_heavy: () => { const n = loopNoise(1, 650); return loopBuf(1, t => { const ph = (t * 34) % 1, ph2 = (t * 34 + 0.5) % 1; return Math.exp(-ph * 5) * 0.75 + Math.exp(-ph2 * 6) * 0.45 + Math.sin(TAU * 68 * t) * 0.32 + Math.sin(TAU * 34 * t) * 0.22 + Math.sin(TAU * 2210 * t) * 0.025 + n[Math.floor(t * SR)] * 0.42; }); },
+  // armoured 4x4 (Spartan, Novator): turbo diesel V8, rougher than the pickup, lighter than the 8x8
+  engine_armored: () => { const n = loopNoise(1, 1300); return loopBuf(1, t => { const ph = (t * 58) % 1; return Math.exp(-ph * 6) * 0.7 + Math.sin(TAU * 116 * t) * 0.24 + Math.sin(TAU * 174 * t) * 0.14 + Math.sin(TAU * 58 * t) * 0.12 + Math.sin(TAU * 1720 * t) * 0.02 + n[Math.floor(t * SR)] * 0.3; }); },
+  ignite_heavy: () => mix(2.3, [crank(1.0, 7, 0.65), 1.05], [tone(1.2, 22, 34, 0.9, 'saw'), 0.7, 1.0], [lowpass(noise(1.2, 0.8, 0.04), 520), 0.6, 1.0], [tone(1.0, 400, 2200, 999), 0.05, 1.1]),
+  ignite_armored: () => mix(1.8, [crank(0.75, 10, 0.5), 1], [tone(0.9, 40, 58, 0.7, 'saw'), 0.55, 0.78], [lowpass(noise(0.9, 0.5, 0.03), 900), 0.45, 0.78]),
+  // M249 SAW: 5.56 at 800 rpm — sharper and lighter than the AK, with a metallic link rattle
+  m249: () => mix(0.55, [highpass(noise(0.03, 0.006, 0.0002), 2400), 1.15], [lowpass(noise(0.4, 0.09, 0.002), t => 3200 * Math.exp(-t * 9) + 300), 0.85], [tone(0.07, 230, 120, 0.02), 0.6], [highpass(noise(0.05, 0.012), 5200), 0.25, 0.035]),
+  // parked jet: APU whine and a low turbine hum
+  jet_idle: () => { const n = loopNoise(1, 3000); return loopBuf(1, t => Math.sin(TAU * 1180 * t) * 0.08 + Math.sin(TAU * 2360 * t) * 0.04 + Math.sin(TAU * 96 * t) * 0.2 + n[Math.floor(t * SR)] * 0.25); },
   vehicle_bump: () => mix(0.5, [lowpass(noise(0.4, 0.08), 600), 1], [tone(0.25, 90, 45, 0.08), 0.9], [highpass(noise(0.1, 0.02), 2000), 0.3]),
   // blast gate: motor whine and a heavy grinding slide
   gate: () => mix(3.2, [lowpass(noise(3, 1.2, 0.4), 500), 0.9], [tone(3, 110, 160, 1.5, 'saw'), 0.15], [tone(0.4, 70, 40, 0.15), 1, 2.7]),

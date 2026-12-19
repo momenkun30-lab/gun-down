@@ -1,0 +1,1 @@
+{"src": "/mnt/user-data/uploads/3e3b784e-m63_ground_mount_paired_with_an_m2hb_browning.glb", "size": 1.65, "tris": 5128, "texSize": 512, "out": "out/p2/m63.glb", "name": "m63", "parts": [{"name": "gun", "box": [[-1, 0.765, -1], [1, 2, 2]], "pivot": [0, 0.84, -0.18]}]}

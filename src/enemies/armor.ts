@@ -18,6 +18,8 @@ import { GROUP_WORLD } from '../world/physics';
 import { Enemy, type EnemyHost } from './enemy';
 import { glbVisual, setGlbFlash, setGlbTell, type GlbVisual } from './glb-visual';
 import { buildDushka } from '../game/vehicle';
+import { ENEMY_TANKS, ENEMY_TECHNICALS } from '../game/vehicle-catalog';
+import { model } from '../world/models';
 
 export type ArmorKind = 'tank' | 'truck';
 
@@ -72,7 +74,7 @@ export class Armor extends Enemy {
   private cd = 3; private rocketCd = 8; private burst = 0; private burstT = 0;
   private los = false; private losT = 0;
   private stuckT = 0; private reverseT = 0; private lastX = 0; private lastZ = 0;
-  private recoil = 0; private spin = 0;
+  private recoil = 0; private spin = 0; private wheelR = 0.43;
   private smokeT = 0;
   private engine: LoopHandle | null = null;
   private bar = makeBar();
@@ -86,9 +88,16 @@ export class Armor extends Enemy {
   shotsFired = 0;
   private shotCount = 0;
 
-  constructor(host: EnemyHost, kind: ArmorKind, x: number, z: number, heading = 0) {
+  /** Which model this unit drives (index into ENEMY_TANKS / ENEMY_TECHNICALS; sent to the guest). */
+  readonly variant: number;
+  constructor(host: EnemyHost, kind: ArmorKind, x: number, z: number, heading = 0, variant = 0) {
     super(host, SPEC[kind].hp, x, z);
     this.kind = kind;
+    const vl = kind === 'tank' ? ENEMY_TANKS : ENEMY_TECHNICALS;
+    let vi = ((variant % vl.length) + vl.length) % vl.length;
+    if (!model(vl[vi].model)) vi = 0;          // that model not parsed yet: the first one
+    this.variant = vi;
+    const V = vl[vi];
     this.type = kind === 'tank' ? 'atank' : 'atruck';
     this.S = SPEC[kind];
     this.radius = this.S.radius;
@@ -98,26 +107,30 @@ export class Armor extends Enemy {
     this.pickWaypoint();
     const { R } = host.ctx.physics;
     if (kind === 'tank') {
-      this.vis = glbVisual('pzh', 0.85, 'base', host.ctx.shadows, 0.14);
+      this.vis = glbVisual(V.model, V.scale, 'base', host.ctx.shadows, 0.14);
       if (this.vis) {
         this.object.add(this.vis.root);
         this.turret = this.vis.part('turret') ?? null;
         this.barrel = this.vis.part('barrel') ?? null;
         if (this.turret && this.barrel && this.barrel.parent !== this.turret) this.turret.attach(this.barrel);
-        this.cannonMuzzle.position.set(0, -0.08, 6.9);
+        this.cannonMuzzle.position.set(...(V.muzzle ?? [0, -0.08, 6.9]));
+        // wheeled 8x8: its wheels roll
+        this.vis.root.traverse(o => { if (/^wheel_\d[lr]$/.test(o.name)) this.wheels.push(o); });
         (this.barrel ?? this.turret ?? this.vis.root).add(this.cannonMuzzle);
       }
       this.addCollider(R.ColliderDesc.cuboid(1.6, 0.95, 3.45).setTranslation(0, 1.2, -1.36), 'body');
       this.addCollider(R.ColliderDesc.cuboid(1.15, 0.55, 1.7).setTranslation(0, 2.6, -1.6), 'body');
       this.addCollider(R.ColliderDesc.cuboid(1.1, 0.35, 0.35).setTranslation(0, 2.0, -4.75), 'weak');   // engine deck
     } else {
-      this.vis = glbVisual('toyota', 1, 'base', host.ctx.shadows, 0.14);
+      this.vis = glbVisual(V.model, V.scale, 'base', host.ctx.shadows, 0.14);
       if (this.vis) {
         this.object.add(this.vis.root);
         for (const n of ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr']) { const w = this.vis.part(n); if (w) this.wheels.push(w); }
+        this.vis.root.traverse(o => { if (/^wheel_\d[lr]$/.test(o.name)) this.wheels.push(o); });
+        this.wheelR = V.wheelR ?? 0.43;
         this.launcher = this.vis.part('launcher') ?? null;
-        const holder = this.vis.part('body') ?? this.vis.root;
-        this.gun.yaw.position.set(0, 2.12, 0.28);
+        const holder = vi === 0 ? this.vis.part('body') ?? this.vis.root : this.vis.root;
+        this.gun.yaw.position.set(...(V.gunMount ?? [0, 2.12, 0.28]));
         this.gun.yaw.add(this.gun.pitch);
         this.gun.pitch.position.y = 0.42;
         this.gun.pitch.add(buildDushka(this.gun.muzzle));
@@ -397,6 +410,7 @@ export class Armor extends Enemy {
     if (this.kind === 'tank') {
       if (this.turret) this.turret.rotation.y = this.gunYaw;
       if (this.barrel) this.barrel.rotation.x = -this.gunPitch;
+      if (this.wheels.length) { this.spin += ((this.puppet ? Math.hypot(this.vx, this.vz) : this.speed) / 0.63) * dt; for (const w of this.wheels) w.rotation.x = this.spin; }
     } else {
       this.gun.yaw.rotation.y = this.gunYaw;
       this.gun.pitch.rotation.x = -this.gunPitch;
@@ -404,7 +418,7 @@ export class Armor extends Enemy {
       if (this.launcher) this.launcher.rotation.y = this.gunYaw * 0.8;
       // wheels roll with the speed (puppets: from their snapshot velocity)
       const sp = this.puppet ? Math.hypot(this.vx, this.vz) : this.speed;
-      this.spin += (sp / 0.43) * dt;
+      this.spin += (sp / this.wheelR) * dt;
       for (const w of this.wheels) w.rotation.x = this.spin;
     }
     // health bar: faces the camera, shown when it matters (hurt, hunting, or close)
@@ -434,7 +448,7 @@ export class Armor extends Enemy {
   }
 
   // ---------------------------------------------------------------- co-op
-  netState(): number[] { return [this.kind === 'tank' ? 1 : 0, Math.round(this.gunYaw * 1000) / 1000, Math.round(this.gunPitch * 1000) / 1000, Math.round(this.hpFrac * 1000) / 1000, this.state === 'engage' ? 1 : 0, this.recoil > 0.9 ? 1 : 0]; }
+  netState(): number[] { return [this.kind === 'tank' ? 1 : 0, Math.round(this.gunYaw * 1000) / 1000, Math.round(this.gunPitch * 1000) / 1000, Math.round(this.hpFrac * 1000) / 1000, this.state === 'engage' ? 1 : 0, this.recoil > 0.9 ? 1 : 0, this.variant]; }
   applyNetState(s: number[]): void {
     this.gunYaw = s[1] ?? 0; this.gunPitch = s[2] ?? 0; this.hpFrac = s[3] ?? 1;
     this.state = s[4] ? 'engage' : 'patrol';

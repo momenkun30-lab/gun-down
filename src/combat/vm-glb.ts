@@ -130,6 +130,51 @@ export function skinShotgun(root: THREE.Object3D): boolean {
   return true;
 }
 
+/** M249 (p2_m249b): grip on the carbine rig's grip, carry-handle rail on the ADS line. */
+export const LMG_FIT: Fit = { scale: 1, offset: [0.007, -0.012, -0.189] };
+export function skinLmg(root: THREE.Object3D): boolean {
+  if (off()) return false;
+  const glb = cloneModel('p2_m249b');
+  const weapon = root.getObjectByName('weapon'), armL = root.getObjectByName('arm_l');
+  if (!glb || !weapon || !armL) return false;
+  prepare(glb, 'm249');
+  const body = part(glb, 'body');
+  if (!body) return false;
+  hide(root, ['weapon_mesh', 'magazine_mesh', 'bolt_mesh', 'reticle']);
+  body.position.set(...LMG_FIT.offset); body.name = 'glb_body';
+  weapon.add(body);
+  setMarker(root, 'muzzle', [0, 0.12, -0.71]);
+  setMarker(root, 'sight', [0, 0.19, -0.12]);
+  root.userData.adsDist = 0.3;
+  setMarker(root, 'ejection', [0.05, 0.1, -0.05]);
+  armL.position.set(-0.035, -0.01, -0.4);   // under the handguard, in front of the belt box
+  root.userData.clipTune = { grip: [0.03, -0.1, 0.22], charge: [0.07, 0.11, 0.2] } satisfies ClipTune;
+  root.userData.glb = 'm249';
+  return true;
+}
+
+/** RPG-7 (p2_rpg7): the launcher on the bazooka rig, its loaded grenade on the 'warhead' node. */
+export const RPG_FIT: Fit = { scale: 1.3, offset: [-0.099, 0.026, 0.077] };
+export function skinBazooka(root: THREE.Object3D): boolean {
+  if (off()) return false;
+  const glb = cloneModel('p2_rpg7');
+  const weapon = root.getObjectByName('weapon'), warhead = root.getObjectByName('warhead');
+  if (!glb || !weapon || !warhead) return false;
+  prepare(glb, 'rpg7');
+  const body = part(glb, 'body'), gWar = part(glb, 'warhead');
+  if (!body || !gWar) return false;
+  hide(root, ['weapon_mesh', 'reticle']);
+  for (const c of warhead.children) c.visible = false;
+  body.position.set(...RPG_FIT.offset); body.scale.multiplyScalar(RPG_FIT.scale); body.name = 'glb_body';
+  weapon.add(body);
+  mount(warhead, gWar, RPG_FIT);
+  setMarker(root, 'muzzle', [0, 0.095, -0.95]);
+  setMarker(root, 'sight', [0, 0.19, -0.2]);
+  root.userData.adsDist = 0.34;
+  root.userData.glb = 'rpg7';
+  return true;
+}
+
 /**
  * Frag GLB inside every code "grenade" group (frag rig and the grenade the left hand throws
  * from the guns): body + fuze, the spoon under the "spoon" node, the ring and pin as "pin_on".

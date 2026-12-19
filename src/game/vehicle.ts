@@ -15,50 +15,22 @@ import type { AudioMixer, LoopHandle } from '../audio/audio';
 import { glbVisual, type GlbVisual } from '../enemies/glb-visual';
 import { buildM2 } from './m2';
 
-export type VehicleKind = 'truck' | 'tank' | 'pickup';
+import { VEHICLES, type VehicleClass, type VehicleKind, type VehicleSpec } from './vehicle-catalog';
+export type { VehicleKind, VehicleClass } from './vehicle-catalog';
 export type Seat = 'driver' | 'passenger';
 export type CamMode = 'chase' | 'cockpit' | 'gunner' | 'aim';
 type V3 = [number, number, number];
-
-interface Spec {
-  model: 'toyota' | 'pzh' | 'hilux';
-  scale: number;
-  half: V3; offZ: number;                 // collider half extents and its centre along Z
-  maxFwd: number; maxRev: number; accel: number; brake: number; coast: number;
-  wheelbase: number; maxLock: number;     // truck steering (rad at the front wheels)
-  skid: number;                           // tank: turn rate on the spot (rad/s); 0 = wheeled
-  driver: V3; gunner: V3;                 // seat (eye) positions, vehicle space
-  mount: V3;                              // gunner's weapon pivot
-  yawLimit: number; pitchMin: number; pitchMax: number;
-}
+type Spec = VehicleSpec;
 const DEG = Math.PI / 180;
-export const SPECS: Record<VehicleKind, Spec> = {
-  truck: {
-    model: 'toyota', scale: 1, half: [1.2, 1.15, 2.45], offZ: 0,
-    maxFwd: 17, maxRev: 6, accel: 7.5, brake: 18, coast: 2.8, wheelbase: 3.44, maxLock: 32 * DEG, skid: 0,
-    driver: [0.45, 1.78, 0.62], gunner: [0, 2.78, -0.42], mount: [0, 2.12, 0.28],
-    yawLimit: Math.PI, pitchMin: -10 * DEG, pitchMax: 50 * DEG,
-  },
-  tank: {
-    model: 'pzh', scale: 0.85, half: [1.6, 0.95, 3.45], offZ: -1.36,
-    maxFwd: 11, maxRev: 4.5, accel: 4.2, brake: 12, coast: 3.5, wheelbase: 4, maxLock: 0, skid: 0.85,
-    driver: [0.62, 1.95, 1.35], gunner: [0, 4.55, -5.4], mount: [0, 2.0 * 0.85, -3.2 * 0.85],
-    yawLimit: Math.PI, pitchMin: -8 * DEG, pitchMax: 25 * DEG,
-  },
-  // 2022 Toyota Hilux: a fast, unarmed pickup, so it carries an M2 Browning on a pintle in the bed
-  pickup: {
-    model: 'hilux', scale: 1, half: [1.0, 0.95, 2.62], offZ: 0,
-    maxFwd: 23, maxRev: 7, accel: 9.5, brake: 21, coast: 2.4, wheelbase: 3.08, maxLock: 34 * DEG, skid: 0,
-    driver: [0.4, 1.5, 0.3], gunner: [0, 2.55, -2.05], mount: [0, 0.98, -1.15],
-    yawLimit: Math.PI, pitchMin: -12 * DEG, pitchMax: 55 * DEG,
-  },
-};
+export const SPECS = VEHICLES;
 
-/** Each vehicle type's own engine note, and its start-up. */
+/** Each engine its own note, and its start-up. */
 const ENGINE = {
-  truck: { loop: 'engine', start: 'ignite_diesel', startTime: 1.5 },
+  diesel: { loop: 'engine', start: 'ignite_diesel', startTime: 1.5 },
   tank: { loop: 'tank_engine', start: 'ignite_tank', startTime: 2.3 },
-  pickup: { loop: 'engine_petrol', start: 'ignite_petrol', startTime: 1.15 },
+  petrol: { loop: 'engine_petrol', start: 'ignite_petrol', startTime: 1.15 },
+  heavy: { loop: 'engine_heavy', start: 'ignite_heavy', startTime: 2.0 },
+  armored: { loop: 'engine_armored', start: 'ignite_armored', startTime: 1.6 },
 } as const;
 
 export interface VehicleState { x: number; z: number; yaw: number; speed: number; steer: number }
@@ -68,6 +40,7 @@ let nextId = 1;
 export class DriveVehicle {
   readonly id: number;
   readonly kind: VehicleKind;
+  readonly cls: VehicleClass;
   readonly spec: Spec;
   readonly object = new THREE.Group();
   x = 0; z = 0; yaw = 0; speed = 0; steer = 0;
@@ -118,16 +91,18 @@ export class DriveVehicle {
     this.id = nextId++;
     this.kind = kind;
     const S = (this.spec = SPECS[kind]);
+    this.cls = S.cls;
     const { R, world } = phys;
     this.vis = glbVisual(S.model, S.scale, 'base', shadows, 0.12);
     if (this.vis) {
       this.object.add(this.vis.root);
-      if (kind === 'truck') this.rigTruck(this.vis); else if (kind === 'pickup') this.rigPickup(this.vis, shadows); else this.rigTank(this.vis);
+      if (kind === 'truck') this.rigTruck(this.vis); else if (kind === 'pickup') this.rigPickup(this.vis, shadows); else if (kind === 'tank') this.rigTank(this.vis);
+      else this.rigGeneric(this.vis, shadows);
     } else {
       const m = new THREE.Mesh(new THREE.BoxGeometry(S.half[0] * 2, S.half[1] * 2, S.half[2] * 2), new THREE.MeshStandardMaterial({ color: 0x3d4a33, roughness: 0.8 }));
       m.position.set(0, S.half[1] + 0.2, S.offZ); this.object.add(m);
     }
-    this.object.name = kind === 'truck' ? 'vehicle_toyota' : kind === 'pickup' ? 'vehicle_hilux' : 'vehicle_tank';
+    this.object.name = kind === 'truck' ? 'vehicle_toyota' : kind === 'pickup' ? 'vehicle_hilux' : kind === 'tank' ? 'vehicle_tank' : `vehicle_${kind}`;
     this.body = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(x, 0, z));
     this.col = world.createCollider(R.ColliderDesc.cuboid(S.half[0], S.half[1], S.half[2]).setTranslation(0, S.half[1] + 0.25, S.offZ).setCollisionGroups(groups(GROUP_WORLD)).setFriction(0.5), this.body);
     phys.worldColliders.set(this.col.handle, { data: null, mat: 'metal', collider: this.col });
@@ -220,6 +195,69 @@ export class DriveVehicle {
     sw.position.set(this.spec.driver[0], 1.12, 0.78);
     sw.rotation.x = -0.6;
     v.root.add(sw);
+  }
+
+  /**
+   * Phase 2 vehicles: wheels wheel_<axle><l|r> (front axles on steering knuckles), a turret and
+   * barrel (tanks), the model's own weapon station (Spartan) or an M2 on a pintle, missile pods.
+   */
+  private rigGeneric(v: GlbVisual, shadows: boolean): void {
+    const S = this.spec;
+    this.bodyNode = null;
+    v.root.traverse(o => {
+      const m = /^wheel_(\d)([lr])$/.exec(o.name);
+      if (!m) return;
+      if (+m[1] < (S.steerAxles ?? 1) && S.skid === 0) {
+        const knuckle = new THREE.Group(); knuckle.name = `steer_${m[1]}${m[2].toUpperCase()}`;
+        knuckle.position.copy(o.position);
+        this.knuckles.push(knuckle);
+        (o as THREE.Object3D & { _k?: THREE.Group })._k = knuckle;
+      }
+      this.wheels.push(o);
+    });
+    for (const w of this.wheels) {
+      const k = (w as THREE.Object3D & { _k?: THREE.Group })._k;
+      if (!k) continue;
+      w.parent!.add(k); k.add(w); w.position.set(0, 0, 0);
+    }
+    this.wheelR = S.wheelR ?? 0.45;
+    const D = this.dushka;
+    if (S.cls === 'tank') {
+      this.turret = v.part('turret') ?? null;
+      this.barrel = v.part('barrel') ?? null;
+      if (this.turret && this.barrel && this.barrel.parent !== this.turret) this.turret.attach(this.barrel);
+      if (this.barrel) this.barrelRest.copy(this.barrel.position);
+      this.cannonMuzzle.position.set(...(S.muzzle ?? [0, 0, 4]));
+      (this.barrel ?? this.turret ?? v.root).add(this.cannonMuzzle);
+      D.muzzle.position.set(...(S.coax ?? [0.5, 0.4, 2]));
+      (this.turret ?? v.root).add(D.muzzle);
+      return;
+    }
+    if (S.rws) {
+      // the model's remote weapon station turns; its gun is the M2 (rounds leave from its muzzle)
+      const t = v.part('turret');
+      if (t) { D.yaw = t as THREE.Group; D.pitch = new THREE.Group(); t.add(D.pitch); }
+      D.muzzle.position.set(0.05, 0.42, 1.55);
+      D.pitch.add(D.muzzle);
+    } else {
+      const rig = buildM2(shadows, false, S.m2Post ?? 0.8);
+      rig.root.position.set(S.mount[0], S.mount[1], S.mount[2]);
+      v.root.add(rig.root);
+      D.yaw = rig.yaw; D.pitch = rig.pitch;
+      D.muzzle.position.copy(rig.muzzle.position);
+      rig.muzzle.parent!.add(D.muzzle);
+      this.m2Gun = rig.gun;
+    }
+    if (S.cls === 'truck') {
+      const lp = new THREE.Group(); lp.name = 'launcher'; v.root.add(lp); this.launcher = lp;
+      for (const p of S.pods ?? []) { const m = new THREE.Object3D(); m.position.set(p[0], p[1], p[2] + 1.2); lp.add(m); this.rocketPods.push(m); }
+    }
+    if (S.steeringWheel) {
+      const [x, y, z, tilt] = S.steeringWheel;
+      const sw = (this.steeringWheel = buildSteeringWheel());
+      sw.position.set(x, y, z); sw.rotation.x = tilt;
+      v.root.add(sw);
+    }
   }
 
   get state(): VehicleState { return { x: this.x, z: this.z, yaw: this.yaw, speed: this.speed, steer: this.steer }; }
@@ -360,7 +398,7 @@ export class DriveVehicle {
     if (this.bodyNode) {
       this.bodyNode.rotation.set(this.pitchS, 0, this.rollS);
       this.bodyNode.position.y = this.bounce;
-    } else if (this.kind === 'pickup' && this.vis) {
+    } else if (this.vis && (this.kind === 'pickup' || this.kind !== 'truck' && this.kind !== 'tank')) {
       this.vis.root.rotation.set(this.pitchS * 0.6, 0, this.rollS * 0.8);
       this.vis.root.position.y = this.bounce * 0.7;
     }
@@ -373,10 +411,11 @@ export class DriveVehicle {
     // mounted weapons follow the gunner's aim
     const D = this.dushka;
     D.recoil = Math.max(0, D.recoil - dt * 9);
-    if (this.kind === 'pickup') {
+    if (this.cls === 'pickup' || this.cls === 'truck' && this.kind !== 'truck') {
       D.yaw.rotation.y = this.aimYaw;
       D.pitch.rotation.x = -this.aimPitch;
       if (this.m2Gun) this.m2Gun.position.z = -D.recoil * 0.07;
+      if (this.launcher) { let d = this.aimYaw - this.launcherYaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; this.launcherYaw += THREE.MathUtils.clamp(d, -dt * 1.6, dt * 1.6); }
     } else if (this.kind === 'truck') {
       D.yaw.rotation.y = this.aimYaw;
       D.pitch.rotation.x = -this.aimPitch;
@@ -392,7 +431,7 @@ export class DriveVehicle {
     // engine: idle rumble, revs with speed (tracks clatter on the tank)
     // engine: each type its own note; getting in starts it (starter, then it catches), and only
     // then does the vehicle move
-    const E = ENGINE[this.kind];
+    const E = ENGINE[S.engine];
     const occupied = this.driver !== null;
     if (occupied && !this.engine && !this.cranking) {
       this.cranking = true;
@@ -404,8 +443,8 @@ export class DriveVehicle {
       if (this.starting <= 0 || !occupied) {
         this.cranking = false;
         if (occupied) {
-          this.engine = this.audio.loop(E.loop, 'world', this.kind === 'tank' ? 0.6 : 0.55);
-          if (this.kind === 'tank') this.tracks = this.audio.loop('tank_tracks', 'world', 0.0);
+          this.engine = this.audio.loop(E.loop, 'world', this.cls === 'tank' ? 0.6 : 0.55);
+          if (S.skid > 0) this.tracks = this.audio.loop('tank_tracks', 'world', 0.0);
         }
       }
     }
@@ -430,11 +469,13 @@ export class DriveVehicle {
       this.camInit = false;
       return;
     }
+    const S = this.spec;
     if (mode === 'gunner') {
       const a = this.yaw + this.aimYaw, cp = Math.cos(this.aimPitch);
       const dx = Math.sin(a) * cp, dy = Math.sin(this.aimPitch), dz = Math.cos(a) * cp;
       const m = this.toWorld(this.spec.mount, cam.position);
-      const back = this.kind === 'tank' ? 7.5 : 1.25, up = this.kind === 'tank' ? 2.8 : 0.72;
+      const big = this.cls === 'tank';
+      const back = big ? (S.cam ? S.cam[0] * 0.58 : 7.5) : this.spec.rws ? 2.2 : 1.25, up = big ? 2.8 : this.spec.rws ? 1.0 : 0.72;
       m.x -= dx * back; m.z -= dz * back; m.y += up - dy * back * 0.5;
       cam.lookAt(m.x + dx * 40, m.y + dy * 40, m.z + dz * 40);
       this.camInit = false;
@@ -444,8 +485,8 @@ export class DriveVehicle {
       // driver with nobody on the gun: the chase camera swings with the turret (aim = crosshair)
       const a = this.yaw + this.aimYaw, cp = Math.cos(this.aimPitch);
       const dx = Math.sin(a) * cp, dy = Math.sin(this.aimPitch), dz = Math.cos(a) * cp;
-      const tank = this.kind === 'tank';
-      const back = tank ? 13 : 9, up = tank ? 5.2 : 3.6;
+      const tank = this.cls === 'tank';
+      const back = S.cam ? S.cam[0] + 0.5 : tank ? 13 : 9, up = S.cam ? S.cam[1] - 0.6 : tank ? 5.2 : 3.6;
       const tx = this.x - Math.sin(a) * back, ty = up - dy * back * 0.45, tz = this.z - Math.cos(a) * back;
       const m = this.toWorld(this.spec.mount, this.camScratch);
       const lx = m.x + dx * 80, ly = m.y + dy * 80, lz = m.z + dz * 80;
@@ -457,9 +498,9 @@ export class DriveVehicle {
       cam.lookAt(this.camLook);
       return;
     }
-    const tank = this.kind === 'tank';
-    const back = (tank ? 12 : 8.5) + Math.abs(this.speed) * 0.12;
-    const tx = this.x - fx * back, ty = tank ? 6 : 4.2, tz = this.z - fz * back;
+    const tank = this.cls === 'tank';
+    const back = (S.cam ? S.cam[0] : tank ? 12 : 8.5) + Math.abs(this.speed) * 0.12;
+    const tx = this.x - fx * back, ty = S.cam ? S.cam[1] : tank ? 6 : 4.2, tz = this.z - fz * back;
     const lx = this.x + fx * 6, ly = 1.6, lz = this.z + fz * 6;
     if (!this.camInit) { this.camPos.set(tx, ty, tz); this.camLook.set(lx, ly, lz); this.camInit = true; }
     const k = 1 - Math.exp(-dt * 5);

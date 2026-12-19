@@ -1,0 +1,1 @@
+{"src": "/mnt/user-data/uploads/free_fire_old_hangar_3d_model.glb", "size": 160, "tris": 60000, "texSize": 256, "out": "out/p2/ffvillage.glb", "name": "ffvillage", "dropRest": true, "parts": [{"name": "village", "box": [[-12, -50, -62], [54, 200, 10]]}], "dropMaterials": ["others_props_01.092_1"]}

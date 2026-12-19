@@ -62,7 +62,8 @@ import { qrCanvas, Scanner } from './net/qr';
 import { Coop } from './net/coop';
 import { OnlineRoom, parseRoom, probeRelay, relaySpecs, shareUrl, signalLog, type OnlineStatus } from './net/online';
 import { ChatPanel, LobbyScreen, OnlineScreen, onlineError } from './ui/online-ui';
-import { buildExpanse, openKestrelGates, openNileGates, EXPANSE_HALF, type Expanse } from './world/expanse';
+import { buildExpanse, openKestrelGates, openNileGates, EXPANSE_HALF, TOWER_FLOOR, type Expanse } from './world/expanse';
+import { Outposts } from './world/outposts';
 import { MotorPool } from './game/motor-pool';
 import { BotTeammate } from './game/bot';
 import { HudEditor } from './ui/hud-editor';
@@ -505,6 +506,7 @@ async function boot(): Promise<void> {
     if (calm) motorPool.home();
     if (online) {
       armory.reset();
+      outposts.reset();
       // the host (or a solo player) runs the roaming armour; the guest gets puppets
       if (m !== 'client') armorSquad.start(calm); else armorSquad.stop();
     }
@@ -758,12 +760,12 @@ async function boot(): Promise<void> {
     requestImmersive(touchMode); audio.unlock();
     startMission('solo');
     serverCheck = null;
-    showPractice([t('practice.checking'), t('practice.vehicles'), t('practice.armory')], null, 60000);
+    showPractice([t('practice.checking'), t('practice.vehicles'), t('practice.armory'), t('practice.warehouses')], null, 60000);
     // every relay on its own, at once: the same check the room uses
     void Promise.all(relaySpecs().map(sp => probeRelay(sp.name))).then(rs => {
       serverCheck = { ok: rs.filter(r => r.ok).length, n: rs.length, relays: rs };
       if (!practice || mode !== 'solo') return;
-      showPractice([serverCheck.ok ? tf('practice.ok', { ok: serverCheck.ok, n: serverCheck.n }) : t('practice.bad'), t('practice.vehicles'), t('practice.armory'), t('practice.armor')], serverCheck.ok > 0, 15000);
+      showPractice([serverCheck.ok ? tf('practice.ok', { ok: serverCheck.ok, n: serverCheck.n }) : t('practice.bad'), t('practice.vehicles'), t('practice.armory'), t('practice.warehouses'), t('practice.armor')], serverCheck.ok > 0, 15000);
     });
   };
   onlineScreen.onScan = () => {
@@ -803,6 +805,45 @@ async function boot(): Promise<void> {
   scene.add(armory.root);
   armory.onChange = (hp, broken) => { if (mode === 'host') coop?.link.send('door', Math.round(hp * 1000) / 1000, broken ? 1 : 0); };
   armory.onNetHit = amount => coop?.link.send('doorhit', Math.round(amount * 10) / 10);
+  // phase 2: the warehouses, districts, parked jets and helicopters (models parsed on first use)
+  const outposts = new Outposts(ctx);
+  scene.add(outposts.root);
+  let whSpawned = false;
+  const wireDoors = () => outposts.warehouses.forEach((w, i) => {
+    w.onChange = (hp, broken) => { if (mode === 'host') coop?.link.send('whd', i, Math.round(hp * 1000) / 1000, broken ? 1 : 0); };
+    w.onNetHit = amount => coop?.link.send('whh', i, Math.round(amount * 10) / 10);
+  });
+  /** Online map opened: build the outposts (first time), park the warehouse vehicles, fit the new guns. */
+  const openOutposts = () => {
+    outposts.setActive(true);
+    void outposts.load().then(() => {
+      wireDoors();
+      vm.refreshGlbSlots();
+      if (onlineOn && !whSpawned) { for (const p of outposts.parking()) motorPool.spawn(p.kind, p.x, p.z, p.yaw); whSpawned = true; }
+    });
+  };
+  let supplyCd = 0;
+  /** E at a pickup in an open warehouse: the M249, the RPG-7, or a full resupply. */
+  const warehouseTake = (): boolean => {
+    if (!outposts.built || player.riding || health.dead || health.downed || !input.wasPressed('interact')) return false;
+    const what = outposts.pickupAt(player.x, player.z);
+    if (!what) return false;
+    if (what === 'lmg') { arsenal.unlockLmg(); stageHud.showBanner('M249 SAW', t('wh.gotLmg'), '', 3); }
+    else if (what === 'rpg') { if (bazookaFull()) { hud.alert('alert.bazookaFull'); return true; } arsenal.unlockBazooka(BAZOOKA.rockets); stageHud.showBanner('RPG-7', t('armory.got'), '', 3); }
+    else {
+      if (supplyCd > performance.now()) { hud.alert('wh.supplyWait'); return true; }
+      supplyCd = performance.now() + 15000;
+      for (const w of ['carbine', 'shotgun', 'skylance'] as const) arsenal.ammo[w] = { mag: WEAPONS[w].magazine, reserve: WEAPONS[w].reserve };
+      if (arsenal.lmgUnlocked) arsenal.ammo.lmg = { mag: WEAPONS.lmg.magazine, reserve: WEAPONS.lmg.reserve };
+      if (arsenal.bazookaUnlocked) arsenal.ammo.bazooka = { mag: 1, reserve: BAZOOKA.rockets - 1 };
+      arsenal.grenades = arsenal.grenadeMax;
+      health.heal(100, 100);
+      stageHud.showBanner(t('wh.supply'), t('wh.gotSupply'), '', 3);
+    }
+    audio.play('pickup', 'ui', 0.9);
+    { const a = arsenal.ammo[arsenal.current]; hud.setAmmo(WEAPONS[arsenal.current].name, a.mag, a.reserve, arsenal.grenades); }
+    return true;
+  };
   const bazookaFull = () => arsenal.bazookaUnlocked && arsenal.ammo.bazooka.mag + arsenal.ammo.bazooka.reserve >= BAZOOKA.rockets;
   /** E near the open armory's crate: the bazooka (topped up to 218 rockets). */
   const armoryTake = (): boolean => {
@@ -822,7 +863,7 @@ async function boot(): Promise<void> {
     if (empsBuilt) return;
     empsBuilt = true;
     // the solo truck parks on KESTREL's centre line, just inside the east gate
-    emps.add([...gateSites(ctx, layout.spawnGates, 'kestrel', [{ x: 48.5, z: 0, r: 5.5 }]), ...kestrelPoints(), ...gateSites(ctx, layout2.spawnGates, 'nile'), ...towerSites(EXPANSE_HALF - 16, 173, 12)]);
+    emps.add([...gateSites(ctx, layout.spawnGates, 'kestrel', [{ x: 48.5, z: 0, r: 5.5 }]), ...kestrelPoints(), ...gateSites(ctx, layout2.spawnGates, 'nile'), ...towerSites(EXPANSE_HALF - 16, 173, TOWER_FLOOR - 2.65)]);
   };
   emps.onSend = (i, y, p, m) => coop?.link.send('emp', i, y, p, m);
   let empGroups = '';
@@ -867,6 +908,7 @@ async function boot(): Promise<void> {
   motorPool.weapons.onBlast = (x, y, z, r, d, sc) => coop?.link.send('vblast', +x.toFixed(2), +y.toFixed(2), +z.toFixed(2), r, d, sc);
   const applyOnline = (on: boolean) => {
     armory.setActive(on);
+    if (on) openOutposts(); else { outposts.setActive(false); whSpawned = false; }
     if (!on) armorSquad.stop();
     if (on) {
       if (!expanse) { expanse = buildExpanse(shadows); scene.add(expanse.root); }
@@ -945,13 +987,15 @@ async function boot(): Promise<void> {
       html = `<div class="veh-line"><b>M2 BROWNING</b><span dir="ltr">.50 BMG</span></div>${touchMode ? '' : `<div class="veh-help">${t('m2.help')}</div>`}`;
       vehHud.classList.toggle('gun', true);
     } else if (st) {
-      const name = t(st.kind === 'tank' ? 'veh.tank' : st.kind === 'pickup' ? 'veh.pickup' : 'veh.truck'), seat = t(st.seat === 'driver' ? 'veh.driver' : 'veh.gunner');
-      const ammo = st.kind === 'tank' ? t('veh.cannon') : st.kind === 'pickup' ? 'M2 .50' : st.reload > 0 ? `${t('veh.reload')} ${st.reload.toFixed(1)}s` : `${t('veh.rockets')} ${st.rockets}/8`;
-      const help = touchMode ? '' : `<div class="veh-help">${t(st.seat === 'driver' ? 'veh.help.driver' : st.kind === 'tank' ? 'veh.help.tank' : st.kind === 'pickup' ? 'veh.help.pickup' : 'veh.help.gunner')}</div>`;
+      const name = t(`veh.name.${st.kind}`), seat = t(st.seat === 'driver' ? 'veh.driver' : 'veh.gunner');
+      const ammo = st.cls === 'tank' ? t('veh.cannon') : st.cls === 'pickup' ? 'M2 .50' : st.reload > 0 ? `${t('veh.reload')} ${st.reload.toFixed(1)}s` : `${t('veh.rockets')} ${st.rockets}/8`;
+      const help = touchMode ? '' : `<div class="veh-help">${t(st.seat === 'driver' ? 'veh.help.driver' : st.cls === 'tank' ? 'veh.help.tank' : st.cls === 'pickup' ? 'veh.help.pickup' : 'veh.help.gunner')}</div>`;
       html = `<div class="veh-line"><b>${name}</b><span>${seat}</span><span dir="ltr">${Math.round(st.speed)} km/h</span>${st.seat === 'passenger' ? `<span>${ammo}</span>` : ''}</div>${help}`;
       vehHud.classList.toggle('gun', st.seat === 'passenger');
     } else if (motorPool.canEnter(player.x, player.z) && !health.dead) html = `<div class="veh-hint">${t(touchMode ? 'veh.enterTouch' : 'veh.enter')}</div>`;
     else if (!player.riding && !health.dead && emps.nearest(player.x, player.y, player.z)) html = `<div class="veh-hint">${t(touchMode ? 'm2.manTouch' : 'm2.man')}</div>`;
+    else if (!player.riding && !health.dead && outposts.pickupAt(player.x, player.z)) { const w = outposts.pickupAt(player.x, player.z)!; html = `<div class="veh-hint">${t(touchMode ? `wh.takeTouch.${w}` : `wh.take.${w}`)}</div>`; }
+    else if (!player.riding && !health.dead && outposts.warehouses.some(w => !w.broken && Math.hypot(player.x - w.doorX, player.z - w.doorZ) < 18)) { const w = outposts.warehouses.find(q => !q.broken && Math.hypot(player.x - q.doorX, player.z - q.doorZ) < 18)!; html = `<div class="veh-hint">${t('wh.door')} · ${Math.round(w.hpFrac * 100)}%</div>`; }
     else if (!player.riding && !health.dead && armory.canTake(player.x, player.z) && !bazookaFull()) html = `<div class="veh-hint">${t(touchMode ? 'armory.takeTouch' : 'armory.take')}</div>`;
     else if (!player.riding && !health.dead && armory.root.visible && !armory.broken && Math.hypot(player.x - 122, player.z - 33) < 14) html = `<div class="veh-hint">${t('armory.door')} · ${Math.round(armory.hpFrac * 100)}%</div>`;
     if (html !== vehHudText) { vehHudText = html; vehHud.innerHTML = html; }
@@ -975,6 +1019,8 @@ async function boot(): Promise<void> {
       // the armory door: the host owns its health
       case 'doorhit': { if (coop?.isHost && !armory.broken) armory.hurt(Number(a[0]) || 0, 0, 1); break; }
       case 'door': { if (!coop?.isHost) armory.setNet(Number(a[0]), !!a[1]); break; }
+      case 'whh': { const w = outposts.warehouses[Number(a[0])]; if (coop?.isHost && w && !w.broken) w.hurt(Number(a[1]) || 0); break; }
+      case 'whd': { const w = outposts.warehouses[Number(a[0])]; if (!coop?.isHost && w) w.setNet(Number(a[1]), !!a[2]); break; }
       case 'emp': { const [i, y, p, m] = a as number[]; emps.remote(i, y, p, !!m); break; }
       case 'vfire': { const e = (a[0] as FireEvent).slice() as FireEvent; e[0] = vId(e[0]); if (e[0] >= 0) motorPool.remoteFire(e); break; }
     }
@@ -1211,7 +1257,7 @@ async function boot(): Promise<void> {
           else if (director.wave < 10) director.begin(director.wave + 1);
         }
         const onGun = emps.mine ? empTick() : false;
-        if (!onGun && !poolTick(dt) && !armoryTake() && !empTick()) driveTick(dt);
+        if (!onGun && !poolTick(dt) && !armoryTake() && !warehouseTake() && !empTick()) driveTick(dt);
         // which bases' guns are live: KESTREL's always, NILE's when it is drawn, the towers online
         const grp = `${world.root.visible ? 1 : 0}${world2.root.visible ? 1 : 0}${onlineOn ? 1 : 0}`;
         if (grp !== empGroups) { empGroups = grp; emps.setGroup('kestrel', world.root.visible); emps.setGroup('nile', world2.root.visible); emps.setGroup('expanse', onlineOn); }
@@ -1223,6 +1269,9 @@ async function boot(): Promise<void> {
         emps.tick(dt, !!emps.mine && input.isDown('fire') && !health.dead && !health.downed && !pausedOverlayOnly, camera.position.x, camera.position.z);
         if (started && !ended && onlineOn && mode !== 'client') armorSquad.update(dt);
         armory.update(dt);
+        outposts.update(dt);
+        // parked vehicles far from the camera are not drawn (each is several draw calls)
+        for (const v of motorPool.vehicles) v.object.visible = v.driver !== null || v.passenger !== null || Math.hypot(v.x - camera.position.x, v.z - camera.position.z) < 320;
         if (started && !ended) bot.update(dt, player.x, player.y, player.z, player.yaw, player.riding);
         heat.update(dt);
         // co-op: both players down = mission failed (host decides)
@@ -1262,7 +1311,7 @@ async function boot(): Promise<void> {
       try {
         coop?.update(frameDt);
         drive.render(frameDt, player.x, player.z, touchMode ? t('drive.promptTouch') : t('drive.prompt'));
-        touch.setInteract(drive.canEnter(player.x, player.z) || motorPool.canEnter(player.x, player.z) || (!player.riding && armory.canTake(player.x, player.z) && !bazookaFull()) || (!player.riding && !!emps.nearest(player.x, player.y, player.z)));
+        touch.setInteract(drive.canEnter(player.x, player.z) || motorPool.canEnter(player.x, player.z) || (!player.riding && armory.canTake(player.x, player.z) && !bazookaFull()) || (!player.riding && !!outposts.pickupAt(player.x, player.z)) || (!player.riding && !!emps.nearest(player.x, player.y, player.z)));
         vehicleHud();
         enemies.render(frameDt);
         bot.render(frameDt);
@@ -1435,7 +1484,7 @@ async function boot(): Promise<void> {
         armor: {
           state: () => ({
             active: armorSquad.active, passive: armorSquad.passive, destroyed: armorSquad.destroyed,
-            units: enemies.enemies.filter((e): e is Armor => e instanceof Armor).map(e => ({ id: e.netId, kind: e.kind, x: Math.round(e.x), z: Math.round(e.z), alive: e.alive, hp: +e.hpFrac.toFixed(3), engaged: e.engaged, gunYaw: +e.gunYaw.toFixed(3), gunPitch: +e.gunPitch.toFixed(3), heading: +e.heading.toFixed(3), shots: e.shotsFired, puppet: e.puppet, passive: e.passive, dist: Math.round(e.dist) })),
+            units: enemies.enemies.filter((e): e is Armor => e instanceof Armor).map(e => ({ id: e.netId, kind: e.kind, variant: e.variant, x: Math.round(e.x), z: Math.round(e.z), alive: e.alive, hp: +e.hpFrac.toFixed(3), engaged: e.engaged, gunYaw: +e.gunYaw.toFixed(3), gunPitch: +e.gunPitch.toFixed(3), heading: +e.heading.toFixed(3), shots: e.shotsFired, puppet: e.puppet, passive: e.passive, dist: Math.round(e.dist) })),
           }),
           /** An enemy vehicle `dist` m in front of the player, facing them (`hold`: stands still, holds fire). */
           spawn: (kind: 'tank' | 'truck', dist: number, hold = false) => {
@@ -1446,8 +1495,8 @@ async function boot(): Promise<void> {
             enemies.add(u);
             return u.netId;
           },
-          spawnAt: (kind: 'tank' | 'truck', x: number, z: number, hold = false) => {
-            const u = new Armor(enemies, kind, x, z, Math.atan2(player.x - x, player.z - z));
+          spawnAt: (kind: 'tank' | 'truck', x: number, z: number, hold = false, variant = 0) => {
+            const u = new Armor(enemies, kind, x, z, Math.atan2(player.x - x, player.z - z), variant);
             u.passive = false; u.hold = hold;
             enemies.add(u);
             return u.netId;
@@ -1464,7 +1513,7 @@ async function boot(): Promise<void> {
           /** The seated player's guns onto an enemy vehicle (gunner or crew driver). */
           gunAt: (id: number) => {
             const v = motorPool.myVehicle, e = enemies.enemies.find(q => q.netId === id); if (!v || !e) return null;
-            const m = (v.kind === 'tank' ? v.cannonMuzzle : v.dushka.muzzle).getWorldPosition(new THREE.Vector3());
+            const m = (v.cls === 'tank' ? v.cannonMuzzle : v.dushka.muzzle).getWorldPosition(new THREE.Vector3());
             const dx = e.x - m.x, dz = e.z - m.z, dy = 1.4 - m.y;
             let want = Math.atan2(dx, dz) - v.yaw - v.aimYaw; while (want > Math.PI) want -= Math.PI * 2; while (want < -Math.PI) want += Math.PI * 2;
             motorPool.look(want, Math.atan2(dy, Math.hypot(dx, dz)) - v.aimPitch);
@@ -1501,8 +1550,36 @@ async function boot(): Promise<void> {
           'AK-47': 'carbine', Shotgun: 'shotgun', 'Skylance AA': 'missile', 'RPG-7 bazooka': 'rpg_launch', Grenade: 'grenade_blast',
           'Dushka (technical)': 'dushka', 'Rocket pods': 'rocket_whistle', 'Tank cannon': 'tank_fire', 'Tank coax 7.62': 'coax',
           'M2 Browning .50': 'm2', 'Teammate M4': 'bot_rifle', 'Enemy rifle': 'enemy_rifle', 'Enemy LMG': 'lmg', 'Enemy shotgun': 'enemy_shotgun',
-          'Helicopter 30 mm': 'chaingun',
+          'Helicopter 30 mm': 'chaingun', 'M249 SAW': 'm249',
         }),
+        outposts: {
+          ready: () => outposts.built,
+          stats: () => ({ ...outposts.stats(), vehicles: motorPool.vehicles.map(v => v.kind), visible: outposts.root.visible }),
+          doors: () => outposts.warehouses.map(w => ({ id: w.def.id, broken: w.broken, hp: +w.hpFrac.toFixed(3), hits: w.hits, x: +w.doorX.toFixed(1), z: +w.doorZ.toFixed(1) })),
+          /** 14 m in front of a warehouse door, looking at it. */
+          toDoor: (id: string, dist = 14) => {
+            const w = outposts.warehouses.find(q => q.def.id === id); if (!w) return false;
+            const dx = w.doorX - w.def.x, dz = w.doorZ - w.def.z, l = Math.hypot(dx, dz);
+            const px = w.doorX + dx / l * dist, pz = w.doorZ + dz / l * dist;
+            player.teleport(px, 0.05, pz, Math.atan2(-(w.doorX - px), -(w.doorZ - pz)));
+            player.pitch = Math.atan2(2.5 - (0.05 + player.eye), dist);
+            return true;
+          },
+          hit: (id: string, amount: number) => { const w = outposts.warehouses.find(q => q.def.id === id); if (!w) return -1; w.hurt(amount); return w.hpFrac; },
+          toPickup: (what: 'lmg' | 'rpg' | 'supply') => { const [x, z] = outposts.pickupSpot(what); player.teleport(x, 0.05, z, 0); player.pitch = 0; return outposts.pickupAt(player.x, player.z); },
+          inside: () => outposts.warehouses.filter(w => w.inside(player.x, player.z)).map(w => w.def.id),
+          /** A fixed camera for screenshots: the player hangs at (x, y, z) looking at (tx, ty, tz); land() ends it. */
+          hover: (x: number, y: number, z: number, tx: number, ty: number, tz: number) => {
+            player.ride(x, y - player.eye, z);
+            const dx = tx - x, dy = ty - y, dz = tz - z;
+            player.yaw = Math.atan2(-dx, -dz); player.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+            return true;
+          },
+          land: () => { if (player.riding) player.unride(player.x, player.z); return true; },
+          weapon: () => ({ current: arsenal.current, state: arsenal.state, lmg: arsenal.lmgUnlocked, ammo: { ...arsenal.ammo[arsenal.current] }, glb: (vm as unknown as { slots: Map<string, { root: THREE.Object3D }> }).slots.get(arsenal.current)?.root.userData.glb ?? null }),
+          /** Every warehouse vehicle: kind, class, where it is parked, its rig. */
+          vehicles: () => motorPool.vehicles.map((v, i) => ({ i, kind: v.kind, cls: v.cls, x: +v.x.toFixed(1), z: +v.z.toFixed(1), wheels: (v.rigState() as { wheels: string[] }).wheels.length, knuckles: (v.rigState() as { knuckles: string[] }).knuckles.length, turret: (v.rigState() as { nodes: { parts: { turret: boolean } } }).nodes.parts.turret, glb: !!v.object.getObjectByName('body') })),
+        },
         /** How often each sound has played (every weapon has its own). */
         sounds: () => Object.fromEntries(audio.counts),
         armory: {

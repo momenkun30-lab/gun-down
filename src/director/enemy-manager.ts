@@ -73,14 +73,14 @@ export class EnemyManager implements EnemyHost, BossHost {
     return made;
   }
 
-  makeGround(type: EnemyType, x: number, z: number): Enemy {
+  makeGround(type: EnemyType, x: number, z: number, variant = 0): Enemy {
     switch (type) {
       case 'pinwheel': return new Pinwheel(this, x, z);
       case 'bulwark': return new Bulwark(this, x, z);
       case 'lobber': return new Lobber(this, x, z);
       case 'tank': return new Tank(this, x, z);
-      case 'atank': return new Armor(this, 'tank', x, z);
-      case 'atruck': return new Armor(this, 'truck', x, z);
+      case 'atank': return new Armor(this, 'tank', x, z, 0, variant);
+      case 'atruck': return new Armor(this, 'truck', x, z, 0, variant);
       default: return new Soldier(this, type as 'trooper' | 'rusher' | 'gunner', x, z);
     }
   }

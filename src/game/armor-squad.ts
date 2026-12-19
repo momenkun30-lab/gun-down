@@ -23,6 +23,8 @@ export class ArmorSquad {
   passive = false;
   /** Vehicles destroyed this mission (tests / HUD). */
   destroyed = 0;
+  /** Each new unit drives the next model in the list (tank: PzH / Challenger / ARX; technical: Toyota / LC79 / Hilux). */
+  private variantSeq = 0;
 
   constructor(private enemies: EnemyManager) {}
 
@@ -69,7 +71,7 @@ export class ArmorSquad {
 
   private spawn(s: Slot): void {
     const [x, z] = this.clearSpot(s.x, s.z);
-    const u = new Armor(this.enemies, s.kind, x, z, s.h);
+    const u = new Armor(this.enemies, s.kind, x, z, s.h, this.variantSeq++);
     u.passive = this.passive;
     this.enemies.add(u);
     s.unit = u;

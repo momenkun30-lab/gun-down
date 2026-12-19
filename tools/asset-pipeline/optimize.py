@@ -59,7 +59,9 @@ total = sum(sum(len(q[3]) for q in v) for v in groups.values()) // 3
 target = cfg['tris']
 SIMP = '/home/claude/tools3d/simp'
 parts = {}  # part -> mat -> (V, I)
+drop_m = set(cfg.get('dropMaterials', []))
 for mi, lst in groups.items():
+    if mi >= 0 and J['materials'][mi].get('name') in drop_m: continue
     P = np.concatenate([xf(q[0]) for q in lst]); N = np.concatenate([xn(q[1]) for q in lst]); U = np.concatenate([q[2] for q in lst])
     base = 0; I = []
     for q in lst: I.append(q[3] + base); base += len(q[0])
@@ -172,6 +174,7 @@ G['meshes'] = []; G['nodes'] = [{'name': cfg.get('name', 'model'), 'children': [
 pivots = {p['name']: p.get('pivot') for p in cfg.get('parts', [])}
 tris_out = 0
 for part, mats in parts.items():
+    if part.startswith('drop') or (part == 'body' and cfg.get('dropRest')): continue
     pv = np.array(pivots.get(part) or [0, 0, 0], dtype=np.float32)
     prims = []
     for mi, (V, I) in mats.items():

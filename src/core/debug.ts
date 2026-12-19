@@ -224,6 +224,7 @@ export function installDebug(ctx: DebugContext, uiRoot: HTMLElement): void {
     get m2() { return ctx.game.m2; },
     get sounds() { return ctx.game.sounds; },
     get weaponSounds() { return ctx.game.weaponSounds; },
+    get outposts() { return ctx.game.outposts; },
     get gates() { return ctx.game.gates; },
     /** Soundtrack state and volume. */
     music() { return ctx.game.music(); },

@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import type { CombatCtx } from '../combat/context';
 import { GROUP_ENEMY, GROUP_WORLD, type RayHit } from '../world/physics';
-import { buildM2, sandbagRing, type M2Rig } from './m2';
+import { buildM2, buildM63, sandbagRing, type M2Rig } from './m2';
 
 export type EmpGroup = 'kestrel' | 'nile' | 'expanse';
 export interface EmpSite {
@@ -58,7 +58,8 @@ export class Emplacements {
   /** Adds positions (once the models are loaded, so the M2 model is used). */
   add(sites: EmpSite[]): void {
     for (const s of sites) {
-      const rig = buildM2(this.shadows, true);
+      // gates on the ground: the M63 pedestal mount (standing gunner); roofs and towers: the tripod
+      const rig = (s.sandbags && s.y < 0.5 ? buildM63(this.shadows) : null) ?? buildM2(this.shadows, true);
       rig.root.position.set(s.x, s.y, s.z);
       rig.root.rotation.y = s.yaw;
       if (s.sandbags) rig.root.add(sandbagRing(this.shadows, 1.5, Math.PI));

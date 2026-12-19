@@ -83,6 +83,28 @@ export function buildM2(shadows: boolean, tripod: boolean, post = 0.75): M2Rig {
   return { root, yaw, pitch, muzzle, gun, pinHeight: tripod ? pin : post };
 }
 
+/**
+ * M2 on the M63 anti-aircraft pedestal (supplied m63 model): the gunner stands behind it. Used for
+ * the gate positions on the ground. Null until the model is parsed (callers keep the tripod).
+ */
+export function buildM63(shadows: boolean): M2Rig | null {
+  const v = glbVisual('p2_m63', 1, 'base', shadows, 0.1);
+  const g = v?.part('gun');
+  if (!v || !g) return null;
+  const root = new THREE.Group(); root.name = 'm2_m63';
+  const yaw = new THREE.Group(), pitch = new THREE.Group(), muzzle = new THREE.Object3D();
+  yaw.name = 'm2_yaw'; pitch.name = 'm2_pitch'; muzzle.name = 'm2_muzzle';
+  root.add(v.root);
+  const pin = g.position.y;
+  yaw.position.set(g.position.x, pin, g.position.z);
+  g.position.set(0, 0, 0);
+  yaw.add(pitch); pitch.add(g);
+  root.add(yaw);
+  muzzle.position.set(0, -0.03, 1.0);
+  pitch.add(muzzle);
+  return { root, yaw, pitch, muzzle, gun: g, pinHeight: pin };
+}
+
 /** Sandbag ring around a ground M2 (no collider: a low parapet), one merged mesh (one draw call). */
 export function sandbagRing(shadows: boolean, r = 1.5, openYaw = Math.PI): THREE.Mesh {
   const parts: THREE.BufferGeometry[] = [];

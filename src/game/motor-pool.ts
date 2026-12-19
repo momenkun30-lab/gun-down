@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import type { Physics } from '../world/physics';
 import type { AudioMixer } from '../audio/audio';
 import type { ActionLayer } from '../input/actions';
-import { DriveVehicle, type CamMode, type Seat, type VehicleKind, type VehicleState } from './vehicle';
+import { DriveVehicle, type CamMode, type Seat, type VehicleKind, type VehicleClass, type VehicleState } from './vehicle';
 import { MountedWeapons, type FireEvent } from './mounted';
 import type { CombatCtx } from '../combat/context';
 
@@ -168,7 +168,7 @@ export class MotorPool {
         const dist = hit >= 0 ? hit : 400;
         this.aimPt.set(m.x + d.x * dist, m.y + d.y * dist, m.z + d.z * dist);
         if (inp.isDown('fire')) this.weapons.trigger(v, 'mg', this.aimPt);
-        if (inp.isDown('ads') && v.kind !== 'pickup') this.weapons.trigger(v, v.kind === 'tank' ? 'cannon' : 'rocket', this.aimPt);
+        if (inp.isDown('ads') && v.cls !== 'pickup') this.weapons.trigger(v, v.cls === 'tank' ? 'cannon' : 'rocket', this.aimPt);
       }
     }
     // a solo player in the gunner's seat: nobody drives
@@ -186,11 +186,11 @@ export class MotorPool {
   }
 
   /** HUD line for the seated player. */
-  status(): { seat: Seat; kind: VehicleKind; rockets: number; reload: number; speed: number } | null {
+  status(): { seat: Seat; kind: VehicleKind; cls: VehicleClass; rockets: number; reload: number; speed: number } | null {
     const v = this.myVehicle;
     if (!v || !this.mine) return null;
     const a = this.weapons.ammo(v);
-    return { seat: this.mine.seat, kind: v.kind, rockets: a.rockets, reload: a.reload, speed: Math.abs(v.speed) * 3.6 };
+    return { seat: this.mine.seat, kind: v.kind, cls: v.cls, rockets: a.rockets, reload: a.reload, speed: Math.abs(v.speed) * 3.6 };
   }
 
   /** Everybody out (restart); the network is told this player got out. */

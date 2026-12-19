@@ -1,0 +1,1 @@
+{"src": "/mnt/user-data/uploads/f4a0f4be-challenger_ii.glb", "size": 11.5, "tris": 14000, "texSize": 512, "out": "out/p2/challenger.glb", "name": "challenger", "parts": [{"name": "barrel", "box": [[-0.4, 1.72, 1.9], [0.4, 2.4, 6.5]], "pivot": [0, 2.0, 1.7]}, {"name": "turret", "box": [[-1.8, 1.78, -4.1], [1.8, 4.5, 2.2]], "pivot": [0, 1.8, -0.6]}]}

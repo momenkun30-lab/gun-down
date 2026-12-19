@@ -3,7 +3,7 @@
 export interface RecoilStep { pitch: number; yaw: number }
 
 export interface WeaponDef {
-  id: 'carbine' | 'shotgun' | 'skylance' | 'bazooka';
+  id: 'carbine' | 'shotgun' | 'skylance' | 'bazooka' | 'lmg';
   name: string;
   mode: 'auto' | 'pump' | 'launcher';
   damage: number;
@@ -74,6 +74,16 @@ export const WEAPONS: Record<WeaponDef['id'], WeaponDef> = {
     recoil: [{ pitch: 0.045, yaw: 0.004 }], patternLoop: 0, recoilRecover: 0.8,
     falloffStart: 999, falloffEnd: 1000, falloffMin: 1, critMul: 1, range: 300,
     adsFov: 0.6, adsTime: 0.26, drawTime: 0.6, holsterTime: 0.38, tracerEvery: 1,
+  },
+  // weapons warehouse (online map): M249 SAW, a 100-round belt
+  lmg: {
+    id: 'lmg', name: 'M249 SAW', mode: 'auto',
+    damage: 24, pellets: 1, rpm: 800, magazine: 100, reserve: 400,
+    reloadTactical: 4.0, reloadEmpty: 4.6, reloadStart: 0, reloadShell: 0, reloadEnd: 0,
+    spreadHip: 0.03, spreadAds: 0.0055, bloomPerShot: 0.0025, bloomMax: 0.038, bloomRecover: 0.07,
+    recoil: Array.from({ length: 30 }, (_, i) => ({ pitch: 0.0072 + Math.min(i, 10) * 0.0004, yaw: Math.sin(i * 1.3) * 0.004 })), patternLoop: 12, recoilRecover: 0.5,
+    falloffStart: 60, falloffEnd: 130, falloffMin: 0.7, critMul: 1.8, range: 260,
+    adsFov: 0.8, adsTime: 0.26, drawTime: 0.62, holsterTime: 0.36, tracerEvery: 3,
   },
   // online armory: RPG-7 style anti-armour launcher, 218 rockets (1 loaded + 217 spare)
   bazooka: {

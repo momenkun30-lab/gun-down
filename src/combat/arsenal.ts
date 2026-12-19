@@ -33,9 +33,12 @@ export class Arsenal {
     shotgun: { mag: WEAPONS.shotgun.magazine, reserve: WEAPONS.shotgun.reserve },
     skylance: { mag: WEAPONS.skylance.magazine, reserve: WEAPONS.skylance.reserve },
     bazooka: { mag: 0, reserve: 0 },
+    lmg: { mag: 0, reserve: 0 },
   };
   /** Bazooka from the online armory (218 rockets). */
   bazookaUnlocked = false;
+  /** M249 from the weapons warehouse. */
+  lmgUnlocked = false;
   grenades = GRENADE.carried;
   /** Grenade capacity (FRAG BELT raises it). */
   grenadeMax = GRENADE.max;
@@ -95,6 +98,8 @@ export class Arsenal {
     this.skylanceUnlocked = false;
     this.bazookaUnlocked = false;
     this.ammo.bazooka = { mag: 0, reserve: 0 };
+    this.lmgUnlocked = false;
+    this.ammo.lmg = { mag: 0, reserve: 0 };
     this.lockTime = SKYLANCE.lockTime;
     this.clearLock();
     this.shotsFired = 0; this.shotsHit = 0; this.critHits = 0;
@@ -130,11 +135,12 @@ export class Arsenal {
 
     // weapon select
     let want: WeaponId | null = null;
-    if (inp.wasPressed('weapon1')) want = 'carbine';
+    if (inp.wasPressed('weapon1')) want = this.current === 'carbine' && this.lmgUnlocked ? 'lmg' : 'carbine';
     if (inp.wasPressed('weapon2')) want = 'shotgun';
     if (inp.wasPressed('weapon3') && (this.skylanceUnlocked || this.bazookaUnlocked)) want = this.current === 'skylance' && this.bazookaUnlocked ? 'bazooka' : this.skylanceUnlocked ? 'skylance' : 'bazooka';
     if (inp.wasPressed('swap')) {
       const order: WeaponId[] = ['carbine', 'shotgun'];
+      if (this.lmgUnlocked) order.splice(1, 0, 'lmg');
       if (this.skylanceUnlocked) order.push('skylance');
       if (this.bazookaUnlocked) order.push('bazooka');
       want = order[(order.indexOf(this.current) + 1) % order.length];
@@ -226,6 +232,14 @@ export class Arsenal {
   }
 
   /** Picked up at the online armory: the launcher with all its rockets, switched to at once. */
+  /** M249 from the weapons warehouse: a full belt and 400 spare rounds; it comes up at once. */
+  unlockLmg(): void {
+    this.lmgUnlocked = true;
+    this.ammo.lmg = { mag: WEAPONS.lmg.magazine, reserve: WEAPONS.lmg.reserve };
+    if ((this.state === 'ready' || this.state === 'drawing') && this.current !== 'lmg') this.swapTo('lmg');
+    this.events.ammo();
+  }
+
   unlockBazooka(rockets = BAZOOKA.rockets): void {
     this.bazookaUnlocked = true;
     this.ammo.bazooka = { mag: 1, reserve: Math.max(0, rockets - 1) };
@@ -342,7 +356,7 @@ export class Arsenal {
     this.shotIndex = this.sinceShot < 0.25 ? this.shotIndex + 1 : 0;
     this.vm.kick(def.mode === 'pump' ? 0.11 : 0.045, def.mode === 'pump' ? 0.07 : 0.025);
     // per-shot variation (pitch +-4% inside play(), level here) so rapid fire sounds natural
-    this.ctx.audio.play(this.current === 'carbine' ? 'carbine' : 'shotgun', 'weapons', 0.82 + Math.random() * 0.12, 0.98 + Math.random() * 0.04);
+    this.ctx.audio.play(this.current === 'carbine' ? 'carbine' : this.current === 'lmg' ? 'm249' : 'shotgun', 'weapons', 0.82 + Math.random() * 0.12, 0.98 + Math.random() * 0.04);
     this.ctx.fx.pulse(muzzle.x, muzzle.y, muzzle.z, def.mode === 'pump' ? 10 : 6, 0.05);
     this.ctx.feel.addShake(def.mode === 'pump' ? 0.25 : 0.06);
     if (def.mode === 'pump') this.ctx.feel.vibrate(40, 0.7);

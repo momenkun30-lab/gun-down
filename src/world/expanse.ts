@@ -9,6 +9,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Collider } from './layout-types';
+import { cloneModel } from './models';
+import { instanced, RESERVED } from './outposts';
+
+/** Perimeter watchtowers: the supplied tower model, 1.25x (platform 10.75 m up, canopy above). */
+export const TOWER_SCALE = 1.25;
+export const TOWER_FLOOR = 8.6 * TOWER_SCALE;
 
 export const EXPANSE_HALF = 866;          // 1732 m square ≈ 3.0 km²
 /** The core (both bases and the road between them) stays as it is. */
@@ -60,7 +66,14 @@ export function buildExpanse(shadows: boolean): Expanse {
       box('concrete', s * H, WALL_H + 0.45, t, 3.2, 0.9, 5, 0, false);
     }
   }
-  for (let t = -H; t <= H; t += 173) for (const [x, z] of [[t, -H], [t, H], [-H, t], [H, t]]) watchtower(x, z, 12);
+  const towerModel = cloneModel('p2_watchtower');
+  const towerAt: THREE.Matrix4[] = [];
+  const seenT = new Set<string>();
+  for (let t = -H; t <= H; t += 173) for (const [x, z] of [[t, -H], [t, H], [-H, t], [H, t]]) {
+    const k = `${x},${z}`; if (seenT.has(k)) continue; seenT.add(k);
+    if (towerModel) { towerAt.push(new THREE.Matrix4().makeScale(TOWER_SCALE, TOWER_SCALE, TOWER_SCALE).setPosition(x, 0, z)); C.push({ kind: 'box', id: `xp_${cid++}`, mat: 'metal' as never, c: { x, y: 5, z }, h: { x: 2.2, y: 5, z: 2.2 }, yaw: 0, pitch: 0 }); }
+    else watchtower(x, z, 12);
+  }
   // earth glacis outside the wall
   for (const s of [-1, 1]) {
     put('earth', tr(new THREE.BoxGeometry(H * 2 + 40, 3, 22), 0, 0.6, s * (H + 13), 0, s * 0.12), 0, s * H);
@@ -112,7 +125,7 @@ export function buildExpanse(shadows: boolean): Expanse {
   box('earth', -572, 0.8, -360, 100, 1.6, 2);
   box('earth', -572, 0.8, -270, 100, 1.6, 2);
   // container yards (east and south-west)
-  for (let i = 0; i < 24; i++) container(420 + (i % 6) * 14, 300 + Math.floor(i / 6) * 8, i % 3 ? 0 : Math.PI / 2, i % 4 === 0);
+  for (let i = 0; i < 24; i++) container(690 + (i % 6) * 14, 300 + Math.floor(i / 6) * 8, i % 3 ? 0 : Math.PI / 2, i % 4 === 0);   // east band (Area 51 took the old yard)
   for (let i = 0; i < 18; i++) container(-460 + (i % 6) * 14, 380 + Math.floor(i / 6) * 8, 0, i % 5 === 0);
   // radar domes and a comms mast
   for (const [x, z] of [[-420, -620], [460, 620]]) radar(x, z);
@@ -142,6 +155,7 @@ export function buildExpanse(shadows: boolean): Expanse {
     const x = (rnd() * 2 - 1) * (H - 60), z = (rnd() * 2 - 1) * (H - 60);
     if (inCore(x, z, 40) || RW.some(r => Math.abs(z - r) < 140) || Math.abs(Math.abs(x) - RING) < 20 || Math.abs(Math.abs(z) - RING) < 20) continue;
     if (Math.hypot(x - PG.x, z - PG.z) < 180) continue;
+    if (RESERVED.some(([x0, z0, x1, z1]) => x > x0 - 10 && x < x1 + 10 && z > z0 - 10 && z < z1 + 10)) continue;
     if (rnd() < 0.5) box('concrete', x, 0.9, z, 4, 1.8, 0.8, rnd() * Math.PI);          // jersey / T-wall
     else box('olive', x, 1.3, z, 6, 2.6, 2.4, rnd() * Math.PI, true, 'metal');            // derelict container
   }
@@ -199,6 +213,7 @@ export function buildExpanse(shadows: boolean): Expanse {
 
   // ---------------------------------------------------------------- meshes
   const root = new THREE.Group(); root.name = 'expanse';
+  if (towerModel) root.add(instanced(towerModel, towerAt, shadows, 'xp_towers'));
   const mats = new Map<MatKey, THREE.MeshStandardMaterial>();
   let meshes = 0;
   for (const [k, list] of buckets) {

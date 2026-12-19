@@ -7,12 +7,12 @@ import * as THREE from 'three';
 import { swapWhenReady } from '../world/AssetRegistry';
 import { attachGloveHands, gloveIndexTip } from './vm-hands';
 import { KnifeRig } from './knife';
-import { skinCarbine, skinShotgun, skinGrenades, ringInHand } from './vm-glb';
+import { skinCarbine, skinLmg, skinBazooka, skinShotgun, skinGrenades, ringInHand } from './vm-glb';
 import { buildBazooka, buildCarbine, buildFragRig, buildMuzzleFlash, buildShotgun, buildSkylance, INDEX_TIP, ringInHandR } from './vm-models';
 import { carbineClips, type ClipDef, type ClipEvent, fragClips, shotgunClips, skylanceClips } from './vm-clips';
 import { WEAPONS } from './weapon-defs';
 
-export type WeaponId = 'carbine' | 'shotgun' | 'skylance' | 'bazooka';
+export type WeaponId = 'carbine' | 'shotgun' | 'skylance' | 'bazooka' | 'lmg';
 /** View-model slots: the two weapons and the grenade-throw hands. */
 export type SlotId = WeaponId | 'frag';
 
@@ -101,6 +101,8 @@ export class ViewModel {
       this.slots.set(id, this.makeSlot(id, build(), clips));
     }
     this.slots.set('skylance', this.makeSlot('skylance', buildSkylance(), r => skylanceClips(r, WEAPONS.skylance.reloadTactical, WEAPONS.skylance.drawTime, WEAPONS.skylance.holsterTime), new THREE.Vector3(0.2, -0.235, -0.42), 0.34)); // looks through the open sight frame from further back
+    // M249: the carbine rig (same grip, belt-box reload on the magazine node) with the M249 model
+    this.slots.set('lmg', this.makeSlot('lmg', buildCarbine(), r => carbineClips(r, WEAPONS.lmg.reloadTactical, WEAPONS.lmg.reloadEmpty, WEAPONS.lmg.drawTime, WEAPONS.lmg.holsterTime)));
     this.slots.set('bazooka', this.makeSlot('bazooka', buildBazooka(), r => skylanceClips(r, WEAPONS.bazooka.reloadTactical, WEAPONS.bazooka.drawTime, WEAPONS.bazooka.holsterTime), new THREE.Vector3(0.2, -0.235, -0.42), 0.34));
     this.slots.set('frag', this.makeSlot('frag', buildFragRig(HIP), r => {
       // with the glove hands the ring hooks onto the glove's own index tip
@@ -115,6 +117,8 @@ export class ViewModel {
     if (id === 'carbine' || id === 'shotgun' || id === 'skylance') swapWhenReady(id, root); // GLB weapon if registered
     // imported AK-47 / pump shotgun / frag on the code rigs (before the hands are fitted to them)
     if (id === 'carbine') skinCarbine(root);
+    if (id === 'lmg') { skinLmg(root); root.name = 'vm_lmg'; }
+    if (id === 'bazooka') skinBazooka(root);
     if (id === 'shotgun') skinShotgun(root);
     skinGrenades(root);
     attachGloveHands(id, root); // GLB hands on every rig (procedural arms stay as the fallback)
@@ -139,6 +143,29 @@ export class ViewModel {
     if (o) o.visible = on;
   }
 
+  /**
+   * The online map's guns (M249, RPG-7) are parsed when the big map opens: rebuild those slots on
+   * their imported models then (a slot that is not in hand; the one in hand swaps on its next draw).
+   */
+  refreshGlbSlots(): void {
+    const build: [SlotId, () => ViewModelSlot][] = [
+      ['lmg', () => this.makeSlot('lmg', buildCarbine(), r => carbineClips(r, WEAPONS.lmg.reloadTactical, WEAPONS.lmg.reloadEmpty, WEAPONS.lmg.drawTime, WEAPONS.lmg.holsterTime))],
+      ['bazooka', () => this.makeSlot('bazooka', buildBazooka(), r => skylanceClips(r, WEAPONS.bazooka.reloadTactical, WEAPONS.bazooka.drawTime, WEAPONS.bazooka.holsterTime), new THREE.Vector3(0.2, -0.235, -0.42), 0.34)],
+    ];
+    for (const [id, make] of build) {
+      const old = this.slots.get(id);
+      if (!old || old.root.userData.glb) continue;
+      if (this.current === old) { this.pendingGlb.add(id); continue; }
+      const slot = make();
+      if (!slot.root.userData.glb) { this.scene.remove(slot.root); continue; }
+      const warhead = old.root.getObjectByName('warhead'), nw = slot.root.getObjectByName('warhead');
+      if (warhead && nw) nw.visible = warhead.visible;
+      this.scene.remove(old.root);
+      this.slots.set(id, slot);
+    }
+  }
+  private pendingGlb = new Set<SlotId>();
+
   /** Hides / shows the equipped weapon (the knife takes the view for a moment). */
   setWeaponVisible(on: boolean): void { if (this.current) this.current.root.visible = on; }
 
@@ -146,6 +173,7 @@ export class ViewModel {
 
   equip(id: SlotId, onDrawn?: () => void): void {
     if (this.current) this.current.root.visible = false;
+    if (this.pendingGlb.size) { const cur = this.current; this.current = undefined as unknown as ViewModelSlot; this.refreshGlbSlots(); this.current = cur; this.pendingGlb.clear(); }
     this.current = this.slots.get(id)!;
     this.current.root.visible = true;
     if (this.current.bolt) this.boltRest.copy(this.current.bolt.position);

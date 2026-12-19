@@ -1,0 +1,1 @@
+{"src": "/mnt/user-data/uploads/m249_lightmachinegun.glb", "rotate": [["y", -90]], "size": 1.04, "tris": 7000, "texSize": 512, "anchor": "center", "out": "out/p2/m249b.glb", "name": "m249b", "parts": [{"name": "drop_bipod", "box": [[-1, -1, -1], [1, -0.04, -0.15]], "components": true, "frac": 0.6}]}
