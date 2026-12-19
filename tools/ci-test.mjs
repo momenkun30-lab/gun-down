@@ -948,7 +948,7 @@ try {
   await pr.page.waitForTimeout(6000);
   const at = await pr.page.evaluate(() => window.__gd.online.state());
   await pr.page.screenshot({ path: `${OUT}/practice-start.png` });
-  const near = at.vehicleAt.map(([x, z]) => Math.hypot(x - at.playerAt[0], z - at.playerAt[1]));
+  const near = at.vehicleAt.slice(0, 2).map(([x, z]) => Math.hypot(x - at.playerAt[0], z - at.playerAt[1]));
   const onMap = at.playerAt[0] > 62 && near.length === 2 && near.every(d => d < 35);
   log('practice start', JSON.stringify({ playerAt: at.playerAt, vehicleAt: at.vehicleAt, near: near.map(Math.round), enemies: at.enemies, waves: at.waves }));
   onMap && at.enemies === 0 && !at.waves
@@ -959,13 +959,14 @@ try {
   await pr.page.waitForTimeout(500);
   let inTruck = null;
   for (let i = 0; i < 4 && !inTruck; i++) { await pr.page.evaluate(() => window.__gd.press('interact', 300)); inTruck = await until(pr.page, () => window.__gd.pool.state().mine, null, 3000, 200); }
+  // the engine starts first (a second or two of cranking), then it drives
   await pr.page.evaluate(() => window.__gd.hold('gas', true));
-  await pr.page.waitForTimeout(1500);
-  await pr.page.evaluate(() => window.__gd.release('gas'));
+  await until(pr.page, () => Math.abs(window.__gd.pool.state().vehicles[0].speed) > 1.5 ? 1 : null, null, 15000, 200);
   const moved = await pr.page.evaluate(() => window.__gd.pool.state().vehicles[0].speed);
+  await pr.page.evaluate(() => window.__gd.release('gas'));
   await pr.page.screenshot({ path: `${OUT}/practice-drive.png` });
   log('practice', JSON.stringify({ mode: st?.mode, practice: st?.practice, onlineOn: st?.onlineOn, vehicles: st?.vehicles, check: st?.serverCheck && { ok: st.serverCheck.ok, n: st.serverCheck.n }, card: st?.practiceShown, expanse: w.expanse, inTruck, speed: moved }), 'errors', pr.errors.length, pr.errors.slice(0, 3).join(' | '));
-  st && st.mode === 'solo' && st.practice && st.onlineOn && st.vehicles === 2 && w.visible && st.serverCheck.ok >= 3 && inTruck && Math.abs(moved) > 1 && pr.errors.length === 0
+  st && st.mode === 'solo' && st.practice && st.onlineOn && st.vehicles === 3 && w.visible && st.serverCheck.ok >= 3 && inTruck && Math.abs(moved) > 1 && pr.errors.length === 0
     ? pass('practiceGround', `key button → the online base alone (expanse, truck + tank); server check ${st.serverCheck.ok}/${st.serverCheck.n} relays working; got in the truck and drove`)
     : fail('practiceGround', JSON.stringify({ st: st && { mode: st.mode, practice: st.practice, onlineOn: st.onlineOn, vehicles: st.vehicles, check: st.serverCheck }, visible: w.visible, inTruck, moved, errors: pr.errors.slice(0, 2) }));
   await pr.ctx.close().catch(() => {});

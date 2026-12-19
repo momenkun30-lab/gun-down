@@ -83,17 +83,18 @@ export function buildM2(shadows: boolean, tripod: boolean, post = 0.75): M2Rig {
 }
 
 /** Sandbag ring around a ground M2 (no collider: a low parapet you can step over). */
-export function sandbagRing(shadows: boolean, r = 1.35, openYaw = Math.PI): THREE.Group {
+export function sandbagRing(shadows: boolean, r = 1.5, openYaw = Math.PI): THREE.Group {
   const g = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({ color: 0x9b8763, roughness: 1 });
-  const bag = new THREE.CapsuleGeometry(0.16, 0.42, 3, 6).rotateZ(Math.PI / 2);
-  const n = 14;
+  // flat, low bags: knee-high parapet that does not block the gunner's view
+  const bag = new THREE.CapsuleGeometry(0.12, 0.36, 3, 6).rotateZ(Math.PI / 2).scale(1, 0.65, 1);
+  const n = 18;
   for (let row = 0; row < 2; row++) for (let i = 0; i < n; i++) {
     const a = (i + (row ? 0.5 : 0)) / n * Math.PI * 2;
     let d = a - openYaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
     if (Math.abs(d) < 0.55) continue;   // a gap behind the gunner
     const m = new THREE.Mesh(bag, mat);
-    m.position.set(Math.sin(a) * r, 0.17 + row * 0.3, Math.cos(a) * r);
+    m.position.set(Math.sin(a) * r, 0.09 + row * 0.16, Math.cos(a) * r);
     m.rotation.y = a + Math.PI / 2;
     m.castShadow = shadows; m.receiveShadow = true;
     g.add(m);

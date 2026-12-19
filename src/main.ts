@@ -887,7 +887,7 @@ async function boot(): Promise<void> {
         motorPool.spawn('truck', 75, -14, Math.PI / 2);
         motorPool.spawn('tank', 79, 16, Math.PI / 2);
         // the unarmed Hilux, with its M2 Browning in the bed
-        motorPool.spawn('pickup', 72, -32, Math.PI / 2);
+        motorPool.spawn('pickup', 90, -26, Math.PI / 2);
       }
       onlineOn = true;
     } else if (onlineOn) {

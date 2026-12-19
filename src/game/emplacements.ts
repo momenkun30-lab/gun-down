@@ -61,7 +61,7 @@ export class Emplacements {
       const rig = buildM2(this.shadows, true);
       rig.root.position.set(s.x, s.y, s.z);
       rig.root.rotation.y = s.yaw;
-      if (s.sandbags) rig.root.add(sandbagRing(this.shadows, 1.35, Math.PI));
+      if (s.sandbags) rig.root.add(sandbagRing(this.shadows, 1.5, Math.PI));
       rig.root.visible = false;
       this.root.add(rig.root);
       this.list.push({ ...s, index: this.list.length, rig, aimYaw: 0, aimPitch: 0.02, manned: null, recoil: 0 });
@@ -211,7 +211,7 @@ export class Emplacements {
     const a = e.yaw + e.aimYaw;
     this.aimDir(e, this.d);
     const pin = e.y + e.rig.pinHeight;
-    const tx = e.x - Math.sin(a) * 1.55, ty = pin + 0.55 - this.d.y * 0.9, tz = e.z - Math.cos(a) * 1.55;
+    const tx = e.x - Math.sin(a) * 1.9, ty = pin + 0.85 - this.d.y * 1.1, tz = e.z - Math.cos(a) * 1.9;
     const lx = e.x + this.d.x * 60, ly = pin + 0.1 + this.d.y * 60, lz = e.z + this.d.z * 60;
     if (!this.camInit) { this.camPos.set(tx, ty, tz); this.camLook.set(lx, ly, lz); this.camInit = true; }
     const k = 1 - Math.exp(-dt * 16);
