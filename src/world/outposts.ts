@@ -29,6 +29,8 @@ const WH_SCALE = 2;
 const OPEN = { hx: 1.65 * WH_SCALE, h: 3.43 * WH_SCALE, z: -9.3 * WH_SCALE };
 const HALF_W = 5.8 * WH_SCALE, FRONT_Z = 7.15 * WH_SCALE;
 
+/** What can be taken in the warehouses: the three machine guns, the RPG-7, a full resupply. */
+export type Pickup = 'lmg' | 'lmg2' | 'lmg3' | 'rpg' | 'supply';
 export type WarehouseId = 'vehicles' | 'tanks' | 'weapons' | 'supply';
 export interface WarehouseDef { id: WarehouseId; x: number; z: number; yaw: number; en: string; ar: string }
 /** North of the road the doors face south (+z) onto it, south of the road they face north. */
@@ -282,10 +284,13 @@ export class Warehouse {
 }
 
 /** Pickups inside the weapons and supply warehouses (local positions). */
-const PICKUPS: { wh: WarehouseId; what: 'lmg' | 'rpg' | 'supply'; lx: number; lz: number }[] = [
+const PICKUPS: { wh: WarehouseId; what: Pickup; lx: number; lz: number }[] = [
   { wh: 'weapons', what: 'lmg', lx: -5, lz: -6 },
   { wh: 'weapons', what: 'rpg', lx: 5, lz: -6 },
   { wh: 'supply', what: 'supply', lx: -5, lz: -6 },
+  // the two machine guns on the back tables
+  { wh: 'weapons', what: 'lmg2', lx: -5, lz: 4 },
+  { wh: 'weapons', what: 'lmg3', lx: 5, lz: 4 },
 ];
 
 export class Outposts {
@@ -433,7 +438,7 @@ export class Outposts {
   }
 
   /** E near a pickup inside an open warehouse: what it is (or null). */
-  pickupAt(x: number, z: number, range = 2.6): 'lmg' | 'rpg' | 'supply' | null {
+  pickupAt(x: number, z: number, range = 2.6): Pickup | null {
     if (!this.root.visible) return null;
     for (const p of PICKUPS) {
       const w = this.warehouses.find(q => q.def.id === p.wh);
@@ -444,7 +449,7 @@ export class Outposts {
     return null;
   }
   /** World position in front of a pickup (tests). */
-  pickupSpot(what: 'lmg' | 'rpg' | 'supply'): [number, number] {
+  pickupSpot(what: Pickup): [number, number] {
     const p = PICKUPS.find(q => q.what === what)!;
     return this.warehouses.find(q => q.def.id === p.wh)!.toWorld(p.lx, p.lz - 1.2);
   }

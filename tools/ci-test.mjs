@@ -100,13 +100,14 @@ const ONLY_P2 = process.env.GD_ONLY === 'p2';
 const ONLY_P3 = process.env.GD_ONLY === 'p3';
 // GD_ONLY=p4 runs only the phase 4 checks (aircraft, enemy raids, minimap, realistic mode, AI movement)
 const ONLY_P4 = process.env.GD_ONLY === 'p4';
+const ONLY_P5 = process.env.GD_ONLY === 'p5';
 /** Play Solo now opens the battle setup; its default (the small base) is the campaign. */
 async function clickSolo(pg, opts) {
   await pg.click('#menu [data-act="solo"]', opts);
   await pg.waitForSelector('#battle-setup:not(.hidden) [data-act="start"]', { timeout: 15000 });
   await pg.click('#battle-setup [data-act="start"]');
 }
-if (!ONLY_NEW && !ONLY_P2 && !ONLY_P3 && !ONLY_P4) {
+if (!ONLY_NEW && !ONLY_P2 && !ONLY_P3 && !ONLY_P4 && !ONLY_P5) {
 // -------------------------------------------------------------- desktop run
 const { page, errors } = await open({ viewport: { width: 1280, height: 720 } });
 log('## Boot');
@@ -624,7 +625,7 @@ log(`co-op errors host ${hostP.errors.length} client ${joinP.errors.length}`, [.
 
 } // end of the full run
 
-if (!ONLY_P2 && !ONLY_P3 && !ONLY_P4) {
+if (!ONLY_P2 && !ONLY_P3 && !ONLY_P4 && !ONLY_P5) {
 // -------------------------------------------------------------- online room over the internet, the big base, vehicles
 log('## Online: room through the public relays, link join, lobby, chat');
 const oh = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');   // host on a phone in landscape
@@ -1384,7 +1385,7 @@ try {
 
 // -------------------------------------------------------------- phase 2: warehouses, the supplied vehicles, districts, jets, M249 / RPG-7
 await closeAll();
-if (!ONLY_P3 && !ONLY_P4) {
+if (!ONLY_P3 && !ONLY_P4 && !ONLY_P5) {
 log('## Phase 2: warehouses, vehicles, districts, jets, M249, RPG-7');
 try {
   const wp = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');
@@ -1545,7 +1546,7 @@ try {
 await closeAll();
 
 // ============================================================== phase 3: battle modes on the large map
-if (!ONLY_P4) {
+if (!ONLY_P4 && !ONLY_P5) {
 log('## Phase 3: battle setup, Military Operations, Capture, Full War');
 try {
   const bp = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');
@@ -1854,6 +1855,7 @@ try {
 await closeAll();
 
 // ============================================================== phase 4: aircraft, enemy raids, minimap, realistic mode, AI movement
+if (!ONLY_P5) {
 log('## Phase 4');
 try {
   const q = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');
@@ -1972,6 +1974,91 @@ try {
   q.errors.length === 0 ? pass('phase4Errors') : fail('phase4Errors', q.errors[0]);
   await q.ctx.close().catch(() => {});
 } catch (e) { fail('phase4', String(e).slice(0, 300)); log('phase 4 error', String(e)); }
+} // end of !ONLY_P5
+await closeAll();
+
+// ============================================================== phase 5 fixes: audio, convoy, enemy battalions, warehouse guns, grenades
+log('## Phase 5 fixes');
+try {
+  const q = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');
+  const P = q.page;
+  const B = (f, a) => P.evaluate(f, a);
+  await P.click('#menu [data-act="solo"]', { timeout: 120000 });
+  await P.waitForSelector('#battle-setup:not(.hidden) [data-act="start"]', { timeout: 15000 });
+  await P.click('#battle-setup [data-act="start"]');
+  await P.waitForTimeout(3000);
+  const gC = await B(() => window.__gd.battle.grenades());
+  await B(() => window.__gd.battle.start('capture'));
+  await until(P, () => { const b = window.__gd.battle; return b.active() && b.crews().length >= 2 ? 1 : null; }, null, 120000, 500);
+  await B(() => window.__gd.god(true));
+  const gB = await B(() => window.__gd.battle.grenades());
+  await B(() => window.__gd.press('grenade', 150));
+  await P.waitForTimeout(2500);
+  const gB2 = await B(() => window.__gd.battle.grenades());
+  log('grenades', JSON.stringify({ gC, gB, gB2 }));
+  !gC.locked && gC.count > 0 && !gB.locked && gB.count > 0 && gB2.count < gB.count ? pass('grenadesUnlocked', `grenades in hand from the start (campaign ${gC.count}, battle ${gB.count}); one thrown → ${gB2.count}`) : fail('grenadesUnlocked', JSON.stringify({ gC, gB, gB2 }));
+  // ---- continuous fire in a crowded battle: every shot sounds, none dropped
+  await B(() => window.__gd.battle.raid());
+  const d0 = await B(() => window.__gd.battle.audioDropped());
+  const s0 = await B(() => window.__gd.battle.shots());
+  await B(() => window.__gd.hold('fire', true)); await P.waitForTimeout(6000); await B(() => window.__gd.release('fire'));
+  const s1 = await B(() => window.__gd.battle.shots());
+  const d1 = await B(() => window.__gd.battle.audioDropped());
+  log('rapid fire', JSON.stringify({ s0, s1, d0, d1 }));
+  s1 - s0 >= 5 && d1.weapons === 0 ? pass('rapidFireAudio', `${s1 - s0} rounds held down in a busy battle: every one played (others gave way: ${d1.enemies - d0.enemies} enemy / ${d1.world - d0.world} world sounds skipped)`) : fail('rapidFireAudio', JSON.stringify({ s0, s1, d1 }));
+  // ---- the convoy: crews wait in their row; when I drive off they follow, one leads
+  const c0 = await B(() => window.__gd.battle.convoy());
+  const vid = await B(() => window.__gd.battle.drivePlayer('police'));
+  await P.waitForTimeout(600);
+  await B(() => window.__gd.press('interact', 200));
+  await P.waitForTimeout(1500);
+  const eg0 = await B(() => window.__gd.battle.engineGain());
+  await B(() => window.__gd.hold('gas', true));
+  const c1 = await until(P, () => { const c = window.__gd.battle.convoy(); return c.started ? c : null; }, null, 60000, 500);
+  await P.waitForTimeout(20000);
+  await B(() => window.__gd.hold('fire', true)); await P.waitForTimeout(700);
+  const eg1 = await B(() => window.__gd.battle.engineGain());
+  await B(() => window.__gd.release('fire')); await P.waitForTimeout(3000);
+  const eg2 = await B(() => window.__gd.battle.engineGain());
+  await B(() => window.__gd.release('gas'));
+  const c2 = await B(() => window.__gd.battle.convoy());
+  await P.screenshot({ path: `${OUT}/p5-convoy.png` });
+  log('convoy', JSON.stringify({ c0: c0.crews.map(c => [c.kind, c.state, c.x, c.z]), vid, c1: c1 && { lead: c1.lead }, c2: c2.crews.map(c => [c.kind, c.state, c.x, c.z]), eg: [eg0, eg1, eg2] }));
+  const lined = c0.crews.every(c => c.state === 'wait') && new Set(c0.crews.map(c => c.z)).size <= 2;
+  const following = c2.crews.filter(c => c.state === 'convoy').length;
+  lined && c1 && following >= 1 && c2.crews.some(c => c.state === 'drive' || c.state === 'deploy' || c.state === 'hold')
+    ? pass('convoy', `vehicles waited lined up (${c0.crews.length}); when I drove off ${following} followed in column behind me and the lead vehicle went ahead to the objective`) : fail('convoy', JSON.stringify({ c0: c0.crews, c1, c2: c2.crews }));
+  eg1 < eg0 * 0.75 && eg2 > eg1 ? pass('engineDuck', `engines ${eg0} → ${eg1} while firing from the vehicle → ${eg2} after; gunfire bus above the engines`) : fail('engineDuck', JSON.stringify({ eg0, eg1, eg2 }));
+  await B(() => window.__gd.press('interact', 200));
+  await P.waitForTimeout(800);
+  // ---- enemy battalion behind its commander, then free fire on contact
+  await B(() => window.__gd.battle.battalion());
+  await P.waitForTimeout(12000);
+  const bt0 = await B(() => window.__gd.battle.battalions());
+  const bb = bt0[bt0.length - 1];
+  await B(b => window.__gd.teleport(b.cx - 80, 0.05, b.cz, -Math.PI / 2), bb);
+  const bt1 = await until(P, () => { const l = window.__gd.battle.battalions(); const b = l[l.length - 1]; return b && b.engaged ? l : null; }, null, 30000, 500);
+  await P.screenshot({ path: `${OUT}/p5-battalion.png` });
+  log('battalion', JSON.stringify({ bt0, bt1 }));
+  bb && bb.cmdr && bb.units >= 5 && bb.armor === 2 && bb.spread < 60 && bt1 ? pass('enemyBattalion', `commander + ${bb.units} troops + ${bb.armor} vehicles moved together (spread ${bb.spread} m); contact broke the formation into free fire`) : fail('enemyBattalion', JSON.stringify({ bt0, bt1 }));
+  // ---- the two back machine guns in the weapons warehouse
+  const got = [];
+  for (const w of ['lmg2', 'lmg3']) {
+    await B(x => window.__gd.battle.toPickup(x), w);
+    await P.waitForTimeout(700);
+    await B(() => window.__gd.press('interact', 200));
+    await P.waitForTimeout(900);
+    const sA = await B(() => window.__gd.battle.shots());
+    await B(() => window.__gd.hold('fire', true)); await P.waitForTimeout(1500); await B(() => window.__gd.release('fire'));
+    const sB = await B(() => window.__gd.battle.shots());
+    got.push({ w, taken: (await B(() => window.__gd.battle.lmgTaken())).includes(w), weapon: (await B(() => window.__gd.battle.player())).weapon, shots: sB - sA });
+  }
+  log('back guns', JSON.stringify(got));
+  got.every(g => g.taken && g.weapon === 'lmg' && g.shots > 0) ? pass('warehouseBackGuns', got.map(g => `${g.w}: taken, equipped, ${g.shots} rounds`).join('; ')) : fail('warehouseBackGuns', JSON.stringify(got));
+  log('phase 5 errors', q.errors.length, q.errors.slice(0, 4).join(' | '));
+  q.errors.length === 0 ? pass('phase5Errors') : fail('phase5Errors', q.errors[0]);
+  await q.ctx.close().catch(() => {});
+} catch (e) { fail('phase5', String(e).slice(0, 300)); log('phase 5 error', String(e)); }
 
 await browser.close();
 server.close();

@@ -42,7 +42,7 @@ export function tierSpec(tier: Tier, mobile: boolean): TierSpec {
     case 'MEDIUM':
       return { tier, maxDpr: mobile ? 1.25 : 1.5, antialias: false, shadowMapSize: 1024, shadowExtent: 34, textureSize: 1024, dustCount: 600, spotLights: true, lodDistance: 45, farDistance: 700, hdri: true, haze: false };
     case 'HIGH':
-      return { tier, maxDpr: mobile ? mobileDprCap : 2.0, antialias: true, shadowMapSize: mobile ? 1024 : 2048, shadowExtent: 42, textureSize: mobile ? 1024 : 2048, dustCount: mobile ? 900 : 1500, spotLights: true, lodDistance: 80, farDistance: 1000, hdri: true, haze: false };
+      return { tier, maxDpr: mobile ? mobileDprCap : 2.0, antialias: true, shadowMapSize: mobile ? 1024 : 2048, shadowExtent: 42, textureSize: mobile ? 1024 : 2048, dustCount: mobile ? 900 : 1500, spotLights: true, lodDistance: 80, farDistance: 1000, hdri: true, haze: !mobile };
     case 'ULTRA':
       // crisp 4096 soft shadows (2048 on phones) over a wider area, 2048 textures, dense dust, far view, haze
       return { tier, maxDpr: mobile ? 2.0 : 2.0, antialias: true, shadowMapSize: mobile ? 2048 : 4096, shadowExtent: 60, textureSize: 2048, dustCount: mobile ? 1800 : 2800, spotLights: true, lodDistance: 140, farDistance: 1600, hdri: true, haze: true };

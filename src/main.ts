@@ -454,8 +454,7 @@ async function boot(): Promise<void> {
   /** Wave start on this phone: banner, lighting, unlocks (host: from the director; client: from the host). */
   const onWaveStartLocal = (w: WaveDef, crate: [number, number] | null) => {
     let extra = '';
-    if (w.n === 1) arsenal.grenadesLocked = true;
-    if (w.unlock === 'grenades') { arsenal.grenadesLocked = false; arsenal.restockGrenades(); extra = t('wave.grenadesUnlocked'); }
+    if (w.unlock === 'grenades') { arsenal.grenadesLocked = false; arsenal.restockGrenades(); }
     if (w.unlock === 'skylance' && crate) { pickups.dropCrate(crate[0], crate[1]); extra = t('wave.skylanceDrop'); }
     if (w.boss) { env.stormTarget = 0; }
     stageHud.showBanner(`${t('wave.label')} ${w.n}`, waveName(w), extra, 3.4, !!w.boss);
@@ -520,7 +519,8 @@ async function boot(): Promise<void> {
     heat.reset();
     ctx.enemyTimeScale = 1; loop.timeScale = 1; slowmo = 0;
     env.stormTarget = 0; env.setLightingState('afternoon', 0);
-    arsenal.grenadesLocked = true;
+    // grenades are in hand from the start in every mode (they used to unlock on wave 2)
+    arsenal.grenadesLocked = false;
     missionTime = 0; ended = false;
     hostPicked = clientPicked = true;
     ctx.visualOnly = m === 'client';
@@ -1126,12 +1126,18 @@ async function boot(): Promise<void> {
     });
   };
   let supplyCd = 0;
+  const lmgTaken = new Set<string>();
   /** E at a pickup in an open warehouse: the M249, the RPG-7, or a full resupply. */
   const warehouseTake = (): boolean => {
     if (!outposts.built || player.riding || health.dead || health.downed || !input.wasPressed('interact')) return false;
     const what = outposts.pickupAt(player.x, player.z);
     if (!what) return false;
-    if (what === 'lmg') { arsenal.unlockLmg(); stageHud.showBanner('M249 SAW', t('wh.gotLmg'), '', 3); }
+    if (what === 'lmg' || what === 'lmg2' || what === 'lmg3') {
+      // every machine gun on the tables can be taken: the LMG slot, a full belt each time
+      arsenal.unlockLmg();
+      lmgTaken.add(what);
+      stageHud.showBanner(what === 'lmg' ? 'M249 SAW' : what === 'lmg2' ? 'MG · 7.62' : 'M249 PARA', t('wh.gotLmg'), '', 3);
+    }
     else if (what === 'rpg') { if (bazookaFull()) { hud.alert('alert.bazookaFull'); return true; } arsenal.unlockBazooka(BAZOOKA.rockets); stageHud.showBanner('RPG-7', t('armory.got'), '', 3); }
     else {
       if (supplyCd > performance.now()) { hud.alert('wh.supplyWait'); return true; }
@@ -1309,7 +1315,7 @@ async function boot(): Promise<void> {
       vehHud.classList.toggle('gun', st.seat === 'passenger');
     } else if (motorPool.canEnter(player.x, player.z) && !health.dead) html = `<div class="veh-hint">${t(touchMode ? 'veh.enterTouch' : 'veh.enter')}</div>`;
     else if (!player.riding && !health.dead && emps.nearest(player.x, player.y, player.z)) html = `<div class="veh-hint">${t(touchMode ? 'm2.manTouch' : 'm2.man')}</div>`;
-    else if (!player.riding && !health.dead && outposts.pickupAt(player.x, player.z)) { const w = outposts.pickupAt(player.x, player.z)!; html = `<div class="veh-hint">${t(touchMode ? `wh.takeTouch.${w}` : `wh.take.${w}`)}</div>`; }
+    else if (!player.riding && !health.dead && outposts.pickupAt(player.x, player.z)) { const w = outposts.pickupAt(player.x, player.z)!; const k = (w === 'lmg2' || w === 'lmg3' ? 'lmg' : w) as 'lmg' | 'rpg' | 'supply'; html = `<div class="veh-hint">${t(touchMode ? `wh.takeTouch.${k}` : `wh.take.${k}`)}</div>`; }
     else if (!player.riding && !health.dead && outposts.warehouses.some(w => !w.broken && Math.hypot(player.x - w.doorX, player.z - w.doorZ) < 18)) { const w = outposts.warehouses.find(q => !q.broken && Math.hypot(player.x - q.doorX, player.z - q.doorZ) < 18)!; html = `<div class="veh-hint">${t('wh.door')} · ${Math.round(w.hpFrac * 100)}%</div>`; }
     else if (!player.riding && !health.dead && air.built && onlineOn && air.nearest(player.x, player.z)) html = `<div class="veh-hint">${ar ? (touchMode ? 'المس زر الركوب عشان تسوق ' : 'اضغط E عشان تسوق ') : (touchMode ? 'Tap the get-in button to fly the ' : 'Press E to fly the ')}${air.nearest(player.x, player.z)!.kind === 'heli' ? (ar ? 'الهليكوبتر' : 'helicopter') : (ar ? 'الطيارة' : 'jet')}</div>`;
     else if (!player.riding && !health.dead && armory.canTake(player.x, player.z) && !bazookaFull()) html = `<div class="veh-hint">${t(touchMode ? 'armory.takeTouch' : 'armory.take')}</div>`;
@@ -1583,6 +1589,8 @@ async function boot(): Promise<void> {
         }
         const onGun = emps.mine ? empTick() : false;
         if (!onGun && !airTick() && !poolTick(dt) && !armoryTake() && !warehouseTake() && !empTick()) driveTick(dt);
+        // firing from a vehicle, a gun mount or an aircraft: the engines dip so the gunfire stays on top
+        audio.duckEngines(player.riding && input.isDown('fire') && !health.dead);
         if (air.built) {
           air.update(dt, air.mine && !health.dead && !pausedOverlayOnly ? airInput(air.mine.kind) : null);
           if (air.mine) { const a = air.mine; player.ride(a.x, a.y + 1.6, a.z); touch.setDriving(true, 'drive', true, false); }
@@ -1749,6 +1757,16 @@ async function boot(): Promise<void> {
           airTo: (k: 'heli' | 'jet') => { const a = air.list.find(q => q.kind === k); if (!a) return false; player.teleport(a.x + 4, 0.05, a.z + 2, 0); return true; },
           airSet: (y: number, speed: number, pitch = 0) => { const a = air.mine; if (!a) return false; a.y = y; a.pitch = pitch; if (a.kind === 'jet') { a.speed = speed; a.throttle = speed / 260; } else { a.vx = Math.sin(a.yaw) * speed; a.vz = Math.cos(a.yaw) * speed; } return true; },
           raids: () => battle.enemyRaids,
+          convoy: () => ({ ...battle.convoyStats, crews: battle.crewState() }),
+          battalion: () => battle.debugBattalion(),
+          battalions: () => battle.battalionState(),
+          lmgTaken: () => [...lmgTaken],
+          grenades: () => ({ locked: arsenal.grenadesLocked, count: arsenal.grenades }),
+          engineGain: () => +audio.engineGain.toFixed(3),
+          audioDropped: () => ({ ...audio.dropped }),
+          shots: () => arsenal.shotsFired,
+          toPickup: (w: string) => { const [x, z] = outposts.pickupSpot(w as 'lmg'); player.teleport(x, 0.05, z, 0); },
+          drivePlayer: (kind: string) => { const v = motorPool.vehicles.find(q => q.kind === kind && !motorPool.ai.has(q.id) && q.driver === null); if (!v) return false; player.teleport(v.x + 2.2, 0.05, v.z, 0); return v.id; },
           lives: () => battle.playerLives,
           respawnIn: () => respawnAt,
           medic: () => playerMedic,

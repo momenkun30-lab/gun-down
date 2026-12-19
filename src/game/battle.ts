@@ -100,7 +100,7 @@ class Building implements Damageable {
   }
 }
 
-interface Crew { vehicle: DriveVehicle; driver: AllySoldier; riders: AllySoldier[]; state: 'board' | 'drive' | 'deploy' | 'hold'; route: [number, number][]; tight: number; stuckT: number; reverseT: number; lastX: number; lastZ: number; goal: [number, number] }
+interface Crew { vehicle: DriveVehicle; driver: AllySoldier; riders: AllySoldier[]; state: 'wait' | 'convoy' | 'board' | 'drive' | 'deploy' | 'hold'; route: [number, number][]; tight: number; stuckT: number; reverseT: number; lastX: number; lastZ: number; goal: [number, number] }
 
 export class Battle {
   readonly allies: AllyForce;
@@ -165,6 +165,8 @@ export class Battle {
     this.playerLives = cfg.mode === 'war' ? 999 : 5;
     this.objective = this.objectiveAr = ''; this.batchN = 0; this.garrisoned = this.stationedArmor = 0;
     this.enemyAirT = 70; this.raid = null; this.enemyRaids = 0;
+    this.convoyT = 0; this.convoyOn = false; this.pvGoneT = 0; this.convoyStats = { started: false, lead: -1 };
+    this.battalions = []; this.battalionT = 45;
     this.spawnT = 0; this.commandT = 0; this.strikeT = 45; this.zoneT = 0;
     this.order = cfg.mode === 'ops' ? 'follow' : 'attack';
     if (cfg.mode !== 'ops') this.buildZones(cfg.mode === 'capture' ? 'enemy' : 'none');
@@ -527,7 +529,7 @@ export class Battle {
         const riders = this.seatOrder(group.filter(a => a !== driver));
         // the crew starts aboard (the warehouses are their barracks); later re-boarding is on foot
         for (const a of [driver, ...riders]) { a.riding = v.id; a.setPos(v.x, v.z); }
-        this.crews.push({ vehicle: v, driver, riders, state: 'board', route: [], tight: 0, stuckT: 0, reverseT: 0, lastX: v.x, lastZ: v.z, goal: [v.x, v.z] });
+        this.crews.push({ vehicle: v, driver, riders, state: 'wait', route: [], tight: 0, stuckT: 0, reverseT: 0, lastX: v.x, lastZ: v.z, goal: [v.x, v.z] });
       }
     }
   }
@@ -559,7 +561,30 @@ export class Battle {
     return [...this.routeTo(fx, fz, c[0], c[1], depth + 1, obs), ...this.routeTo(c[0], c[1], tx, tz, depth + 1, obs)];
   }
 
+  /** The player's vehicle while they drive it (the convoy forms behind it). */
+  private playerVehicle(): DriveVehicle | null { return this.pool.mine?.seat === 'driver' ? this.pool.myVehicle : null; }
+  private convoyT = 0; private convoyOn = false; private pvGoneT = 0;
+  /** Counters for tests. */
+  convoyStats = { started: false, lead: -1 };
   private tickCrews(dt: number): void {
+    // the convoy: the vehicles wait in their row until the player drives off (or 18 s pass); then the
+    // first leads toward the objective and the rest follow in a column behind the player's vehicle
+    const pv = this.playerVehicle();
+    this.convoyT += dt;
+    const waiting = this.crews.filter(c => c.state === 'wait' && c.driver.alive);
+    if (waiting.length) {
+      const go = !!pv && Math.abs(pv.speed) > 1.5;
+      if (go || this.convoyT > 18) {
+        waiting.forEach((c, i) => {
+          if (go && i > 0) c.state = 'convoy';
+          else { c.state = 'board'; c.stuckT = 99; }
+        });
+        this.convoyOn = go; this.convoyStats.started = go; this.convoyStats.lead = go ? this.crews.indexOf(waiting[0]) : -1;
+        if (go) this.onMessage('CONVOY: FOLLOWING YOU · LEAD VEHICLE AHEAD', 'الرتل ماشي وراك · عربية في المقدمة');
+      }
+    }
+    if (pv) this.pvGoneT = 0; else this.pvGoneT += dt;
+    let rank = 0;
     for (const cr of this.crews) {
       const v = cr.vehicle;
       const live = [cr.driver, ...cr.riders].filter(a => a.alive);
@@ -573,6 +598,26 @@ export class Battle {
       cmd.aim = tgt && live.length > 1 ? new THREE.Vector3(tgt.x, tgt.y + tgt.aimHeight * 0.55, tgt.z) : null;
       cmd.heavy = !!tgt && (tgt.type === 'atank' || tgt.type === 'atruck');
       switch (cr.state) {
+        case 'wait': cmd.throttle = 0; cmd.steer = 0; break;
+        case 'convoy': {
+          rank++;
+          // out of the column: the player stopped driving for a while, or the objective is close
+          const g0 = this.crewGoal();
+          if (this.pvGoneT > 8 || (pv && Math.hypot(pv.x - g0[0], pv.z - g0[1]) < 70)) { cr.state = 'board'; cr.stuckT = 99; break; }
+          if (!pv) { cmd.throttle = 0; cmd.steer = 0; break; }
+          // a slot in the column behind the player's vehicle
+          const back = 13 * rank;
+          const tx = pv.x - Math.sin(pv.yaw) * back, tz = pv.z - Math.cos(pv.yaw) * back;
+          const dx = tx - v.x, dz = tz - v.z, d = Math.hypot(dx, dz);
+          let ang = Math.atan2(dx, dz) - v.yaw; while (ang > Math.PI) ang -= Math.PI * 2; while (ang < -Math.PI) ang += Math.PI * 2;
+          if (cr.reverseT > 0) { cr.reverseT -= dt; cmd.throttle = -0.8; cmd.steer = ang > 0 ? 1 : -1; break; }
+          const moved = Math.hypot(v.x - cr.lastX, v.z - cr.lastZ);
+          cr.lastX = v.x; cr.lastZ = v.z;
+          if (d > 10 && moved < 0.6 * dt && v.starting <= 0) { cr.stuckT += dt; if (cr.stuckT > 2.2) { cr.stuckT = 0; cr.reverseT = 1.6; } } else cr.stuckT = 0;
+          cmd.steer = THREE.MathUtils.clamp(-ang * 2.2, -1, 1);
+          cmd.throttle = d < 7 ? 0 : Math.abs(ang) > 1.6 ? 0.3 : THREE.MathUtils.clamp(d / 40, 0.35, 1);
+          break;
+        }
         case 'board': {
           // everybody walks to it and gets in
           let all = true;
@@ -597,6 +642,8 @@ export class Battle {
           break;
         }
         case 'drive': {
+          // the lead vehicle of the convoy keeps within reach of the player
+          if (this.convoyOn && pv && this.crews.indexOf(cr) === this.convoyStats.lead && Math.hypot(v.x - pv.x, v.z - pv.z) > 110) { cmd.throttle = 0; cmd.steer = 0; break; }
           if (Math.hypot(goal[0] - cr.goal[0], goal[1] - cr.goal[1]) > 30) { cr.goal = goal; cr.route = this.routeTo(v.x, v.z, goal[0], goal[1]); }
           const wp = cr.route[0];
           if (!wp) { cr.state = 'deploy'; break; }
@@ -867,6 +914,13 @@ export class Battle {
     this.zoneT -= dt;
     if (this.zoneT <= 0) { this.zoneT = 0.5; this.tickZones(); if (c.mode === 'ops') this.setObjective(); }
     if (c.mode !== 'ops') { this.strikeT -= dt; if (this.strikeT <= 0) { this.strikeT = 70; this.callStrike(); } }
+    // enemy battalions (Capture, Full War): every ~2 minutes, one advances behind its commander
+    if (c.mode !== 'ops') {
+      this.battalionT -= dt;
+      if (this.battalionT <= 0 && this.state === 'running' && this.battalions.length < 2) { this.battalionT = 110; this.launchBattalion(); }
+      this.battalionSlow -= dt;
+      if (this.battalionSlow <= 0) { this.battalionSlow = 1; this.tickBattalions(); }
+    }
     // enemy air raids: announced (siren), then two jets bomb where we were
     this.enemyAirT -= dt;
     if (this.enemyAirT <= 0 && !this.raid && this.state === 'running') { this.enemyAirT = 80 + Math.random() * 40; this.announceRaid(); }
@@ -999,6 +1053,54 @@ export class Battle {
     this.onMessage('SQUAD REASSIGNED', 'تم توزيع الأدوار والمركبات');
   }
 
+  // ---------------------------------------------------------------- enemy battalions
+  /** A commander leads tanks, technicals and troops from an enemy base toward its target; on contact
+   *  the formation breaks and every unit picks its own targets. */
+  battalions: { cmdr: Enemy; units: Enemy[]; armor: Armor[]; tx: number; tz: number; engaged: boolean }[] = [];
+  private battalionT = 45; private battalionSlow = 0;
+  private launchBattalion(): void {
+    const c = this.cfg!;
+    const held = this.compounds.filter(q => this.compoundSide(q) === 'enemy');
+    const from = held.length ? held[Math.floor(Math.random() * held.length)] : null;
+    const [sx, sz] = from ? [from.x, from.z] : ENEMY_SPAWNS[Math.floor(Math.random() * ENEMY_SPAWNS.length)];
+    const tgt = c.mode === 'war' ? (this.enemyTarget ?? this.focus) : c.mode === 'capture' ? (this.focus ?? this.zones.find(z => z.owner === 'ally')) : null;
+    const p = this.ctx.players[0];
+    const [tx, tz] = tgt ? [tgt.x, tgt.z] : [p.x, p.z];
+    const cmdr = this.enemies.makeGround('gunner', sx, sz);
+    this.enemies.add(cmdr);
+    const units: Enemy[] = [];
+    for (let i = 0; i < 6 && this.enemyPool > 0; i++) {
+      const e = this.enemies.makeGround(i % 3 === 2 ? 'gunner' : 'trooper', sx + (Math.random() - 0.5) * 8, sz + (Math.random() - 0.5) * 8);
+      this.enemies.add(e); units.push(e); this.enemyPool--; this.enemySpawned++;
+    }
+    const armor: Armor[] = [];
+    for (const k of ['atruck', Math.random() < 0.5 ? 'atank' : 'atruck'] as const) {
+      const a = this.enemies.makeGround(k, sx + (Math.random() - 0.5) * 14, sz + (Math.random() - 0.5) * 14, Math.floor(Math.random() * 3)) as Armor;
+      this.enemies.add(a); armor.push(a);
+    }
+    this.battalions.push({ cmdr, units, armor, tx, tz, engaged: false });
+    this.onMessage('ENEMY BATTALION ADVANCING WITH ITS COMMANDER', 'كتيبة العدو تتقدم وراء قائدها', true);
+  }
+  private tickBattalions(): void {
+    const ours = [...this.ctx.players.filter(p => !p.dead), ...this.allies.list.filter(a => a.alive)];
+    for (let i = this.battalions.length - 1; i >= 0; i--) {
+      const b = this.battalions[i];
+      const all = [b.cmdr, ...b.units, ...b.armor].filter(e => e.alive);
+      if (!all.length) { this.battalions.splice(i, 1); continue; }
+      if (!b.engaged) {
+        // contact: anyone of ours within 120 m of any unit, or the commander is down
+        b.engaged = !b.cmdr.alive || all.some(e => ours.some(o => Math.hypot(o.x - e.x, o.z - e.z) < 120));
+        if (b.engaged) { this.onMessage('ENEMY BATTALION ENGAGED', 'اشتباك مع كتيبة العدو', true); continue; }
+        // the commander goes for the target; the rest keep their place behind him
+        const c = b.cmdr;
+        c.hear(b.tx, b.tz);
+        const dx = b.tx - c.x, dz = b.tz - c.z, l = Math.hypot(dx, dz) || 1, fx = dx / l, fz = dz / l;
+        b.units.forEach((u, k) => { if (u.alive) { const row = 1 + Math.floor(k / 3), col = (k % 3) - 1; u.hear(c.x - fx * row * 6 - fz * col * 5, c.z - fz * row * 6 + fx * col * 5); } });
+        b.armor.forEach((a, k) => { if (a.alive) a.goTo(c.x - fx * (22 + k * 16), c.z - fz * (22 + k * 16)); });
+      }
+    }
+  }
+
   /** Enemy jets: a target (a player, or where our soldiers bunch up), a siren, five seconds to move. */
   private announceRaid(): void {
     const humans = this.ctx.players.filter(p => p.id < 100 && !p.dead);
@@ -1023,6 +1125,14 @@ export class Battle {
   }
   /** Debug: an enemy raid now. */
   debugRaid(): void { this.announceRaid(); if (this.raid) this.raid.t = 0.5; }
+  debugBattalion(): void { this.launchBattalion(); }
+  battalionState(): { cmdr: boolean; units: number; armor: number; engaged: boolean; cx: number; cz: number; spread: number; armorMoved: number[] }[] {
+    return this.battalions.map(b => {
+      const all = [b.cmdr, ...b.units].filter(e => e.alive);
+      const spread = all.length ? Math.max(...all.map(e => Math.hypot(e.x - b.cmdr.x, e.z - b.cmdr.z))) : 0;
+      return { cmdr: b.cmdr.alive, units: b.units.filter(e => e.alive).length, armor: b.armor.filter(a => a.alive).length, engaged: b.engaged, cx: Math.round(b.cmdr.x), cz: Math.round(b.cmdr.z), spread: Math.round(spread), armorMoved: b.armor.map(a => Math.round(Math.hypot(a.x - b.cmdr.x, a.z - b.cmdr.z))) };
+    });
+  }
 
   /** The radio: a pair of jets on (x, z), flying in from our side. */
   strikeAt(x: number, z: number): void {

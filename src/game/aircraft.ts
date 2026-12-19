@@ -125,7 +125,7 @@ export class AirWing {
   enter(a: Aircraft): void {
     this.mine = a; this.camInit = false;
     this.loop?.stop();
-    this.loop = this.audio.loop(a.kind === 'heli' ? 'rotor' : 'jet_idle', 'world', 0.5);
+    this.loop = this.audio.loop(a.kind === 'heli' ? 'rotor' : 'jet_idle', 'engine', 0.6);
   }
   /** Out of the aircraft: only on the ground and nearly stopped. Returns where the pilot stands, or null. */
   exit(): { x: number; z: number; yaw: number } | null {

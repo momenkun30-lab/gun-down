@@ -448,8 +448,8 @@ export class DriveVehicle {
       if (this.starting <= 0 || !occupied) {
         this.cranking = false;
         if (occupied) {
-          this.engine = this.audio.loop(E.loop, 'world', this.cls === 'tank' ? 0.6 : 0.55);
-          if (S.skid > 0) this.tracks = this.audio.loop('tank_tracks', 'world', 0.0);
+          this.engine = this.audio.loop(E.loop, 'engine', this.cls === 'tank' ? 0.6 : 0.55);
+          if (S.skid > 0) this.tracks = this.audio.loop('tank_tracks', 'engine', 0.0);
         }
       }
     }

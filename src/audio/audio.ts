@@ -2,7 +2,7 @@
 // Every sound is synthesised in code at startup (original, no third-party audio files),
 // so nothing has to be downloaded and every sound is ours to license (see CREDITS.md).
 
-export type Bus = 'weapons' | 'enemies' | 'world' | 'ui';
+export type Bus = 'weapons' | 'enemies' | 'world' | 'ui' | 'engine';
 export type SoundName =
   | 'carbine' | 'shotgun' | 'enemy_rifle' | 'lmg' | 'enemy_shotgun'
   | 'mag_out' | 'mag_in' | 'bolt' | 'pump' | 'shell_in' | 'empty' | 'draw'
@@ -25,6 +25,8 @@ const SR = 44100; // full bandwidth: the crack of a shot lives above 8 kHz
 
 export interface LoopHandle { setPos(x: number, y: number, z: number): void; setRate(r: number): void; setVolume(v: number): void; stop(): void }
 
+const ENGINE_LEVEL = 0.5;
+
 export class AudioMixer {
   ctx: AudioContext | null = null;
   private warnedListener = false;
@@ -35,6 +37,23 @@ export class AudioMixer {
   readonly counts = new Map<SoundName, number>();
   private raw = new Map<SoundName, Float32Array>();
   private voices = 0;
+  /** The player's own shots: never dropped; past 24 at once the oldest is cut (a fast fade). */
+  private weaponVoices: { src: AudioBufferSourceNode; g: GainNode }[] = [];
+  private duckT = 0; private ducked = false;
+  /** Sounds skipped for the voice budget, per bus (tests: the player's gunfire must stay at 0). */
+  readonly dropped: Record<Bus, number> = { weapons: 0, enemies: 0, world: 0, ui: 0, engine: 0 };
+  /** While the player fires from a vehicle the engines dip to ~60 % and come back smoothly. */
+  duckEngines(firing: boolean): void {
+    const c = this.ctx, b = this.buses.get('engine');
+    if (!c || !b) return;
+    if (firing) this.duckT = c.currentTime + 0.35;
+    const want = firing || c.currentTime < this.duckT;
+    if (want === this.ducked) return;
+    this.ducked = want;
+    b.gain.cancelScheduledValues(c.currentTime);
+    b.gain.setTargetAtTime(want ? ENGINE_LEVEL * 0.6 : ENGINE_LEVEL, c.currentTime, want ? 0.06 : 0.35);
+  }
+  get engineGain(): number { return this.buses.get('engine')?.gain.value ?? 0; }
   private hrtf = false;
   muted = false;
 
@@ -56,7 +75,8 @@ export class AudioMixer {
         const comp = this.ctx.createDynamicsCompressor();
         comp.threshold.value = -14; comp.ratio.value = 4;
         this.master.connect(comp).connect(this.ctx.destination);
-        const levels: Record<Bus, number> = { weapons: 0.75, enemies: 0.8, world: 0.9, ui: 0.6 };
+        // gunfire sits above everything else; engines have their own (lower) bus, ducked while the player fires
+        const levels: Record<Bus, number> = { weapons: 1.0, enemies: 0.7, world: 0.85, ui: 0.6, engine: ENGINE_LEVEL };
         for (const b of Object.keys(levels) as Bus[]) {
           const g = this.ctx.createGain();
           g.gain.value = levels[b];
@@ -95,7 +115,9 @@ export class AudioMixer {
     this.counts.set(name, (this.counts.get(name) ?? 0) + 1);
     const c = this.ctx;
     if (!c || this.muted || c.state !== 'running') return;
-    if (this.voices > 28) return;
+    // the voice budget: other sounds give way first; the player's gunfire always plays
+    if (bus !== 'weapons' && this.voices > 26) { this.dropped[bus]++; return; }
+    if (bus !== 'weapons' && bus !== 'ui' && this.voices > 18 && (bus === 'enemies' || bus === 'world') && Math.random() < 0.5) { this.dropped[bus]++; return; }
     const buf = this.buffers.get(name);
     if (!buf) return;
     const src = c.createBufferSource();
@@ -112,8 +134,13 @@ export class AudioMixer {
     }
     tail.connect(this.buses.get(bus)!);
     this.voices++;
-    src.onended = () => { this.voices--; src.disconnect(); g.disconnect(); if (tail !== g) tail.disconnect(); };
-    src.start();
+    if (bus === 'weapons') {
+      const wv = { src, g };
+      this.weaponVoices.push(wv);
+      if (this.weaponVoices.length > 24) { const old = this.weaponVoices.shift()!; try { old.g.gain.setTargetAtTime(0, c.currentTime, 0.015); old.src.stop(c.currentTime + 0.06); } catch { /* ended */ } }
+      src.onended = () => { this.voices--; const i = this.weaponVoices.indexOf(wv); if (i >= 0) this.weaponVoices.splice(i, 1); src.disconnect(); g.disconnect(); if (tail !== g) tail.disconnect(); };
+    } else src.onended = () => { this.voices--; src.disconnect(); g.disconnect(); if (tail !== g) tail.disconnect(); };
+    src.start(0);
   }
 
   loop(name: SoundName, bus: Bus, volume = 0.5): LoopHandle | null {

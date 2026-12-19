@@ -60,6 +60,8 @@ export class Armor extends Enemy {
   hold = false;
   /** Stationed at a base (battles): stays where it is parked, but its gun fights. */
   guard = false;
+  /** Battles: drive toward (x, z) while not fighting (an enemy battalion following its commander). */
+  goTo(x: number, z: number): void { this.wx = x; this.wz = z; }
   private S: (typeof SPEC)[ArmorKind];
   private vis: GlbVisual | null;
   private turret: THREE.Object3D | null = null;
