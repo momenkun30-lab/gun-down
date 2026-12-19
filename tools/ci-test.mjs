@@ -1962,7 +1962,7 @@ try {
   await B(() => window.__gd.god(false));
   await B(() => window.__gd.battle.airSet(12, 180, -0.6));
   const crash = await until(P, () => window.__gd.battle.airStats().crashes > 0 ? window.__gd.battle.player() : null, null, 20000, 200);
-  const back = await until(P, () => { const p = window.__gd.battle.player(); return !p.dead && p.x < -150 && !p.riding ? p : null; }, null, 90000, 500);
+  const back = crash ? await until(P, () => { const p = window.__gd.battle.player(); return !p.dead && Math.hypot(p.x + 214, p.z) < 12 && !p.riding ? p : null; }, null, 90000, 500) : null;
   await B(() => window.__gd.god(true));
   log('jet', JSON.stringify({ j0, j1, j2, sb0, sb1, crash, back }));
   j0 && j1 && j2.y > 120 && !j2.grounded && sb1.bombs > sb0.bombs && crash && back

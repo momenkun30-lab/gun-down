@@ -245,3 +245,35 @@ Debug (`?debug=1&autostart=0`): `__gd.mission()`, `wave(n)`, `director()`, `heat
 - **Enemy bases.** Every zone and outpost is a walled compound: HESCO walls, two gates with posts and a boom, sandbag positions, two watchtowers, a barracks, a bunker and a tent. From the start each one is manned by soldiers and holds a parked tank or technical that fights from where it stands. Enemy reinforcements come out of the bases the enemy still holds.
 - **Ground guns.** On the large map the touch layout was being reset every tick while you manned a gun, which dropped the FIRE finger and the aiming drag. Fixed.
 - **Radio (لاسلكي) button.** Also on the left edge (key **M**). It opens the tactical map; tapping a spot or a base sends two F-15s straight over it, and the bombs fall on that spot. There is a 20 s cooldown.
+
+### Phase 4: aircraft, enemy air raids, minimap, realistic mode
+
+- **Aircraft** (`src/game/aircraft.ts`, large map). There are two you can fly:
+  - **Z-10 helicopter**, beside the warehouses (-303, 0).
+    - Phone: GAS climbs, BRAKE descends, the steer buttons turn, and a finger drag turns and tilts the nose (nose down = forward).
+    - Keyboard: Space/C up and down, W/S tilt, A/D turn, mouse to aim.
+    - Weapons: FIRE = 30 mm gun, ROCKET = rockets. The descent slows near the ground to help you land.
+  - **F-15**, at the head of the airbase runway (-705, -520).
+    - Controls: GAS/BRAKE (or W/S) set the throttle, steer banks the jet, a drag lifts the nose.
+    - Take-off: above 62 m/s, pull the nose up.
+    - Weapons: FIRE = cannon, ROCKET = bomb.
+  - **Both:**
+    - Hitting the ground or a building too fast is a crash, and the pilot dies (in a battle you respawn at the base).
+    - The airspace reaches ±1300 m and up to 900 m.
+    - You can only get out on the ground once stopped.
+    - The chase camera's view distance rises to 1600 m while you fly.
+- **Enemy air raids** in battles every 80–120 s. A siren and a warning come first; five seconds later two jets bomb where a player or a group of our soldiers was standing.
+- **HUD:**
+  - Health and armour are at the bottom centre.
+  - A round minimap sits in the top-left corner (360 m around you, north up). Tap it to open the full map, which has ✕ to close and tap-to-call airstrikes.
+  - The radio and Command buttons are under the minimap.
+- **Realistic mode** (a switch on the battle setup screen):
+  - Rounds hurt you twice as much and hurt enemies 1.8× as much.
+  - No crosshair (aim down the sights) and no aim assist.
+  - 3 lives.
+  - Enemies show on the maps only within 140 m of one of our soldiers, a player or an aircraft.
+- **AI:**
+  - Soldiers on foot and vehicle crews route around the walled bases, the warehouses and the bases in the middle, instead of walking into walls.
+  - A stationed enemy tank or technical comes out to fight once someone gets within ~115 m of it or it is hit.
+- **Graphics:** phones with 6 GB of memory and 8 or more cores now start on HIGH; the quality is detected once more on this update.
+- **Tests:** `GD_ONLY=p4` runs only the phase 4 checks.

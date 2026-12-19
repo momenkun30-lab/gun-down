@@ -210,6 +210,7 @@ export class AirWing {
       if (a.grounded && a.pitch <= 0.02) a.vy = 0; else a.vy = f.y * a.speed + (a.speed < J.takeoff && !a.grounded ? -6 : 0);
     }
     // move, with a crash check along the way
+    const wasUp = !a.grounded;
     const len = Math.hypot(a.vx, a.vy, a.vz) * dt;
     if (len > 0.001) {
       let hit = this.ctx.physics.rayDistance(a.x, a.y + 1.2, a.z, a.vx * dt / len, a.vy * dt / len, a.vz * dt / len, len + 2.5, undefined, GROUP_WORLD);
@@ -222,7 +223,7 @@ export class AirWing {
     // the ground: a soft landing or a crash
     if (a.y <= S.gear) {
       const hard = a.kind === 'heli' ? a.vy < -7 || a.groundSpeed > 16 : a.vy < -9 || Math.abs(a.pitch) > 0.35 || Math.abs(a.roll) > 0.5;
-      if (hard && !a.grounded) { this.crash(a); return; }
+      if (hard && wasUp) { this.crash(a); return; }
       a.y = S.gear; a.vy = Math.max(0, a.vy);
       if (a.kind === 'heli') { a.vx *= 0.8; a.vz *= 0.8; }
     }
