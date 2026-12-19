@@ -205,6 +205,8 @@ export class AirWing {
       }
       // below take-off speed in the air the nose drops and it sinks
       if (!a.grounded && a.speed < J.takeoff) { a.pitch -= dt * 0.25; a.vy = Math.min(a.vy, -((J.takeoff - a.speed) * 0.25)); }
+      // on the ground with the nose pushed into it at speed: a crash
+      if (a.grounded && a.pitch < -0.25 && a.speed > 40) { this.crash(a); return; }
       const f = a.fwd(this.v);
       a.vx = f.x * a.speed; a.vz = f.z * a.speed;
       if (a.grounded && a.pitch <= 0.02) a.vy = 0; else a.vy = f.y * a.speed + (a.speed < J.takeoff && !a.grounded ? -6 : 0);
@@ -222,8 +224,9 @@ export class AirWing {
     a.x += a.vx * dt; a.y += a.vy * dt; a.z += a.vz * dt;
     // the ground: a soft landing or a crash
     if (a.y <= S.gear) {
-      // well below the ground and fast: always a crash
+      // well below the ground and fast, or a jet meeting the ground nose-down / far too fast: a crash
       if (a.y < S.gear - 0.05 && (a.vy < -9 || Math.hypot(a.vx, a.vz) > 40)) { this.crash(a); return; }
+      if (a.kind === 'jet' && a.speed > 40 && (a.pitch < -0.2 || (wasUp && a.speed > 110))) { this.crash(a); return; }
       const hard = a.kind === 'heli' ? a.vy < -7 || a.groundSpeed > 16 : a.vy < -9 || Math.abs(a.pitch) > 0.35 || Math.abs(a.roll) > 0.5;
       if (hard && wasUp) { this.crash(a); return; }
       a.y = S.gear; a.vy = Math.max(0, a.vy);
