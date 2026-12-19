@@ -1959,7 +1959,8 @@ try {
   await P.waitForTimeout(1500);
   await P.screenshot({ path: `${OUT}/p4-jet.png` });
   const sb1 = await B(() => window.__gd.battle.airStats());
-  await B(() => window.__gd.god(false));
+  // (god mode stays on: a crash kills the pilot regardless)
+  await until(P, () => window.__gd.battle.air().mine === 'jet' ? 1 : null, null, 5000, 200);
   await B(() => window.__gd.battle.airSet(12, 180, -0.6));
   const crash = await until(P, () => window.__gd.battle.airStats().crashes > 0 ? window.__gd.battle.player() : null, null, 20000, 200);
   const back = crash ? await until(P, () => { const p = window.__gd.battle.player(); return !p.dead && Math.hypot(p.x + 214, p.z) < 12 && !p.riding ? p : null; }, null, 90000, 500) : null;
