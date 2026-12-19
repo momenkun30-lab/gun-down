@@ -28,7 +28,7 @@ export interface TierSpec {
   haze: boolean;
 }
 
-const KEY = 'gd.tier.v1';
+const KEY = 'gd.tier.v2';
 
 export function isTouchDevice(): boolean {
   return matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1;
@@ -84,7 +84,8 @@ function detectTier(): Tier {
     if (mem <= 3 || cores <= 4) return 'LOW';
     if (/Mali-(4|T)|Adreno \(TM\) [3-5]\d\d|PowerVR|Adreno.*6[01]\d/i.test(gpu)) return 'LOW';
     if (/Apple GPU/i.test(gpu) || /Adreno \(TM\) (7[3-9]\d|8\d\d)|Immortalis|Mali-G7[1-9]/i.test(gpu)) return 'HIGH';
-    return 'MEDIUM';
+    // phase 4: phones with plenty of memory and cores get the HIGH look
+    return mem >= 6 && cores >= 8 ? 'HIGH' : 'MEDIUM';
   }
   if (/Intel/i.test(gpu) && !/Arc/i.test(gpu)) return 'MEDIUM';
   if (cores <= 2) return 'LOW';

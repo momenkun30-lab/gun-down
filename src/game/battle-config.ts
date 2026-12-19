@@ -24,6 +24,8 @@ export interface SquadSlot {
 export interface BattleConfig {
   map: BattleMap;
   mode: BattleMode;
+  /** Realistic mode: deadlier rounds both ways, no crosshair or aim assist, 3 lives, enemies on the map only where someone of ours sees them. */
+  realistic?: boolean;
   /** Friendly AI soldiers in all (reinforcements included). */
   allies: number;
   /** Enemy soldiers in all. */

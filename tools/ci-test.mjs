@@ -77,6 +77,19 @@ const drag = (pg, x0, y0, x1, y1, steps = 8) => pg.evaluate(([x0, y0, x1, y1, st
   for (let i = 1; i <= steps; i++) ev('pointermove', x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps);
   ev('pointerup', x1, y1);
 }, [x0, y0, x1, y1, steps]);
+/** Presses an on-screen touch button the way a finger does (pointer events on the button itself). */
+const touchBtn = (pg, id, ms = 250) => pg.evaluate(async ([id, ms]) => {
+  const b = document.querySelector(`.touch-layer .tbtn[data-id="${id}"]`);
+  if (!b) return 'missing';
+  const r = b.getBoundingClientRect();
+  if (!r.width || getComputedStyle(b).display === 'none') return 'hidden';
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const ev = t => b.dispatchEvent(new PointerEvent(t, { pointerId: 91, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, cancelable: true }));
+  ev('pointerdown');
+  await new Promise(res => setTimeout(res, ms));
+  ev('pointerup');
+  return 'ok';
+}, [id, ms]);
 /** Angle between a shot direction and a yaw / pitch. */
 const offAim = (s, yaw, pitch) => Math.acos(Math.max(-1, Math.min(1, s.dx * Math.sin(yaw) * Math.cos(pitch) + s.dy * Math.sin(pitch) + s.dz * Math.cos(yaw) * Math.cos(pitch))));
 // GD_ONLY=new runs only the online / intro / AI-teammate checks (quick iteration from the Actions tab)
@@ -85,13 +98,15 @@ const ONLY_NEW = process.env.GD_ONLY === 'new';
 const ONLY_P2 = process.env.GD_ONLY === 'p2';
 // GD_ONLY=p3 runs only the phase 3 checks (battle setup, Operations / Capture / Full War, co-op battle)
 const ONLY_P3 = process.env.GD_ONLY === 'p3';
+// GD_ONLY=p4 runs only the phase 4 checks (aircraft, enemy raids, minimap, realistic mode, AI movement)
+const ONLY_P4 = process.env.GD_ONLY === 'p4';
 /** Play Solo now opens the battle setup; its default (the small base) is the campaign. */
 async function clickSolo(pg, opts) {
   await pg.click('#menu [data-act="solo"]', opts);
   await pg.waitForSelector('#battle-setup:not(.hidden) [data-act="start"]', { timeout: 15000 });
   await pg.click('#battle-setup [data-act="start"]');
 }
-if (!ONLY_NEW && !ONLY_P2 && !ONLY_P3) {
+if (!ONLY_NEW && !ONLY_P2 && !ONLY_P3 && !ONLY_P4) {
 // -------------------------------------------------------------- desktop run
 const { page, errors } = await open({ viewport: { width: 1280, height: 720 } });
 log('## Boot');
@@ -609,7 +624,7 @@ log(`co-op errors host ${hostP.errors.length} client ${joinP.errors.length}`, [.
 
 } // end of the full run
 
-if (!ONLY_P2 && !ONLY_P3) {
+if (!ONLY_P2 && !ONLY_P3 && !ONLY_P4) {
 // -------------------------------------------------------------- online room over the internet, the big base, vehicles
 log('## Online: room through the public relays, link join, lobby, chat');
 const oh = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');   // host on a phone in landscape
@@ -1369,7 +1384,7 @@ try {
 
 // -------------------------------------------------------------- phase 2: warehouses, the supplied vehicles, districts, jets, M249 / RPG-7
 await closeAll();
-if (!ONLY_P3) {
+if (!ONLY_P3 && !ONLY_P4) {
 log('## Phase 2: warehouses, vehicles, districts, jets, M249, RPG-7');
 try {
   const wp = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');
@@ -1530,6 +1545,7 @@ try {
 await closeAll();
 
 // ============================================================== phase 3: battle modes on the large map
+if (!ONLY_P4) {
 log('## Phase 3: battle setup, Military Operations, Capture, Full War');
 try {
   const bp = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');
@@ -1655,19 +1671,6 @@ await closeAll();
 
 // ---- the fixes brief: scrolling setup, Command button, seats, warehouse bays, enemy compounds, ground guns, radio airstrike, roads
 log('## Phase 3 fixes');
-/** Presses an on-screen touch button the way a finger does (pointer events on the button itself). */
-const touchBtn = (pg, id, ms = 250) => pg.evaluate(async ([id, ms]) => {
-  const b = document.querySelector(`.touch-layer .tbtn[data-id="${id}"]`);
-  if (!b) return 'missing';
-  const r = b.getBoundingClientRect();
-  if (!r.width || getComputedStyle(b).display === 'none') return 'hidden';
-  const x = r.left + r.width / 2, y = r.top + r.height / 2;
-  const ev = t => b.dispatchEvent(new PointerEvent(t, { pointerId: 91, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, cancelable: true }));
-  ev('pointerdown');
-  await new Promise(res => setTimeout(res, ms));
-  ev('pointerup');
-  return 'ok';
-}, [id, ms]);
 try {
   const fp = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');
   const P = fp.page;
@@ -1847,6 +1850,127 @@ try {
   log('co-op battle errors', h.errors.length + g.errors.length, [...h.errors, ...g.errors].slice(0, 4).join(' | '));
   h.errors.length + g.errors.length === 0 ? pass('coopBattleErrors') : fail('coopBattleErrors', [...h.errors, ...g.errors][0]);
 } catch (e) { fail('coopBattle', String(e).slice(0, 300)); log('co-op battle error', String(e)); }
+} // end of !ONLY_P4
+await closeAll();
+
+// ============================================================== phase 4: aircraft, enemy raids, minimap, realistic mode, AI movement
+log('## Phase 4');
+try {
+  const q = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');
+  const P = q.page;
+  const B = (f, a) => P.evaluate(f, a);
+  await P.click('#menu [data-act="lang"]', { timeout: 120000 });
+  await P.waitForTimeout(300);
+  // ---- realistic Capture: options applied, the minimap on screen
+  await B(() => window.__gd.battle.start('capture', { realistic: true }));
+  await until(P, () => { const b = window.__gd.battle; return b.active() && b.crews().length >= 2 ? 1 : null; }, null, 120000, 500);
+  await B(() => window.__gd.god(true));
+  await P.waitForTimeout(1500);
+  const real = await B(() => window.__gd.battle.realistic());
+  await P.screenshot({ path: `${OUT}/p4-realistic-hud.png` });
+  log('realistic', JSON.stringify(real));
+  real.on && real.taken === 2 && real.lethality === 1.8 && real.lives === 3 && real.cross === '0' && real.mini
+    ? pass('realisticMode', 'realistic mode: rounds twice as deadly for you and 1.8× for the enemy, no crosshair, no aim assist, 3 lives; minimap on screen') : fail('realisticMode', JSON.stringify(real));
+  // ---- the minimap opens the big map
+  await P.click('#mini-map');
+  await P.waitForTimeout(600);
+  const mm = await B(() => window.__gd.battle.radio());
+  await P.click('#tac-map [data-act="close"]');
+  await P.waitForTimeout(400);
+  const mm2 = await B(() => window.__gd.battle.radio());
+  mm.open && !mm2.open ? pass('minimap', 'minimap in the corner; a tap opens the full map, ✕ closes it') : fail('minimap', JSON.stringify({ mm, mm2 }));
+  // ---- AI on foot keeps moving (round walls, not stuck on them)
+  const a0 = await B(() => window.__gd.battle.allies());
+  await P.waitForTimeout(60000);
+  const a1 = await B(() => window.__gd.battle.allies());
+  const foot = a0.filter(a => a.riding === null);
+  const moved = foot.filter(a => { const b = a1.find(q => Math.abs(q.x - a.x) + Math.abs(q.z - a.z) > 0 && q.role === a.role); return b; }).length;
+  const dists = a0.map((a, i) => a1[i] ? Math.hypot(a1[i].x - a.x, a1[i].z - a.z) : 0);
+  const going = dists.filter(d => d > 12).length;
+  log('ai movement', JSON.stringify({ n0: a0.length, n1: a1.length, dists: dists.map(d => Math.round(d)), foot: foot.length, moved }));
+  const crews = await B(() => window.__gd.battle.crews());
+  const crewMoved = crews.filter(c => Math.hypot(c.x + 220, c.z + 14) > 60).length;
+  log('crews after a minute', JSON.stringify(crews));
+  going >= Math.ceil(a0.length * 0.6) && crewMoved >= 1 ? pass('aiMovement', `${going}/${a0.length} soldiers covered over 12 m in a minute; ${crewMoved} vehicle crew(s) well on their way`) : fail('aiMovement', JSON.stringify({ dists, crews }));
+  // ---- stationed enemy vehicles come out when someone closes in; enemy soldiers and armour move
+  const g0 = await B(() => window.__gd.battle.garrison());
+  const comps = await B(() => window.__gd.battle.compounds());
+  const tgt = comps[0];
+  const e0 = await B(() => window.__gd.armor.state ? window.__gd.armor.state() : null);
+  await B(c => window.__gd.teleport(c.x - c.h - 60, 0.05, c.z, -Math.PI / 2), tgt);
+  const g1 = await until(P, n => { const g = window.__gd.battle.garrison(); return g.guards < n ? g : null; }, g0.guards, 60000, 1000);
+  await P.waitForTimeout(8000);
+  const e1 = await B(() => window.__gd.armor.state ? window.__gd.armor.state() : null);
+  await P.screenshot({ path: `${OUT}/p4-enemy-sally.png` });
+  log('enemy vehicles', JSON.stringify({ g0, g1, e0: e0 && e0.slice ? e0.slice(0, 6) : e0, e1: e1 && e1.slice ? e1.slice(0, 6) : e1 }));
+  g1 ? pass('enemyVehiclesMove', `${g0.guards - g1.guards} stationed enemy vehicle(s) left their post to fight when we came within ~115 m`) : fail('enemyVehiclesMove', JSON.stringify({ g0, g1 }));
+  // ---- enemy air raid: siren, then bombs
+  const r0 = await B(() => window.__gd.battle.raids());
+  await B(() => window.__gd.battle.raid());
+  const r1 = await until(P, n => window.__gd.battle.raids() > n ? window.__gd.battle.raids() : null, r0, 30000, 300);
+  await P.waitForTimeout(1500);
+  await P.screenshot({ path: `${OUT}/p4-enemy-raid.png` });
+  r1 ? pass('enemyAirRaid', 'enemy jets announced (siren) and flew a bombing run over our position') : fail('enemyAirRaid', String(r1));
+  await B(() => window.__gd.god(true));
+
+  // ---- the helicopter: get in with the button, climb, shoot, rockets, land, get out
+  await B(() => window.__gd.battle.start('ops'));
+  await until(P, () => window.__gd.battle.active() ? 1 : null, null, 60000, 500);
+  await B(() => window.__gd.god(true));
+  await B(() => window.__gd.battle.airTo('heli'));
+  await P.waitForTimeout(800);
+  const hint = await B(() => document.querySelector('.veh-hud')?.textContent ?? '');
+  await touchBtn(P, 'interact', 200);
+  const h0 = await until(P, () => window.__gd.battle.air().mine === 'heli' ? window.__gd.battle.air() : null, null, 8000, 200);
+  await B(() => window.__gd.hold('gas', true));
+  const h1 = await until(P, () => { const s = window.__gd.battle.air(); return s.y > 18 ? s : null; }, null, 60000, 300);
+  await B(() => window.__gd.release('gas'));
+  await B(() => window.__gd.battle.airSet(window.__gd.battle.air().y, 30, -0.25));
+  const st0 = await B(() => window.__gd.battle.airStats());
+  await B(() => window.__gd.hold('fire', true)); await P.waitForTimeout(2500); await B(() => window.__gd.release('fire'));
+  await B(() => window.__gd.hold('ads', true)); await P.waitForTimeout(2500); await B(() => window.__gd.release('ads'));
+  await P.waitForTimeout(2000);
+  const st1 = await B(() => window.__gd.battle.airStats());
+  const h2 = await B(() => window.__gd.battle.air());
+  await P.screenshot({ path: `${OUT}/p4-heli.png` });
+  await B(() => window.__gd.battle.airSet(window.__gd.battle.air().y, 0, 0));
+  await B(() => window.__gd.hold('brake', true));
+  const h3 = await until(P, () => { const s = window.__gd.battle.air(); return s.grounded && s.speed < 3 ? s : null; }, null, 90000, 400);
+  await B(() => window.__gd.release('brake'));
+  await P.waitForTimeout(500);
+  await touchBtn(P, 'exit', 200);
+  const out = await until(P, () => !window.__gd.battle.air().mine ? window.__gd.battle.player() : null, null, 6000, 200);
+  log('heli', JSON.stringify({ hint, h0, h1, h2, h3, st0, st1, out }));
+  h0 && h1 && h2.x !== h0.x && st1.shots > st0.shots && st1.rockets > st0.rockets && h3 && out && !out.riding && st1.crashes === 0
+    ? pass('heliFlight', `“${hint.trim()}” → got in with the button; climbed to ${h1.y} m; flew ${Math.round(st1.flown)} m; ${st1.shots - st0.shots} cannon rounds, ${st1.rockets - st0.rockets} rockets; landed and got out`) : fail('heliFlight', JSON.stringify({ hint, h0, h1, h2, h3, st1, out }));
+  // ---- the jet: throttle up on the runway, airborne, a bomb; a crash kills the pilot (respawn at base)
+  await B(() => window.__gd.battle.airTo('jet'));
+  await P.waitForTimeout(800);
+  await touchBtn(P, 'interact', 200);
+  const j0 = await until(P, () => window.__gd.battle.air().mine === 'jet' ? window.__gd.battle.air() : null, null, 8000, 200);
+  await B(() => window.__gd.hold('gas', true));
+  const j1 = await until(P, () => { const s = window.__gd.battle.air(); return s.speed > 25 ? s : null; }, null, 90000, 300);
+  await B(() => window.__gd.release('gas'));
+  await B(() => window.__gd.battle.airSet(160, 170, 0.05));
+  await P.waitForTimeout(3000);
+  const j2 = await B(() => window.__gd.battle.air());
+  const sb0 = await B(() => window.__gd.battle.airStats());
+  await B(() => window.__gd.hold('ads', true)); await P.waitForTimeout(1500); await B(() => window.__gd.release('ads'));
+  await P.waitForTimeout(1500);
+  await P.screenshot({ path: `${OUT}/p4-jet.png` });
+  const sb1 = await B(() => window.__gd.battle.airStats());
+  await B(() => window.__gd.god(false));
+  await B(() => window.__gd.battle.airSet(12, 180, -0.6));
+  const crash = await until(P, () => window.__gd.battle.airStats().crashes > 0 ? window.__gd.battle.player() : null, null, 20000, 200);
+  const back = await until(P, () => { const p = window.__gd.battle.player(); return !p.dead && p.x < -150 && !p.riding ? p : null; }, null, 90000, 500);
+  await B(() => window.__gd.god(true));
+  log('jet', JSON.stringify({ j0, j1, j2, sb0, sb1, crash, back }));
+  j0 && j1 && j2.y > 120 && !j2.grounded && sb1.bombs > sb0.bombs && crash && back
+    ? pass('jetFlight', `F-15 on the runway: throttle to ${j1.speed} m/s; in the air at ${j2.y} m / ${j2.speed} m/s; ${sb1.bombs - sb0.bombs} bomb(s); a dive into the ground crashed it and the pilot respawned at the base`) : fail('jetFlight', JSON.stringify({ j0, j1, j2, sb1, crash, back }));
+  log('phase 4 errors', q.errors.length, q.errors.slice(0, 4).join(' | '));
+  q.errors.length === 0 ? pass('phase4Errors') : fail('phase4Errors', q.errors[0]);
+  await q.ctx.close().catch(() => {});
+} catch (e) { fail('phase4', String(e).slice(0, 300)); log('phase 4 error', String(e)); }
 
 await browser.close();
 server.close();

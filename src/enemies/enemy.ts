@@ -241,7 +241,10 @@ export abstract class Enemy implements Damageable {
     return { mul: 1, crit: false, blocked: false, surface: 'armour' };
   }
 
+  /** Realistic mode: every hit on an enemy does this much more. */
+  static lethality = 1;
   damage(amount: number, part: HitPart, kind: DamageKind, dx: number, dy: number, dz: number, fromPlayer: boolean): DamageResult {
+    amount *= Enemy.lethality;
     const r = RESULT;
     r.dealt = 0; r.crit = false; r.killed = false; r.blocked = false; r.surface = 'armour';
     if (!this.alive) return r;

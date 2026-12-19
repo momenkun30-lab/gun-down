@@ -85,10 +85,10 @@ export class TacMap {
   }
 
   /** The ground, the perimeter, the ring road, runways, the two bases in the middle, warehouses, districts. */
-  private drawBase(): HTMLCanvasElement {
-    const c = document.createElement('canvas'); c.width = c.height = this.size;
-    const g = c.getContext('2d')!, S = this.size;
-    const P = (x: number, z: number) => this.toPx(x, z);
+  private drawBase(S = this.size): HTMLCanvasElement {
+    const c = document.createElement('canvas'); c.width = c.height = S;
+    const g = c.getContext('2d')!;
+    const P = (x: number, z: number): [number, number] => [(x + HALF) * S / (HALF * 2), (z + HALF) * S / (HALF * 2)];
     const R = (x0: number, z0: number, x1: number, z1: number) => { const [a, b] = P(x0, z0), [d, e] = P(x1, z1); return [a, b, d - a, e - b] as const; };
     g.fillStyle = '#3b3326'; g.fillRect(0, 0, S, S);
     // a faint grid every 100 m
@@ -157,6 +157,45 @@ export class TacMap {
     const [x, z] = this.toWorld((e.clientX - r.left) * k, (e.clientY - r.top) * k);
     this.pick(x, z);
   }
+  // ---------------------------------------------------------------- minimap
+  private mini: HTMLCanvasElement | null = null;
+  private miniBase: HTMLCanvasElement | null = null;
+  /** The small map in the corner: 360 m around the player, north up; tapping it opens the big map. */
+  attachMini(host: HTMLElement, onTap: () => void): HTMLElement {
+    const box = document.createElement('div');
+    box.id = 'mini-map'; box.className = 'hidden';
+    box.innerHTML = '<canvas width="240" height="240"></canvas><span class="mm-n">N</span><span class="mm-x">⤢</span>';
+    host.appendChild(box);
+    this.mini = box.querySelector('canvas')!;
+    box.addEventListener('pointerdown', e => e.stopPropagation());
+    box.addEventListener('click', e => { e.stopPropagation(); onTap(); });
+    return box;
+  }
+  drawMini(px: number, pz: number, yaw: number): void {
+    const cv = this.mini;
+    if (!cv) return;
+    if (!this.miniBase) this.miniBase = this.drawBase(2048);
+    const g = cv.getContext('2d')!, S = cv.width, R = 180, k = 2048 / (HALF * 2);
+    const d = this.data();
+    g.clearRect(0, 0, S, S);
+    g.save();
+    g.beginPath(); g.arc(S / 2, S / 2, S / 2 - 2, 0, Math.PI * 2); g.clip();
+    g.drawImage(this.miniBase, (px - R + HALF) * k, (pz - R + HALF) * k, R * 2 * k, R * 2 * k, 0, 0, S, S);
+    const P = (x: number, z: number): [number, number] => [(x - px + R) / (R * 2) * S, (z - pz + R) / (R * 2) * S];
+    const dot = (x: number, z: number, r: number, c: string) => { const [a, b] = P(x, z); if (a < -10 || b < -10 || a > S + 10 || b > S + 10) return; g.beginPath(); g.arc(a, b, r, 0, Math.PI * 2); g.fillStyle = c; g.fill(); };
+    for (const b of d.bases) { const [a, c] = P(b.x - b.h, b.z - b.h), [e, f] = P(b.x + b.h, b.z + b.h); g.strokeStyle = COL[b.side]; g.lineWidth = 3; g.strokeRect(a, c, e - a, f - c); }
+    for (const z of d.zones) dot(z.x, z.z, 9, COL[z.owner]);
+    for (const v of d.vehicles) dot(v.x, v.z, 3.5, '#c7d1db');
+    for (const a of d.allies) dot(a.x, a.z, 4, '#5dff6a');
+    for (const e of d.enemies) dot(e.x, e.z, e.armor ? 6 : 4, '#ff4b3e');
+    for (const p of d.players) if (!p.me) dot(p.x, p.z, 6, '#00e5ff');
+    g.restore();
+    // me, in the middle, pointing where I look
+    g.save(); g.translate(S / 2, S / 2); g.rotate(-yaw);
+    g.beginPath(); g.moveTo(0, -13); g.lineTo(9, 10); g.lineTo(-9, 10); g.closePath();
+    g.fillStyle = '#ffd27a'; g.fill(); g.strokeStyle = '#000'; g.lineWidth = 2; g.stroke(); g.restore();
+  }
+
   /** Picks a target (also used by tests). */
   pick(x: number, z: number): void {
     const cx = Math.max(-840, Math.min(840, x)), cz = Math.max(-840, Math.min(840, z));

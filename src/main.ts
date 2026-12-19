@@ -66,6 +66,7 @@ import { buildExpanse, openKestrelGates, openNileGates, EXPANSE_HALF, TOWER_FLOO
 import { Outposts } from './world/outposts';
 import { MotorPool } from './game/motor-pool';
 import { Battle } from './game/battle';
+import { AirWing, type AirInput, type AirKind } from './game/aircraft';
 import type { VehicleKind } from './game/vehicle-catalog';
 import { decodeConfig, defaultConfig, encodeConfig, type BattleConfig, type BattleMode } from './game/battle-config';
 import { BattleSetup } from './ui/battle-setup';
@@ -78,7 +79,7 @@ import { Music } from './audio/music';
 import { SOUNDTRACK_URL } from './assets/audio/soundtrack';
 import type { FireEvent } from './game/mounted';
 import type { Collider } from './world/layout-types';
-import type { Enemy } from './enemies/enemy';
+import { Enemy } from './enemies/enemy';
 import { Armory } from './world/armory';
 import { Emplacements, gateSites, kestrelPoints, towerSites } from './game/emplacements';
 import { Armor } from './enemies/armor';
@@ -538,6 +539,7 @@ async function boot(): Promise<void> {
     // battles: a death means a respawn at the base, not a downed state
     health.onDown = coop && !bat ? () => !coop!.partner.dead && !coop!.partner.downed && coop!.link.open : null;
     playerMedic = false; respawnAt = 0;
+    realistic = false; applyRealism();
     menu.close(); coopScreen.close(); results.close(); cards.close(); lobby.close(); onlineScreen.close();
     if (m === 'solo') { online = practice; if (coop) { coop.dispose(); coop = null; } }
     if (bat) online = true;
@@ -570,6 +572,8 @@ async function boot(): Promise<void> {
         if (mode !== m || battleCfg !== bat || ended) return;
         for (const w of outposts.warehouses) if (!w.broken) w.setNet(0, true);
         battle.start(bat, m === 'client');
+        realistic = !!bat.realistic; applyRealism();
+        if (realistic && battle.mode !== 'war') battle.playerLives = 3;
         applyRole(bat, m === 'client' ? 'p2' : 'p1');
         sideLabels(); radioReadyAt = 0;
         side.querySelector('.bs-cmd')!.classList.add('pulse');
@@ -590,6 +594,13 @@ async function boot(): Promise<void> {
       if (best) { const e = best.exitPoint('driver'); player.teleport(e.x, 0.05, e.z, player.yaw); }
     }
   };
+  /** Realistic mode (a battle option): deadlier rounds both ways, no crosshair or aim assist, 3 lives. */
+  let realistic = false;
+  const applyRealism = () => {
+    health.takenMul = realistic ? 2 : 1;
+    Enemy.lethality = realistic ? 1.8 : 1;
+    document.body.classList.toggle('realistic', realistic);
+  };
   /** Medic: health comes back slowly. Respawn: seconds left (0 = none pending). */
   let playerMedic = false;
   let respawnAt = 0;
@@ -597,8 +608,11 @@ async function boot(): Promise<void> {
     respawnAt = 0;
     if (!battle.active || mode === 'menu' || ended) return;
     health.reset();
+    applyRealism();
     player.frozen = false;
     hud.setDead(false);
+    if (air.mine) air.leaveNow();
+    if (player.riding && !motorPool.mine && !emps.mine) { player.unride(BATTLE_SPAWN.x, BATTLE_SPAWN.z); touch.setDriving(false); }
     arsenal.addAmmo(); arsenal.addAmmo();
     const off = mode === 'client' ? 2.5 : -2.5;
     player.teleport(BATTLE_SPAWN.x, BATTLE_SPAWN.y, BATTLE_SPAWN.z + off + (Math.random() - 0.5) * 3, BATTLE_SPAWN.yaw);
@@ -641,9 +655,10 @@ async function boot(): Promise<void> {
     mode = 'menu';
     director.enabled = false; director.reset();
     battle.stop(); battleCfg = null; battleHud.classList.add('hidden'); respawnAt = 0;
+    realistic = false; applyRealism();
     if (tacMap.isOpen) tacMap.close();
     if (battleSetup.isOpen && battleSetup.commandMode) { battleSetup.close(); battleSetup.onCommandClose(); }
-    side.classList.add('hidden');
+    side.classList.add('hidden'); miniBox.classList.add('hidden');
     enemies.clear(); proj.clear(); pickups.clear(); fx.clear();
     emps.reset();
     if (player.riding) player.unride(layout.playerSpawn.pos.x, layout.playerSpawn.pos.z);
@@ -694,6 +709,7 @@ async function boot(): Promise<void> {
   sideLabels();
   side.addEventListener('pointerdown', e => e.stopPropagation());
   const tacMap = new TacMap(uiRoot);
+  const miniBox = tacMap.attachMini(uiRoot, () => openRadio());
   const RADIO_CD = 20;
   let radioReadyAt = 0, radioCalls = 0;
   /** Opening the map or the Command screen frees the mouse and freezes the soldier, without pausing the battle. */
@@ -715,7 +731,8 @@ async function boot(): Promise<void> {
   tacMap.data = () => ({
     zones: battle.zones.map(z => ({ id: z.id, x: z.x, z: z.z, owner: z.owner })),
     bases: battle.compounds.map(c => ({ x: c.x, z: c.z, h: c.h, side: c.zone ? c.zone.owner : battle.buildings.slice(c.outpost * 3, c.outpost * 3 + 3).some(b => b.alive) ? 'enemy' as const : 'none' as const })),
-    enemies: enemies.enemies.filter(e => e.alive && !e.air).map(e => ({ x: e.x, z: e.z, armor: e.type === 'atank' || e.type === 'atruck' || e.type === 'tank' })),
+    // realistic mode: only the enemies someone of ours can see (within 140 m of a soldier, a player or an aircraft)
+    enemies: enemies.enemies.filter(e => e.alive && !e.air && (!realistic || ctx.players.some(p => !p.dead && Math.hypot(p.x - e.x, p.z - e.z) < 140) || battle.allies.list.some(a => a.alive && Math.hypot(a.x - e.x, a.z - e.z) < 140))).map(e => ({ x: e.x, z: e.z, armor: e.type === 'atank' || e.type === 'atruck' || e.type === 'tank' })),
     allies: battle.puppet ? [] : battle.allies.list.filter(a => a.alive).map(a => ({ x: a.x, z: a.z })),
     players: [{ x: player.x, z: player.z, yaw: player.yaw, me: true }, ...(coop && !coop.partner.dead ? [{ x: coop.partner.x, z: coop.partner.z, yaw: coop.partner.yaw, me: false }] : [])],
     vehicles: motorPool.vehicles.map(v => ({ x: v.x, z: v.z })),
@@ -754,9 +771,11 @@ async function boot(): Promise<void> {
   /** Which side buttons show (a few times a second). */
   let sideT = 0;
   const sideTick = () => {
-    const now = performance.now(); if (now < sideT) return; sideT = now + 250;
+    const now = performance.now(); if (now < sideT) return; sideT = now + 160;
     const on = started && !ended && onlineOn && mode !== 'menu';
     side.classList.toggle('hidden', !on);
+    miniBox.classList.toggle('hidden', !on || tacMap.isOpen);
+    if (on && !tacMap.isOpen) tacMap.drawMini(player.x, player.z, air.mine ? air.mine.yaw + Math.PI : player.yaw);
     side.querySelector('.bs-cmd')!.classList.toggle('hidden', !battle.active);
     side.querySelector('.bs-radio')!.classList.toggle('cool', radioReadyAt > ctx.time);
   };
@@ -1008,6 +1027,43 @@ async function boot(): Promise<void> {
   const outposts = new Outposts(ctx);
   // phase 3: battle modes on the large map (allies, zones, enemy outposts, air support)
   const battle = new Battle(ctx, enemies, motorPool);
+  // phase 4: the helicopter and the jet the player flies
+  const air = new AirWing(ctx, enemies, audio);
+  air.onCrash = () => { const g = health.god; health.god = false; health.damage(9999, player.x, player.z); health.damage(9999, player.x, player.z); health.god = g; touch.setDriving(false); };
+  const airLook = new Float32Array(2), amv = new Float32Array(2);
+  const airInput = (kind: AirKind): AirInput => {
+    input.readMove(amv);
+    const gas = (input.isDown('gas') ? 1 : 0) - (input.isDown('brake') ? 1 : 0);
+    const up = (input.isDown('jump') ? 1 : 0) - (input.isDown('slide') ? 1 : 0);
+    const turn = THREE.MathUtils.clamp((input.isDown('steerR') ? 1 : 0) - (input.isDown('steerL') ? 1 : 0) + amv[0], -1, 1);
+    const r: AirInput = kind === 'heli'
+      ? { climb: THREE.MathUtils.clamp(gas + up, -1, 1), turn, fwd: amv[1], fire: input.isDown('fire'), alt: input.isDown('ads'), lookX: airLook[0], lookY: airLook[1] }
+      : { climb: THREE.MathUtils.clamp(gas + up + amv[1], -1, 1), turn, fwd: 0, fire: input.isDown('fire'), alt: input.isDown('ads'), lookX: airLook[0], lookY: airLook[1] };
+    airLook[0] = airLook[1] = 0;
+    return r;
+  };
+  /** E / the get-in button by an aircraft: take the controls; again on the ground: get out. */
+  const airTick = (): boolean => {
+    if (!air.built || !onlineOn) return false;
+    const alive = !health.dead && !health.downed;
+    if (air.mine) {
+      if (!alive) { air.leaveNow(); touch.setDriving(false); return false; }
+      if (input.wasPressed('interact')) {
+        const ex = air.exit();
+        if (ex) { player.unride(ex.x, ex.z, ex.yaw); player.pitch = 0; touch.setDriving(false); }
+        else stageHud.showBanner(getLang() === 'ar' ? 'انزل في الأرض أول' : 'LAND FIRST', getLang() === 'ar' ? 'وقّف تماماً عشان تنزل' : 'Stop on the ground to get out', '', 2);
+      }
+      return true;
+    }
+    if (!alive || player.riding || drive.seated || motorPool.mine || emps.mine || !input.wasPressed('interact')) return false;
+    const a = air.nearest(player.x, player.z);
+    if (!a) return false;
+    air.enter(a);
+    touch.setDriving(true, 'drive', true, false);
+    if (arsenal.ads) touch.clearAds();
+    stageHud.showBanner(a.kind === 'heli' ? 'Z-10' : 'F-15', getLang() === 'ar' ? (a.kind === 'heli' ? 'الغاز يطلع · الفرامل ينزل · اسحب عشان تميل' : 'الغاز = السرعة · ارفع المقدمة فوق 62 م/ث') : (a.kind === 'heli' ? 'GAS up · BRAKE down · drag to tilt' : 'GAS = throttle · nose up above 62 m/s'), '', 3.5);
+    return true;
+  };
   /** The battle chosen on the setup screen (null: the campaign / practice). */
   let battleCfg: BattleConfig | null = null;
   {
@@ -1061,6 +1117,7 @@ async function boot(): Promise<void> {
     void outposts.load().then(() => {
       wireDoors();
       vm.refreshGlbSlots();
+      air.build(); air.setActive(onlineOn);
       if (onlineOn && !whSpawned) {
         bays = outposts.parking().map(p => { const v = motorPool.spawn(p.kind, p.x, p.z, p.yaw); return { ...p, vid: v.id, home: v.id, leftT: 0 }; });
         poolBase = motorPool.vehicles.length;
@@ -1154,7 +1211,7 @@ async function boot(): Promise<void> {
   motorPool.weapons.onBlast = (x, y, z, r, d, sc) => coop?.link.send('vblast', +x.toFixed(2), +y.toFixed(2), +z.toFixed(2), r, d, sc);
   const applyOnline = (on: boolean) => {
     armory.setActive(on);
-    if (on) openOutposts(); else { outposts.setActive(false); whSpawned = false; }
+    if (on) openOutposts(); else { outposts.setActive(false); whSpawned = false; air.setActive(false); }
     if (!on) armorSquad.stop();
     if (on) {
       if (!expanse) { expanse = buildExpanse(shadows); scene.add(expanse.root); }
@@ -1220,7 +1277,7 @@ async function boot(): Promise<void> {
     if (motorPool.mine) touch.setDriving(true, motorPool.mine.seat === 'passenger' ? 'gunner' : 'drive');
     // not while on a ground gun: switching the layout every tick released the finger on FIRE and the
     // aiming drag (the large map's guns turned only by a hair and never fired on a phone)
-    else if (!drive.seated && !emps.mine) touch.setDriving(false);
+    else if (!drive.seated && !emps.mine && !air.mine) touch.setDriving(false);
     return used;
   };
   // seat / speed / rockets line and the get-in hint
@@ -1231,6 +1288,16 @@ async function boot(): Promise<void> {
   const vehicleHud = () => {
     const st = motorPool.status();
     let html = '';
+    const ar = getLang() === 'ar';
+    if (air.mine) {
+      const a = air.mine;
+      const spd = Math.round((a.kind === 'jet' ? a.speed : a.groundSpeed) * 3.6);
+      html = `<div class="veh-line"><b>${a.kind === 'heli' ? 'Z-10' : 'F-15'}</b><span dir="ltr">${ar ? 'الارتفاع' : 'ALT'} ${Math.round(a.y)} m · ${spd} km/h${a.kind === 'jet' ? ` · ${ar ? 'الدفع' : 'THR'} ${Math.round(a.throttle * 100)}%` : ''}</span></div>${touchMode ? '' : `<div class="veh-help">${a.kind === 'heli' ? (ar ? 'Space/C طلوع ونزول · W/S ميلان · A/D لف · الماوس اتجاه · يمين صواريخ · E نزول' : 'Space/C up-down · W/S tilt · A/D turn · mouse aim · RMB rockets · E exit') : (ar ? 'W/S الدفع · A/D ميلان · الماوس المقدمة · يمين قنبلة · E نزول' : 'W/S throttle · A/D bank · mouse nose · RMB bomb · E exit')}</div>`}`;
+      vehHud.classList.toggle('gun', false);
+      if (html !== vehHudText) { vehHudText = html; vehHud.innerHTML = html; }
+      vehHud.classList.toggle('on', true);
+      return;
+    }
     if (emps.mine) {
       html = `<div class="veh-line"><b>M2 BROWNING</b><span dir="ltr">.50 BMG</span></div>${touchMode ? '' : `<div class="veh-help">${t('m2.help')}</div>`}`;
       vehHud.classList.toggle('gun', true);
@@ -1244,6 +1311,7 @@ async function boot(): Promise<void> {
     else if (!player.riding && !health.dead && emps.nearest(player.x, player.y, player.z)) html = `<div class="veh-hint">${t(touchMode ? 'm2.manTouch' : 'm2.man')}</div>`;
     else if (!player.riding && !health.dead && outposts.pickupAt(player.x, player.z)) { const w = outposts.pickupAt(player.x, player.z)!; html = `<div class="veh-hint">${t(touchMode ? `wh.takeTouch.${w}` : `wh.take.${w}`)}</div>`; }
     else if (!player.riding && !health.dead && outposts.warehouses.some(w => !w.broken && Math.hypot(player.x - w.doorX, player.z - w.doorZ) < 18)) { const w = outposts.warehouses.find(q => !q.broken && Math.hypot(player.x - q.doorX, player.z - q.doorZ) < 18)!; html = `<div class="veh-hint">${t('wh.door')} · ${Math.round(w.hpFrac * 100)}%</div>`; }
+    else if (!player.riding && !health.dead && air.built && onlineOn && air.nearest(player.x, player.z)) html = `<div class="veh-hint">${ar ? (touchMode ? 'المس زر الركوب عشان تسوق ' : 'اضغط E عشان تسوق ') : (touchMode ? 'Tap the get-in button to fly the ' : 'Press E to fly the ')}${air.nearest(player.x, player.z)!.kind === 'heli' ? (ar ? 'الهليكوبتر' : 'helicopter') : (ar ? 'الطيارة' : 'jet')}</div>`;
     else if (!player.riding && !health.dead && armory.canTake(player.x, player.z) && !bazookaFull()) html = `<div class="veh-hint">${t(touchMode ? 'armory.takeTouch' : 'armory.take')}</div>`;
     else if (!player.riding && !health.dead && armory.root.visible && !armory.broken && Math.hypot(player.x - 122, player.z - 33) < 14) html = `<div class="veh-hint">${t('armory.door')} · ${Math.round(armory.hpFrac * 100)}%</div>`;
     if (html !== vehHudText) { vehHudText = html; vehHud.innerHTML = html; }
@@ -1273,7 +1341,7 @@ async function boot(): Promise<void> {
       case 'bt': battle.applyNet(a[0] as unknown[]); break;
       case 'vsp': if (mode === 'client') motorPool.spawn(a[0] as VehicleKind, a[1] as number, a[2] as number, a[3] as number); break;
       case 'al': if (battle.active && battle.puppet) battle.allies.applySnapshot(a[0] as number[][]); break;
-      case 'bts': { const [x, z, dx, dz] = a[0] as number[]; if (battle.active && battle.puppet) battle.strike(x, z, dx, dz); break; }
+      case 'bts': { const [x, z, dx, dz, run = 900, en = 0] = a[0] as number[]; if (battle.puppet) battle.strike(x, z, dx, dz, run, !!en); break; }
       case 'bth': { const [i, d] = a[0] as number[]; if (coop?.isHost) battle.netHitBuilding(i, d); break; }
       case 'bstr': if (coop?.isHost) battle.strikeAt(a[0] as number, a[1] as number); break;
       case 'bcmd': if (coop?.isHost && battle.active) { try { applyCommand(JSON.parse(a[1] as string) as SquadSlot[], a[0] as Order); } catch { /* ignore */ } } break;
@@ -1339,7 +1407,7 @@ async function boot(): Promise<void> {
     if (player.riding) player.unride(layout.playerSpawn.pos.x, layout.playerSpawn.pos.z);
     drive.reset(); touch.setDriving(false);
     setBase(1);
-    if (onlineOn) { motorPool.exitAll(); drive.openGates(); resetBays(); motorPool.home(); }
+    if (onlineOn) { motorPool.exitAll(); drive.openGates(); resetBays(); motorPool.home(); air.reset(); }
     player.teleport(layout.playerSpawn.pos.x, layout.playerSpawn.pos.y, layout.playerSpawn.pos.z, layout.playerSpawn.yaw);
     player.pitch = 0;
     player.frozen = false;
@@ -1477,6 +1545,8 @@ async function boot(): Promise<void> {
       if (!paused && !health.dead && !health.downed && !pausedOverlayOnly) {
         if (emps.mine) {
           emps.look(lookScratch[0] + lookScratch[2], lookScratch[1] + lookScratch[3]);
+        } else if (air.mine) {
+          airLook[0] += lookScratch[0] + lookScratch[2]; airLook[1] += lookScratch[1] + lookScratch[3];
         } else if (motorPool.mine?.seat === 'passenger' || motorPool.crew) {
           // on a gun mount: every look source turns the mount. Touch drags and the gamepad stick
           // arrive on the assisted channel ([2], [3]), which on foot goes through aim assist to the
@@ -1486,7 +1556,7 @@ async function boot(): Promise<void> {
           player.applyLook(lookScratch[0], lookScratch[1]);
           enemies.aimPoints(assist.points);
           const assisted = input.lastSource === Source.Touch || input.lastSource === Source.Gamepad;
-          assist.apply(player, lookScratch[2], lookScratch[3], dt, settings.value.aimAssist && assisted, arsenal.ads);
+          assist.apply(player, lookScratch[2], lookScratch[3], dt, settings.value.aimAssist && assisted && !realistic, arsenal.ads);
         }
       }
     },
@@ -1512,7 +1582,11 @@ async function boot(): Promise<void> {
           else if (director.wave < 10) director.begin(director.wave + 1);
         }
         const onGun = emps.mine ? empTick() : false;
-        if (!onGun && !poolTick(dt) && !armoryTake() && !warehouseTake() && !empTick()) driveTick(dt);
+        if (!onGun && !airTick() && !poolTick(dt) && !armoryTake() && !warehouseTake() && !empTick()) driveTick(dt);
+        if (air.built) {
+          air.update(dt, air.mine && !health.dead && !pausedOverlayOnly ? airInput(air.mine.kind) : null);
+          if (air.mine) { const a = air.mine; player.ride(a.x, a.y + 1.6, a.z); touch.setDriving(true, 'drive', true, false); }
+        }
         // which bases' guns are live: KESTREL's always, NILE's when it is drawn, the towers online
         const grp = `${world.root.visible ? 1 : 0}${world2.root.visible ? 1 : 0}${onlineOn ? 1 : 0}`;
         if (grp !== empGroups) { empGroups = grp; emps.setGroup('kestrel', world.root.visible); emps.setGroup('nile', world2.root.visible); emps.setGroup('expanse', onlineOn); }
@@ -1562,6 +1636,7 @@ async function boot(): Promise<void> {
       if (player.riding && drive.vehicle && drive.seated && !motorPool.mine) drive.vehicle.updateCamera(frameDt, camera);
       if (motorPool.active) motorPool.render(frameDt, camera);
       if (emps.mine) emps.updateCamera(frameDt, camera);
+      if (air.mine) air.updateCamera(frameDt, camera);
       camPos.copy(camera.position);
       env.update(frameDt, camPos);
       dust.update(loop.frameCount / 60, camPos, env.params.dustColor, env.params.dustOpacity);
@@ -1576,7 +1651,7 @@ async function boot(): Promise<void> {
       try {
         coop?.update(frameDt);
         drive.render(frameDt, player.x, player.z, touchMode ? t('drive.promptTouch') : t('drive.prompt'));
-        touch.setInteract(drive.canEnter(player.x, player.z) || motorPool.canEnter(player.x, player.z) || (!player.riding && armory.canTake(player.x, player.z) && !bazookaFull()) || (!player.riding && !!outposts.pickupAt(player.x, player.z)) || (!player.riding && !!emps.nearest(player.x, player.y, player.z)));
+        touch.setInteract(drive.canEnter(player.x, player.z) || motorPool.canEnter(player.x, player.z) || (!player.riding && armory.canTake(player.x, player.z) && !bazookaFull()) || (!player.riding && !!outposts.pickupAt(player.x, player.z)) || (!player.riding && !!emps.nearest(player.x, player.y, player.z)) || (!player.riding && air.built && onlineOn && !!air.nearest(player.x, player.z)));
         vehicleHud();
         enemies.render(frameDt);
         battle.render(frameDt);
@@ -1667,6 +1742,13 @@ async function boot(): Promise<void> {
           capture: (id: string) => battle.debugCapture(id),
           blowAll: () => battle.debugBlowAll(),
           strike: () => battle.debugStrike(),
+          raid: () => battle.debugRaid(),
+          realistic: () => ({ on: realistic, taken: health.takenMul, lethality: Enemy.lethality, lives: battle.playerLives, cross: getComputedStyle(document.querySelector('.hud-cross')!).opacity, mini: !miniBox.classList.contains('hidden') }),
+          air: () => air.state(),
+          airStats: () => ({ ...air.stats }),
+          airTo: (k: 'heli' | 'jet') => { const a = air.list.find(q => q.kind === k); if (!a) return false; player.teleport(a.x + 4, 0.05, a.z + 2, 0); return true; },
+          airSet: (y: number, speed: number, pitch = 0) => { const a = air.mine; if (!a) return false; a.y = y; a.pitch = pitch; if (a.kind === 'jet') { a.speed = speed; a.throttle = speed / 260; } else { a.vx = Math.sin(a.yaw) * speed; a.vz = Math.cos(a.yaw) * speed; } return true; },
+          raids: () => battle.enemyRaids,
           lives: () => battle.playerLives,
           respawnIn: () => respawnAt,
           medic: () => playerMedic,

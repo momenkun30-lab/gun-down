@@ -127,7 +127,11 @@ export class Battle {
   private crews: Crew[] = [];
   private spawnT = 0; private commandT = 0; private strikeT = 40; private zoneT = 0; private netT = 0;
   private colliders: Collider[] = [];
-  private jets: { obj: THREE.Object3D; x: number; z: number; dx: number; dz: number; t: number; bombs: [number, number][]; dropped: number }[] = [];
+  private jets: { obj: THREE.Object3D; x: number; z: number; dx: number; dz: number; t: number; bombs: [number, number][]; dropped: number; enemy: boolean }[] = [];
+  /** Enemy air raids: the next one, and one announced but not yet over its target. */
+  private enemyAirT = 70;
+  private raid: { x: number; z: number; t: number } | null = null;
+  enemyRaids = 0;
   private enemyTarget: Zone | null = null;
   strikeCount = 0;
   /** The player's standing order to the squad (the Command screen): attack the objective, follow me, hold here. */
@@ -146,7 +150,7 @@ export class Battle {
     ctx.scene.add(this.root);
     this.air.name = 'battle_air'; ctx.scene.add(this.air);
     this.allies.seat = a => this.placeRider(a);
-    this.allies.via = (x, z, gx, gz) => this.gateVia(x, z, gx, gz);
+    this.allies.via = (x, z, gx, gz) => this.allyVia(x, z, gx, gz);
   }
 
   get mode(): BattleConfig['mode'] | null { return this.cfg?.mode ?? null; }
@@ -160,6 +164,7 @@ export class Battle {
     this.enemySpawned = this.enemyKilled = this.allySpawned = this.strikeCount = 0;
     this.playerLives = cfg.mode === 'war' ? 999 : 5;
     this.objective = this.objectiveAr = ''; this.batchN = 0; this.garrisoned = this.stationedArmor = 0;
+    this.enemyAirT = 70; this.raid = null; this.enemyRaids = 0;
     this.spawnT = 0; this.commandT = 0; this.strikeT = 45; this.zoneT = 0;
     this.order = cfg.mode === 'ops' ? 'follow' : 'attack';
     if (cfg.mode !== 'ops') this.buildZones(cfg.mode === 'capture' ? 'enemy' : 'none');
@@ -346,6 +351,22 @@ export class Battle {
     return this.buildings.slice(c.outpost * 3, c.outpost * 3 + 3).some(b => b.alive) ? 'enemy' : 'none';
   }
   private inside(x: number, z: number, c: Compound, pad = 0): boolean { return Math.abs(x - c.x) < c.h + pad && Math.abs(z - c.z) < c.h + pad; }
+  /** Allies on foot: through a compound's gate when the goal is inside it; round the bases, warehouses and
+   *  compounds in the way otherwise (the route is worked out every two seconds per stretch of ground). */
+  private viaCache = new Map<string, [number, number] | null>();
+  private viaT = 0;
+  private allyVia(x: number, z: number, gx: number, gz: number): [number, number] | null {
+    const g = this.gateVia(x, z, gx, gz);
+    if (g) return g;
+    if (Math.hypot(gx - x, gz - z) < 12) return null;
+    if (this.time - this.viaT > 2) { this.viaCache.clear(); this.viaT = this.time; }
+    const k = `${Math.round(x / 10)},${Math.round(z / 10)}|${Math.round(gx / 10)},${Math.round(gz / 10)}`;
+    if (this.viaCache.has(k)) return this.viaCache.get(k)!;
+    const r = this.routeTo(x, z, gx, gz);
+    const w = r.length > 1 ? r[0] : null;
+    this.viaCache.set(k, w);
+    return w;
+  }
   /** Allies walk through the gates: into a compound when their goal is inside it, out of it when it is not. */
   private gateVia(x: number, z: number, gx: number, gz: number): [number, number] | null {
     for (const c of this.compounds) {
@@ -512,12 +533,19 @@ export class Battle {
   }
 
   /** Waypoints from (fx, fz) to (tx, tz) around the obstacles (corner to corner, a few levels deep). */
-  private routeTo(fx: number, fz: number, tx: number, tz: number, depth = 0): [number, number][] {
+  /** Solid areas to go round on the way to (gx, gz): the bases in the middle, the warehouses, and every
+   *  walled compound except one the goal (or the traveller) is in. */
+  private obstacles(x: number, z: number, gx: number, gz: number): [number, number, number, number][] {
+    const out = OBSTACLES.slice();
+    for (const c of this.compounds) if (!this.inside(gx, gz, c, 2) && !this.inside(x, z, c, 2)) out.push([c.x - c.h - 3, c.x + c.h + 3, c.z - c.h - 3, c.z + c.h + 3]);
+    return out;
+  }
+  private routeTo(fx: number, fz: number, tx: number, tz: number, depth = 0, obs = this.obstacles(fx, fz, tx, tz)): [number, number][] {
     const hit = (ax: number, az: number, bx: number, bz: number): [number, number, number, number] | null => {
       const n = Math.max(8, Math.ceil(Math.hypot(bx - ax, bz - az) / 4));
       for (let i = 1; i < n; i++) {
         const x = ax + (bx - ax) * i / n, z = az + (bz - az) * i / n;
-        for (const o of OBSTACLES) if (x > o[0] && x < o[1] && z > o[2] && z < o[3]) return o;
+        for (const o of obs) if (x > o[0] && x < o[1] && z > o[2] && z < o[3]) return o;
       }
       return null;
     };
@@ -528,7 +556,7 @@ export class Battle {
     corners.sort((a, b) => (Math.hypot(a[0] - fx, a[1] - fz) + Math.hypot(a[0] - tx, a[1] - tz)) - (Math.hypot(b[0] - fx, b[1] - fz) + Math.hypot(b[0] - tx, b[1] - tz)));
     // a corner reachable without crossing this same obstacle
     const c = corners.find(q => hit(fx, fz, q[0], q[1]) !== o) ?? corners[0];
-    return [...this.routeTo(fx, fz, c[0], c[1], depth + 1), ...this.routeTo(c[0], c[1], tx, tz, depth + 1)];
+    return [...this.routeTo(fx, fz, c[0], c[1], depth + 1, obs), ...this.routeTo(c[0], c[1], tx, tz, depth + 1, obs)];
   }
 
   private tickCrews(dt: number): void {
@@ -658,7 +686,7 @@ export class Battle {
   private crewGoal(): [number, number] {
     if (this.order === 'follow') { const p = this.ctx.players[0]; return [p.x, p.z]; }
     const z = this.focus;
-    if (z) { const dx = ALLY_BASE.x - z.x, dz = ALLY_BASE.z - z.z, l = Math.hypot(dx, dz) || 1; return [z.x + dx / l * 28, z.z + dz / l * 28]; }
+    if (z) { const dx = ALLY_BASE.x - z.x, dz = ALLY_BASE.z - z.z, l = Math.hypot(dx, dz) || 1; return [z.x + dx / l * 44, z.z + dz / l * 44]; }
     const p = this.ctx.players[0];
     return [p.x, p.z];
   }
@@ -764,12 +792,12 @@ export class Battle {
     const tx = best.x, tz = best.z;
     const dir = Math.random() * Math.PI * 2, dx = Math.sin(dir), dz = Math.cos(dir);
     this.strike(tx, tz, dx, dz);
-    this.onNet?.('bts', [Math.round(tx), Math.round(tz), +dx.toFixed(3), +dz.toFixed(3)]);
+    this.onNet?.('bts', [Math.round(tx), Math.round(tz), +dx.toFixed(3), +dz.toFixed(3), 900, 0]);
     this.onMessage('AIR SUPPORT INBOUND', 'الدعم الجوي في الطريق');
   }
   /** Two F-15s cross the target; bombs fall along their line (both phones draw it; the host's bombs hurt). */
-  strike(tx: number, tz: number, dx: number, dz: number, run = 900): void {
-    this.strikeCount++;
+  strike(tx: number, tz: number, dx: number, dz: number, run = 900, enemy = false): void {
+    if (enemy) this.enemyRaids++; else this.strikeCount++;
     for (const side of [-1, 1]) {
       const obj = cloneModel('p2_f15') ?? new THREE.Mesh(new THREE.ConeGeometry(1.5, 12, 6).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x777777 }));
       const ox = -dz * side * 14, oz = dx * side * 14;
@@ -778,7 +806,7 @@ export class Battle {
       this.air.add(obj);
       const bombs: [number, number][] = [];
       for (let k = -2; k <= 2; k++) bombs.push([tx + dx * k * 9 + ox * 0.4, tz + dz * k * 9 + oz * 0.4]);
-      this.jets.push({ obj, x: sx, z: sz, dx, dz, t: 0, bombs, dropped: 0 });
+      this.jets.push({ obj, x: sx, z: sz, dx, dz, t: 0, bombs, dropped: 0, enemy });
     }
     this.ctx.audio.play('jet', 'world', 1, 1, tx, 60, tz);
   }
@@ -798,7 +826,7 @@ export class Battle {
         setTimeout(() => {
           this.ctx.fx.explosion(bx, 1, bz, 2.4);
           this.ctx.audio.play('explosion_big', 'world', 1, 1, bx, 2, bz);
-          if (!this.puppet) this.ctx.explode(bx, 1, bz, 10, 170, true, 2.4);
+          if (!this.puppet) this.ctx.explode(bx, 1, bz, 10, j.enemy ? 120 : 170, !j.enemy, 2.4);
         }, 900 + drop * 60);
       }
       if (j.t > 13) { j.obj.removeFromParent(); this.jets.splice(i, 1); }
@@ -839,6 +867,10 @@ export class Battle {
     this.zoneT -= dt;
     if (this.zoneT <= 0) { this.zoneT = 0.5; this.tickZones(); if (c.mode === 'ops') this.setObjective(); }
     if (c.mode !== 'ops') { this.strikeT -= dt; if (this.strikeT <= 0) { this.strikeT = 70; this.callStrike(); } }
+    // enemy air raids: announced (siren), then two jets bomb where we were
+    this.enemyAirT -= dt;
+    if (this.enemyAirT <= 0 && !this.raid && this.state === 'running') { this.enemyAirT = 80 + Math.random() * 40; this.announceRaid(); }
+    if (this.raid) { this.raid.t -= dt; if (this.raid.t <= 0) { const r = this.raid; this.raid = null; this.enemyStrike(r.x, r.z); } }
     this.checkEnd();
     // co-op
     this.netT -= dt;
@@ -967,12 +999,37 @@ export class Battle {
     this.onMessage('SQUAD REASSIGNED', 'تم توزيع الأدوار والمركبات');
   }
 
+  /** Enemy jets: a target (a player, or where our soldiers bunch up), a siren, five seconds to move. */
+  private announceRaid(): void {
+    const humans = this.ctx.players.filter(p => p.id < 100 && !p.dead);
+    let tx: number, tz: number;
+    const live = this.allies.list.filter(a => a.alive && a.riding === null);
+    if (humans.length && (Math.random() < 0.45 || !live.length)) { const h = humans[Math.floor(Math.random() * humans.length)]; tx = h.x; tz = h.z; }
+    else if (live.length) {
+      let best = live[0], bn = 0;
+      for (const a of live) { let n = 0; for (const b of live) if (Math.hypot(a.x - b.x, a.z - b.z) < 15) n++; if (n > bn) { bn = n; best = a; } }
+      tx = best.x; tz = best.z;
+    } else return;
+    this.raid = { x: tx, z: tz, t: 5 };
+    this.ctx.audio.play('siren', 'world', 0.8, 1, tx, 4, tz);
+    this.onMessage('ENEMY JETS INBOUND · TAKE COVER', 'طيران العدو جاي! اتحرك من مكانك', true);
+  }
+  private enemyStrike(x: number, z: number): void {
+    // from the enemy's side (east) toward ours
+    const a = Math.atan2(ALLY_BASE.x - 700, ALLY_BASE.z - 0) + (Math.random() - 0.5) * 0.8;
+    const dx = Math.sin(a), dz = Math.cos(a);
+    this.strike(x, z, dx, dz, 620, true);
+    this.onNet?.('bts', [Math.round(x), Math.round(z), +dx.toFixed(3), +dz.toFixed(3), 620, 1]);
+  }
+  /** Debug: an enemy raid now. */
+  debugRaid(): void { this.announceRaid(); if (this.raid) this.raid.t = 0.5; }
+
   /** The radio: a pair of jets on (x, z), flying in from our side. */
   strikeAt(x: number, z: number): void {
     const a = Math.atan2(x - ALLY_BASE.x, z - ALLY_BASE.z);
     const dx = Math.sin(a), dz = Math.cos(a);
     this.strike(x, z, dx, dz, 520);
-    this.onNet?.('bts', [Math.round(x), Math.round(z), +dx.toFixed(3), +dz.toFixed(3)]);
+    this.onNet?.('bts', [Math.round(x), Math.round(z), +dx.toFixed(3), +dz.toFixed(3), 520, 0]);
     this.onMessage('AIR STRIKE INBOUND', 'الطيران في الطريق للهدف');
   }
   /** Jets fly and bombs fall whether a battle is on or not (the radio works on the large map). */

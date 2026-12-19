@@ -27,6 +27,9 @@ const TXT = {
   enemies: ['Enemy soldiers', 'جنود العدو'],
   minutes: ['Minutes', 'الدقائق'],
   onField: ['On the field at once', 'في الميدان في نفس الوقت'],
+  real: ['REALISTIC MODE', 'الوضع الواقعي'],
+  realSub: ['Deadlier rounds both ways · no crosshair or aim assist · 3 lives · enemies on the map only when someone sees them', 'الرصاص أقتل للطرفين · بدون نيشان ولا مساعدة تصويب · ٣ أرواح · العدو يظهر في الخريطة بس لمن زول يشوفه'],
+  on: ['ON', 'شغال'], off: ['OFF', 'مقفول'],
   roles: ['4 · ROLES & VEHICLES', '٤ · توزيع الأدوار والمركبات'],
   rolesHint: ['Tap a role or vehicle to change it. The rest of the soldiers arrive as reinforcements.', 'المس الدور أو المركبة لتغييرها. باقي الجنود بيجوا كتعزيزات.'],
   foot: ['On foot', 'مشاة'],
@@ -178,6 +181,7 @@ export class BattleSetup {
     if (map) { this.setMap(map); return; }
     const mode = t.closest('[data-mode]')?.getAttribute('data-mode') as BattleMode | null;
     if (mode) { this.setMode(mode); return; }
+    if (t.closest('[data-real]')) { this.toggleReal(); return; }
     const step = t.closest('[data-step]') as HTMLElement | null;
     if (step) { this.step(step.dataset.step as 'allies' | 'enemies' | 'minutes' | 'onField', Number(step.dataset.d)); return; }
     const role = t.closest('[data-role]') as HTMLElement | null;
@@ -202,6 +206,7 @@ export class BattleSetup {
     if (k === 'onField') c.onField = clamp(c.onField + d * 5, [20, 60]);
     this.render();
   }
+  private toggleReal(): void { this.cfg.realistic = !this.cfg.realistic; this.render(); }
   /** The roster keeps its edited slots when the number of friendly soldiers changes. */
   private resizeSquad() {
     const ar = getLang() === 'ar';
@@ -231,7 +236,8 @@ export class BattleSetup {
         ${stepper('allies', L(TXT.allies), c.allies)}
         ${stepper('enemies', L(TXT.enemies), c.enemies)}
         ${c.mode === 'war' ? stepper('minutes', L(TXT.minutes), c.minutes) : ''}
-        ${stepper('onField', L(TXT.onField), c.onField)}</div></section>
+        ${stepper('onField', L(TXT.onField), c.onField)}</div>
+        <button class="bs-card bs-real${c.realistic ? ' on' : ''}" data-real="1"><b>${L(TXT.real)} · ${L(c.realistic ? TXT.on : TXT.off)}</b><span>${L(TXT.realSub)}</span></button></section>
       <section data-sec="roles"><h3>${L(TXT.roles)}</h3><p class="bs-hint">${L(TXT.rolesHint)}</p><div class="bs-roster">
         ${c.squad.map((s, i) => `<div class="bs-slot ${s.who}">
           <span class="bs-who">${s.who === 'p1' ? L(TXT.you) : s.who === 'p2' ? L(TXT.p2) : L(TXT.ai)}</span>

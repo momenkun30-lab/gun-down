@@ -279,6 +279,8 @@ export class Armor extends Enemy {
     }
     const hunting = !p.dead && !this.passive && this.dist < this.S.range;
     this.state = hunting ? 'engage' : 'patrol';
+    // a stationed vehicle comes out to fight once someone gets close (or it was hit)
+    if (this.guard && !p.dead && (this.dist < 115 || this.hp < this.maxHp)) this.guard = false;
     if (this.hold || this.guard) { this.speed = 0; this.vx = this.vz = 0; }
     else if (this.state === 'patrol') {
       if (Math.hypot(this.wx - this.x, this.wz - this.z) < 12) this.pickWaypoint();
