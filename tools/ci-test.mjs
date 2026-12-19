@@ -699,7 +699,7 @@ try {
   const rig2 = await oh.page.evaluate(() => window.__gd.pool.rig(0));
   await oh.page.evaluate(() => window.__gd.release('steerR'));
   // auto-centre: wait (simulation time runs slower than the clock on a loaded runner)
-  const rig3 = await until(oh.page, lim => { const r = window.__gd.pool.rig(0); return r && Math.abs(r.steerDeg) < lim ? r : null; }, Math.abs(rig1?.steerDeg ?? 30) * 0.3, 8000, 250) ?? await oh.page.evaluate(() => window.__gd.pool.rig(0));
+  const rig3 = await until(oh.page, lim => { const r = window.__gd.pool.rig(0); return r && Math.abs(r.steerDeg) < lim ? r : null; }, Math.abs(rig1?.steerDeg ?? 30) * 0.3, 20000, 250) ?? await oh.page.evaluate(() => window.__gd.pool.rig(0));
   await oh.page.evaluate(() => window.__gd.release('gas'));
   const g1 = await until(og.page, x0 => { const v = window.__gd.pool.state().vehicles[0]; return Math.hypot(v.x - x0.x, v.z - x0.z) > 3 ? v : null; }, g0, 10000, 300);
   log('rig steering', JSON.stringify(rig1), 'later', JSON.stringify(rig2), 'released', JSON.stringify(rig3), 'guest copy', JSON.stringify(g0), '->', JSON.stringify(g1));
@@ -768,6 +768,10 @@ try {
   log('tank', JSON.stringify(tank?.mine), JSON.stringify(tank?.status), JSON.stringify(tr));
   tank?.mine?.seat === 'driver' && tr?.kind === 'tank' ? pass('tankSeat', `host drives the tank (${tank.status?.speed?.toFixed?.(1)} km/h)`) : fail('tankSeat', JSON.stringify({ tank: tank?.mine, tr }));
 } catch (e) { fail('online', String(e).slice(0, 200)); log('online error', String(e)); }
+// the two big-map pages are done: close them first, so the next pages get the runner's CPU
+const ohErrors = oh.errors, ogErrors = og?.errors ?? [];
+await oh.ctx.close().catch(() => {});
+await og?.ctx.close().catch(() => {});
 // the same room through one set of relays only: the port-443 relays (as on a mobile network that
 // blocks other ports), then the game's own Firebase database alone
 for (const [R, label] of [['relays=damus,noslol,primal,snort,shiftr', 'online443'], ['relays=firebase', 'onlineFirebase']]) try {
@@ -796,8 +800,8 @@ for (const [R, label] of [['relays=damus,noslol,primal,snort,shiftr', 'online443
   log(`${label} errors host ${qh.errors.length} guest ${qg.errors.length}`, [...qh.errors, ...qg.errors].slice(0, 5).join(' | '));
   await qh.ctx.close().catch(() => {}); await qg.ctx.close().catch(() => {});
 } catch (e) { fail(label, String(e).slice(0, 200)); }
-log(`online errors host ${oh.errors.length} guest ${og?.errors.length ?? '-'}`, [...oh.errors, ...(og?.errors ?? [])].slice(0, 8).join(' | '));
-(oh.errors.length + (og?.errors.length ?? 0)) === 0 ? pass('onlineErrors') : fail('onlineErrors', [...oh.errors, ...(og?.errors ?? [])][0]);
+log(`online errors host ${ohErrors.length} guest ${ogErrors.length}`, [...ohErrors, ...ogErrors].slice(0, 8).join(' | '));
+(ohErrors.length + ogErrors.length) === 0 ? pass('onlineErrors') : fail('onlineErrors', [...ohErrors, ...ogErrors][0]);
 await oh.ctx.close().catch(() => {});
 await og?.ctx.close().catch(() => {});
 
