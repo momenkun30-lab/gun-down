@@ -212,7 +212,9 @@ export class AirWing {
     // move, with a crash check along the way
     const len = Math.hypot(a.vx, a.vy, a.vz) * dt;
     if (len > 0.001) {
-      const hit = this.ctx.physics.rayDistance(a.x, a.y + 1.2, a.z, a.vx * dt / len, a.vy * dt / len, a.vz * dt / len, len + 2.5, undefined, GROUP_WORLD);
+      let hit = this.ctx.physics.rayDistance(a.x, a.y + 1.2, a.z, a.vx * dt / len, a.vy * dt / len, a.vz * dt / len, len + 2.5, undefined, GROUP_WORLD);
+      // the ground itself is handled below (landing or crash); this is for buildings, walls, towers
+      if (hit >= 0 && a.y + 1.2 + (a.vy * dt / len) * hit < 0.8) hit = -1;
       if (hit >= 0 && Math.hypot(a.vx, a.vy, a.vz) > 14) { this.crash(a); return; }
       if (hit >= 0) { a.vx = a.vz = 0; a.vy = Math.max(0, a.vy); a.speed = Math.min(a.speed, 2); }
     }
