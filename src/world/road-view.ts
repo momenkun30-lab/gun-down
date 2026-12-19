@@ -17,12 +17,12 @@ export function buildRoadView(surfaces: Surfaces, shadows: boolean): THREE.Group
     m.position.set(cx, y, 0); m.receiveShadow = shadows;
     g.add(m);
   };
-  strip(ROAD.halfWidth * 2 + 6, 0.004, 'dirt', TILE.dirt);
-  strip(ROAD.halfWidth * 2 - 1, 0.012, 'asphalt', TILE.asphalt);
+  strip(ROAD.halfWidth * 2 + 6, 0.02, 'dirt', TILE.dirt);
+  strip(ROAD.halfWidth * 2 - 1, 0.04, 'asphalt', TILE.asphalt);
   // centre dashes
-  const dash = new THREE.InstancedMesh(new THREE.PlaneGeometry(3, 0.25).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xd8d2bf, roughness: 0.9 }), Math.ceil(len / 8));
+  const dash = new THREE.InstancedMesh(new THREE.PlaneGeometry(3, 0.25).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xd8d2bf, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -16 }), Math.ceil(len / 8));
   const m4 = new THREE.Matrix4();
-  for (let i = 0; i < dash.count; i++) { m4.makeTranslation(ROAD.x0 + 2 + i * 8, 0.016, 0); dash.setMatrixAt(i, m4); }
+  for (let i = 0; i < dash.count; i++) { m4.makeTranslation(ROAD.x0 + 2 + i * 8, 0.06, 0); dash.setMatrixAt(i, m4); }
   dash.receiveShadow = shadows;
   g.add(dash);
   // jersey barriers drawn on their colliders

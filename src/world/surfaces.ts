@@ -34,8 +34,8 @@ export class Surfaces {
     std('concrete', { ...conc, color: 0xcfc8bb, roughness: 0.92, metalness: 0 });
     std('tWall', { ...conc, color: 0xd9d0bd, roughness: 0.9, metalness: 0 });
     std('barrier', { ...conc, color: 0xe2dccd, roughness: 0.88, metalness: 0 });
-    std('apron', { ...conc, color: 0xc4beb2, roughness: 0.9, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-    std('asphalt', { ...asph, color: 0x7d7d7f, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    std('apron', { ...conc, color: 0xc4beb2, roughness: 0.9, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
+    std('asphalt', { ...asph, color: 0x7d7d7f, roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -12 });
     std('sand', { ...sand, color: 0xd6bf94, roughness: 1, metalness: 0 });
     std('berm', { ...sand, color: 0xc8ad80, roughness: 1, metalness: 0 });
     std('hangar', { ...metal, color: 0x9aa6a8, roughness: 0.6, metalness: 0.55, side: THREE.DoubleSide });
@@ -45,7 +45,7 @@ export class Surfaces {
     std('wreck', { map: procNoise(0x9097a0, 0.14, 128), roughness: 0.55, metalness: 0.6, side: THREE.DoubleSide });
     std('crate', { map: procCrate(), roughness: 0.85, metalness: 0 });
     std('paint', { map: procNoise(0xe6e2da, 0.12, 128), roughness: 0.6, metalness: 0.35 });
-    std('dirt', { ...sand, color: 0xb49a72, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    std('dirt', { ...sand, color: 0xb49a72, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
     std('sandbag', { map: procSandbag(), roughness: 1, metalness: 0 });
     std('glass', { color: 0x7fb4c8, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.32, depthWrite: false, vertexColors: false });
     for (const m of this.mats.values()) this.prepare(m);

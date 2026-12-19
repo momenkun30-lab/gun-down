@@ -66,8 +66,12 @@ import { buildExpanse, openKestrelGates, openNileGates, EXPANSE_HALF, TOWER_FLOO
 import { Outposts } from './world/outposts';
 import { MotorPool } from './game/motor-pool';
 import { Battle } from './game/battle';
+import type { VehicleKind } from './game/vehicle-catalog';
 import { decodeConfig, defaultConfig, encodeConfig, type BattleConfig, type BattleMode } from './game/battle-config';
 import { BattleSetup } from './ui/battle-setup';
+import { TacMap } from './ui/tac-map';
+import type { Order } from './game/battle';
+import type { SquadSlot } from './game/battle-config';
 import { BotTeammate } from './game/bot';
 import { HudEditor } from './ui/hud-editor';
 import { Music } from './audio/music';
@@ -134,7 +138,7 @@ async function boot(): Promise<void> {
   let vmRef: ViewModel | null = null;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(settings.value.fov, window.innerWidth / window.innerHeight, 0.08, tier.farDistance);
+  const camera = new THREE.PerspectiveCamera(settings.value.fov, window.innerWidth / window.innerHeight, 0.1, tier.farDistance);
   scene.add(camera);
   applySize();
 
@@ -567,6 +571,8 @@ async function boot(): Promise<void> {
         for (const w of outposts.warehouses) if (!w.broken) w.setNet(0, true);
         battle.start(bat, m === 'client');
         applyRole(bat, m === 'client' ? 'p2' : 'p1');
+        sideLabels(); radioReadyAt = 0;
+        side.querySelector('.bs-cmd')!.classList.add('pulse');
       });
     }
   };
@@ -635,6 +641,9 @@ async function boot(): Promise<void> {
     mode = 'menu';
     director.enabled = false; director.reset();
     battle.stop(); battleCfg = null; battleHud.classList.add('hidden'); respawnAt = 0;
+    if (tacMap.isOpen) tacMap.close();
+    if (battleSetup.isOpen && battleSetup.commandMode) { battleSetup.close(); battleSetup.onCommandClose(); }
+    side.classList.add('hidden');
     enemies.clear(); proj.clear(); pickups.clear(); fx.clear();
     emps.reset();
     if (player.riding) player.unride(layout.playerSpawn.pos.x, layout.playerSpawn.pos.z);
@@ -672,6 +681,86 @@ async function boot(): Promise<void> {
     battleSetup.open(from !== 'menu');
   };
   battleSetup.onBack = () => { battleSetup.close(); if (setupFrom === 'menu') menu.open(); else if (setupFrom === 'coop') coopScreen.open(); else lobby.open(true, ''); };
+  // ---- in a battle: the radio (tactical map → airstrike) and the Command screen, pinned to the screen's edge
+  const side = document.createElement('div');
+  side.id = 'battle-side'; side.className = 'hidden';
+  side.innerHTML = `<button class="bs-radio" data-act="radio"><span class="ic">📻</span><b></b></button><button class="bs-cmd hidden" data-act="cmd"><span class="ic">🎖️</span><b></b></button>`;
+  uiRoot.appendChild(side);
+  const sideLabels = () => {
+    const ar = getLang() === 'ar';
+    side.querySelector('.bs-radio b')!.textContent = ar ? 'لاسلكي' : 'RADIO';
+    side.querySelector('.bs-cmd b')!.textContent = ar ? 'القيادة' : 'COMMAND';
+  };
+  sideLabels();
+  side.addEventListener('pointerdown', e => e.stopPropagation());
+  const tacMap = new TacMap(uiRoot);
+  const RADIO_CD = 20;
+  let radioReadyAt = 0, radioCalls = 0;
+  /** Opening the map or the Command screen frees the mouse and freezes the soldier, without pausing the battle. */
+  let overlayHeld = false;
+  const holdForOverlay = (on: boolean) => {
+    if (on) {
+      if (document.pointerLockElement) { chatUnlock = true; document.exitPointerLock(); }
+      touch.releaseAll(); input.releaseSource(Source.KeyboardMouse);
+      if (!pausedOverlayOnly) { pausedOverlayOnly = true; overlayHeld = true; }
+    } else if (overlayHeld) { overlayHeld = false; pausedOverlayOnly = false; input.consumeEdges(); }
+  };
+  const openRadio = () => {
+    if (!started || ended || !onlineOn || tacMap.isOpen || battleSetup.isOpen) return;
+    holdForOverlay(true);
+    audio.play('bolt', 'ui', 0.5, 1.6);
+    tacMap.open();
+  };
+  tacMap.onClose = () => holdForOverlay(false);
+  tacMap.data = () => ({
+    zones: battle.zones.map(z => ({ id: z.id, x: z.x, z: z.z, owner: z.owner })),
+    bases: battle.compounds.map(c => ({ x: c.x, z: c.z, h: c.h, side: c.zone ? c.zone.owner : battle.buildings.slice(c.outpost * 3, c.outpost * 3 + 3).some(b => b.alive) ? 'enemy' as const : 'none' as const })),
+    enemies: enemies.enemies.filter(e => e.alive && !e.air).map(e => ({ x: e.x, z: e.z, armor: e.type === 'atank' || e.type === 'atruck' || e.type === 'tank' })),
+    allies: battle.puppet ? [] : battle.allies.list.filter(a => a.alive).map(a => ({ x: a.x, z: a.z })),
+    players: [{ x: player.x, z: player.z, yaw: player.yaw, me: true }, ...(coop && !coop.partner.dead ? [{ x: coop.partner.x, z: coop.partner.z, yaw: coop.partner.yaw, me: false }] : [])],
+    vehicles: motorPool.vehicles.map(v => ({ x: v.x, z: v.z })),
+    cooldown: Math.max(0, radioReadyAt - ctx.time),
+  });
+  tacMap.onPick = (x, z) => {
+    radioReadyAt = ctx.time + RADIO_CD; radioCalls++;
+    if (mode === 'client') coop?.link.send('bstr', Math.round(x), Math.round(z));
+    else battle.strikeAt(x, z);
+    stageHud.showBanner(getLang() === 'ar' ? 'اللاسلكي' : 'RADIO', getLang() === 'ar' ? 'الطيران في الطريق للهدف' : 'JETS INBOUND', '', 2.4);
+  };
+  const openCommand = () => {
+    if (!started || ended || !battle.active || !battle.cfg || tacMap.isOpen || battleSetup.isOpen) return;
+    holdForOverlay(true);
+    side.querySelector('.bs-cmd')!.classList.remove('pulse');
+    battleSetup.openCommand(battle.cfg, battle.order, battle.squadState().map(q => q.alive));
+  };
+  battleSetup.onCommandClose = () => holdForOverlay(false);
+  battleSetup.onCommand = (squad, order) => {
+    if (mode === 'client') { coop?.link.send('bcmd', order, JSON.stringify(squad)); return; }
+    applyCommand(squad, order);
+  };
+  const applyCommand = (squad: SquadSlot[], order: Order) => {
+    if (order !== battle.order) battle.setOrder(order);
+    battle.applySquad(squad);
+  };
+  side.addEventListener('click', e => {
+    const act = (e.target as HTMLElement).closest('[data-act]')?.getAttribute('data-act');
+    if (act === 'radio') openRadio(); else if (act === 'cmd') openCommand();
+  });
+  window.addEventListener('keydown', e => {
+    if (e.target instanceof HTMLInputElement || e.repeat) return;
+    if (e.code === 'KeyM') { if (tacMap.isOpen) tacMap.close(); else openRadio(); }
+    else if (e.code === 'KeyB') { if (battleSetup.isOpen && battleSetup.commandMode) { battleSetup.close(); battleSetup.onCommandClose(); } else openCommand(); }
+  });
+  /** Which side buttons show (a few times a second). */
+  let sideT = 0;
+  const sideTick = (dt: number) => {
+    sideT -= dt; if (sideT > 0) return; sideT = 0.25;
+    const on = started && !ended && onlineOn && mode !== 'menu';
+    side.classList.toggle('hidden', !on);
+    side.querySelector('.bs-cmd')!.classList.toggle('hidden', !battle.active);
+    side.querySelector('.bs-radio')!.classList.toggle('cool', radioReadyAt > ctx.time);
+  };
+
   battleSetup.onStart = c => {
     battleSetup.close();
     battleCfg = c.map === 'large' ? c : null;
@@ -935,6 +1024,33 @@ async function boot(): Promise<void> {
   let camOverride: { p: THREE.Vector3; t: THREE.Vector3 } | null = null;
   scene.add(outposts.root);
   let whSpawned = false;
+  /** Warehouse bays: when a vehicle has left its bay, a fresh one of the same model takes its place
+   *  (a short wait, and only once the bay is clear) so a squad can roll out as one convoy. */
+  interface Bay { kind: VehicleKind; x: number; z: number; yaw: number; vid: number; home: number; leftT: number }
+  let bays: Bay[] = [];
+  let poolBase = 0, bayT = 0;
+  const BAY_EXTRA_MAX = 24;
+  const bayTick = (dt: number) => {
+    bayT -= dt;
+    if (bayT > 0 || !bays.length || mode === 'client' || !onlineOn) return;
+    bayT = 1;
+    for (const b of bays) {
+      const v = motorPool.byId(b.vid);
+      const gone = !v || Math.hypot(v.x - b.x, v.z - b.z) > 14;
+      if (!gone) { b.leftT = 0; continue; }
+      if (b.leftT === 0) { b.leftT = ctx.time; continue; }
+      if (ctx.time - b.leftT < 4 || motorPool.vehicles.length - poolBase >= BAY_EXTRA_MAX) continue;
+      if (motorPool.vehicles.some(q => q.distanceTo(b.x, b.z) < 2.5)) continue;
+      if (ctx.players.some(p => !p.dead && Math.hypot(p.x - b.x, p.z - b.z) < 3.5)) continue;
+      const nv = motorPool.spawn(b.kind, b.x, b.z, b.yaw);
+      b.vid = nv.id; b.leftT = 0;
+      bayRefills++;
+      coop?.link.send('vsp', b.kind, b.x, b.z, b.yaw);
+    }
+  };
+  let bayRefills = 0;
+  /** Restart: the replacements go, the first vehicles go home to their bays. */
+  const resetBays = () => { if (poolBase > 0) motorPool.trim(poolBase); for (const b of bays) { b.vid = b.home; b.leftT = 0; } };
   const wireDoors = () => outposts.warehouses.forEach((w, i) => {
     w.onChange = (hp, broken) => { if (mode === 'host') coop?.link.send('whd', i, Math.round(hp * 1000) / 1000, broken ? 1 : 0); };
     w.onNetHit = amount => coop?.link.send('whh', i, Math.round(amount * 10) / 10);
@@ -945,7 +1061,11 @@ async function boot(): Promise<void> {
     void outposts.load().then(() => {
       wireDoors();
       vm.refreshGlbSlots();
-      if (onlineOn && !whSpawned) { for (const p of outposts.parking()) motorPool.spawn(p.kind, p.x, p.z, p.yaw); whSpawned = true; }
+      if (onlineOn && !whSpawned) {
+        bays = outposts.parking().map(p => { const v = motorPool.spawn(p.kind, p.x, p.z, p.yaw); return { ...p, vid: v.id, home: v.id, leftT: 0 }; });
+        poolBase = motorPool.vehicles.length;
+        whSpawned = true;
+      }
     });
   };
   let supplyCd = 0;
@@ -1149,9 +1269,12 @@ async function boot(): Promise<void> {
       case 'whd': { const w = outposts.warehouses[Number(a[0])]; if (!coop?.isHost && w) w.setNet(Number(a[1]), !!a[2]); break; }
       case 'emp': { const [i, y, p, m] = a as number[]; emps.remote(i, y, p, !!m); break; }
       case 'bt': battle.applyNet(a[0] as unknown[]); break;
+      case 'vsp': if (mode === 'client') motorPool.spawn(a[0] as VehicleKind, a[1] as number, a[2] as number, a[3] as number); break;
       case 'al': if (battle.active && battle.puppet) battle.allies.applySnapshot(a[0] as number[][]); break;
       case 'bts': { const [x, z, dx, dz] = a[0] as number[]; if (battle.active && battle.puppet) battle.strike(x, z, dx, dz); break; }
       case 'bth': { const [i, d] = a[0] as number[]; if (coop?.isHost) battle.netHitBuilding(i, d); break; }
+      case 'bstr': if (coop?.isHost) battle.strikeAt(a[0] as number, a[1] as number); break;
+      case 'bcmd': if (coop?.isHost && battle.active) { try { applyCommand(JSON.parse(a[1] as string) as SquadSlot[], a[0] as Order); } catch { /* ignore */ } } break;
       case 'vfire': { const e = (a[0] as FireEvent).slice() as FireEvent; e[0] = vId(e[0]); if (e[0] >= 0) motorPool.remoteFire(e); break; }
     }
   };
@@ -1214,7 +1337,7 @@ async function boot(): Promise<void> {
     if (player.riding) player.unride(layout.playerSpawn.pos.x, layout.playerSpawn.pos.z);
     drive.reset(); touch.setDriving(false);
     setBase(1);
-    if (onlineOn) { motorPool.exitAll(); drive.openGates(); motorPool.home(); }
+    if (onlineOn) { motorPool.exitAll(); drive.openGates(); resetBays(); motorPool.home(); }
     player.teleport(layout.playerSpawn.pos.x, layout.playerSpawn.pos.y, layout.playerSpawn.pos.z, layout.playerSpawn.yaw);
     player.pitch = 0;
     player.frozen = false;
@@ -1398,6 +1521,9 @@ async function boot(): Promise<void> {
         }
         emps.tick(dt, !!emps.mine && input.isDown('fire') && !health.dead && !health.downed && !pausedOverlayOnly, camera.position.x, camera.position.z);
         if (started && !ended && onlineOn && mode !== 'client') armorSquad.update(dt);
+        if (started && !ended && outposts.built) bayTick(dt);
+        battle.tickAir(dt);
+        sideTick(dt);
         if (started && !ended && battle.active) {
           battle.update(dt);
           if (respawnAt > 0) { respawnAt -= dt; if (respawnAt <= 0) respawn(); }
@@ -1547,11 +1673,24 @@ async function boot(): Promise<void> {
           enemiesOnField: () => enemies.enemies.filter(e => e.alive && !e.air).length,
           config: (m: BattleMode) => defaultConfig('large', m, true, getLang() === 'ar'),
           /** A real explosion on outpost i's bunker (explosives bring buildings down). */
-          boomAt: (i: number) => { const o = battle.outpostSpots[i]; if (o) ctx.explode(o[0] - 5.5, 1.5, o[1], 8, 600, true, 1.5); },
+          boomAt: (i: number) => {
+            const o = battle.outpostSpots[i], b = battle.buildings[i * 3];
+            if (!o || !b) return;
+            const dx = o[0] - b.px, dz = o[1] - b.pz, l = Math.hypot(dx, dz) || 1;
+            ctx.explode(b.px + dx / l * 5.5, 1.5, b.pz + dz / l * 5.5, 8, 600, true, 1.5);
+          },
           die: () => { const g = health.god; health.god = false; health.damage(9999, player.x + 5, player.z); health.damage(9999, player.x + 5, player.z); health.god = g; },
           player: () => ({ x: Math.round(player.x), z: Math.round(player.z), dead: health.dead, hp: Math.round(health.health), riding: !!motorPool.mine, weapon: arsenal.current, lmg: arsenal.lmgUnlocked }),
           hud: () => { const el = document.getElementById('battle-hud'); return el && !el.classList.contains('hidden') ? el.textContent : null; },
           state: () => battle.state,
+          compounds: () => battle.compounds.map(c => ({ x: Math.round(c.x), z: Math.round(c.z), h: c.h, gates: c.gates.length, zone: c.zone?.id ?? null })),
+          garrison: () => ({ soldiers: battle.garrisoned, armor: battle.stationedArmor, guards: enemies.enemies.filter(e => e.alive && (e as unknown as { guard?: boolean }).guard).length, inBases: battle.compounds.map(c => enemies.enemies.filter(e => e.alive && Math.abs(e.x - c.x) < c.h + 4 && Math.abs(e.z - c.z) < c.h + 4).length) }),
+          radioOpen: () => openRadio(),
+          radioPick: (x: number, z: number) => tacMap.pick(x, z),
+          radio: () => ({ open: tacMap.isOpen, calls: radioCalls, jets: battle.jetsInAir, cooldown: +Math.max(0, radioReadyAt - ctx.time).toFixed(1), strikes: battle.strikeCount, side: !side.classList.contains('hidden'), radioBtn: !side.querySelector('.bs-radio')!.classList.contains('hidden'), cmdBtn: !side.querySelector('.bs-cmd')!.classList.contains('hidden') }),
+          cmdOpen: () => openCommand(),
+          cmd: () => ({ open: battleSetup.isOpen && battleSetup.commandMode, order: battle.order, squad: battle.squadState() }),
+          bays: () => ({ bays: bays.map(b => ({ kind: b.kind, x: Math.round(b.x), z: Math.round(b.z), vid: b.vid, home: b.home })), refills: bayRefills, vehicles: motorPool.vehicles.length, base: poolBase }),
         },
         /** Debug / tests: jump the battle to a base (player to its spawn). */
         toBase: (b: 1 | 2) => {

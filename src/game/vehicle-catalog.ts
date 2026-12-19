@@ -48,6 +48,14 @@ export interface VehicleSpec {
   cam?: [number, number];
 }
 
+/** Seats per vehicle (driver included): armoured vehicles and technicals ("tatcher") 4, the two-door car 2. */
+export const SEATS: Record<VehicleKind, number> = {
+  truck: 4, tank: 4, pickup: 4, police: 4, hilux16: 4, lc79: 4, lc200: 2,
+  novator: 4, spartan: 4, antelope: 4, challenger: 4, arx: 4, bogdana: 4,
+};
+/** Open beds: riders ride in the back where they can be seen (and shoot). Armour and cabs hide them. */
+export const OPEN_BED: Partial<Record<VehicleKind, boolean>> = { pickup: true, police: true, hilux16: true, lc79: true };
+
 const DEG = Math.PI / 180;
 
 export const VEHICLES: Record<VehicleKind, VehicleSpec> = {

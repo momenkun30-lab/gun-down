@@ -35,8 +35,8 @@ export function buildExpanse(shadows: boolean): Expanse {
   const C: Collider[] = [];
   let cid = 0;
   const quad = (x: number, z: number) => `${x < 0 ? 'w' : 'e'}${z < 0 ? 'n' : 's'}`;
-  const put = (m: MatKey, g: THREE.BufferGeometry, x: number, z: number) => {
-    const k = `${m}|${quad(x, z)}`;
+  const put = (m: MatKey, g: THREE.BufferGeometry, x: number, z: number, layer = 0) => {
+    const k = `${m}|${quad(x, z)}|${layer}`;
     let a = buckets.get(k); if (!a) { a = []; buckets.set(k, a); }
     g.deleteAttribute('uv');
     if (g.index) g = g.toNonIndexed();
@@ -52,7 +52,11 @@ export function buildExpanse(shadows: boolean): Expanse {
     if (collide) C.push({ kind: 'box', id: `xp_${cid++}`, mat: mat as never, c: { x, y, z }, h: { x: w / 2, y: h / 2, z: d / 2 }, yaw, pitch: 0 });
   };
   /** Flat paint / surface strip lying on the ground. */
-  const flat = (m: MatKey, x: number, z: number, w: number, d: number, y = 0.02, yaw = 0) => put(m, tr(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), x, y, z, yaw), x, z);
+  /** Flat strip lying on the ground. Overlapping strips (dirt under taxiways under runways under paint…) each get
+   *  their own layer: a few mm higher, and a polygon offset that keeps the depth test apart at any distance
+   *  (without it the merged asphalt flickered — z-fighting — wherever two strips crossed). */
+  const flat = (m: MatKey, x: number, z: number, w: number, d: number, layer = 1, yaw = 0) =>
+    put(m, tr(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), x, 0.02 + layer * 0.006, z, yaw), x, z, layer);
   const inCore = (x: number, z: number, pad = 0) => x > CORE.x0 - pad && x < CORE.x1 + pad && z > CORE.z0 - pad && z < CORE.z1 + pad;
 
   // ---------------------------------------------------------------- perimeter: fortified wall + towers
@@ -83,17 +87,17 @@ export function buildExpanse(shadows: boolean): Expanse {
   // ---------------------------------------------------------------- runways and taxiways
   const RW = [-520, 520];
   for (const z of RW) {
-    flat('asphalt', 0, z, 1500, 46, 0.025);
-    for (let x = -735; x <= 735; x += 30) flat('paint', x, z, 14, 0.9, 0.035);                 // centre line
-    for (const e of [-1, 1]) flat('paint', 0, z + e * 21.5, 1500, 0.8, 0.035);                  // edge lines
-    for (const e of [-1, 1]) for (let k = 0; k < 6; k++) flat('paint', e * 700, z - 15 + k * 6, 30, 2.2, 0.035); // piano keys
+    flat('asphalt', 0, z, 1500, 46, 5);
+    for (let x = -735; x <= 735; x += 30) flat('paint', x, z, 14, 0.9, 9);                 // centre line
+    for (const e of [-1, 1]) flat('paint', 0, z + e * 21.5, 1500, 0.8, 9);                  // edge lines
+    for (const e of [-1, 1]) for (let k = 0; k < 6; k++) flat('paint', e * 700, z - 15 + k * 6, 30, 2.2, 9); // piano keys
     // taxiway parallel to the runway, toward the core, with three links
     const tz = z + (z < 0 ? 95 : -95);
-    flat('asphalt', 0, tz, 1300, 22, 0.024);
-    for (const x of [-500, 0, 500]) flat('asphalt', x, (z + tz) / 2, 22, Math.abs(tz - z), 0.023);
+    flat('asphalt', 0, tz, 1300, 22, 4);
+    for (const x of [-500, 0, 500]) flat('asphalt', x, (z + tz) / 2, 22, Math.abs(tz - z), 3);
     // apron with the hangar row behind the runway (away from the core)
     const az = z + (z < 0 ? -110 : 110);
-    flat('asphalt', 0, az, 1200, 120, 0.022);
+    flat('asphalt', 0, az, 1200, 120, 2);
     for (let i = 0; i < 6; i++) hangar(-500 + i * 200, az + (z < 0 ? -40 : 40), z < 0 ? 0 : Math.PI);
     // runway lights
     for (let x = -740; x <= 740; x += 60) for (const e of [-1, 1]) box('metal', x, 0.25, z + e * 24.5, 0.3, 0.5, 0.3, 0, false);
@@ -102,15 +106,15 @@ export function buildExpanse(shadows: boolean): Expanse {
   // ---------------------------------------------------------------- roads: ring + spurs to every gate
   const RING = 640;
   for (const s of [-1, 1]) {
-    flat('asphalt', 0, s * RING, RING * 2 + 14, 14, 0.026);
-    flat('asphalt', s * RING, 0, 14, RING * 2 + 14, 0.026);
-    for (let t = -RING; t <= RING; t += 24) { flat('paint', t, s * RING, 8, 0.35, 0.037); flat('paint', s * RING, t, 0.35, 8, 0.037); }
+    flat('asphalt', 0, s * RING, RING * 2 + 14, 14, 6);
+    flat('asphalt', s * RING, 0, 14, RING * 2 + 14, 7);
+    for (let t = -RING; t <= RING; t += 24) { flat('paint', t, s * RING, 8, 0.35, 10); flat('paint', s * RING, t, 0.35, 8, 10); }
   }
   // KESTREL gates: north (x -28), south (x 24), west (z 0); NILE east gate (x 296)
-  flat('dirt', -28, (-110 - RING) / 2, 12, RING - 110, 0.021);
-  flat('dirt', 24, (110 + RING) / 2, 12, RING - 110, 0.021);
-  flat('dirt', (-125 - RING) / 2, 0, RING - 125, 12, 0.021);
-  flat('asphalt', (330 + RING) / 2, 0, RING - 330, 14, 0.026);
+  flat('dirt', -28, (-110 - RING) / 2, 12, RING - 110, 1);
+  flat('dirt', 24, (110 + RING) / 2, 12, RING - 110, 1);
+  flat('dirt', (-125 - RING) / 2, 0, RING - 125, 12, 1);
+  flat('asphalt', (330 + RING) / 2, 0, RING - 330, 14, 8);
 
   // ---------------------------------------------------------------- hardened bunkers, depots, yards
   let bunkers = 0;
@@ -140,7 +144,7 @@ export function buildExpanse(shadows: boolean): Expanse {
     const t0 = (a / 48) * Math.PI * 2, t1 = ((a + 1) / 48) * Math.PI * 2;
     const x0 = PG.x + Math.cos(t0) * 150, z0 = PG.z + Math.sin(t0) * 95, x1 = PG.x + Math.cos(t1) * 150, z1 = PG.z + Math.sin(t1) * 95;
     const len = Math.hypot(x1 - x0, z1 - z0);
-    flat('dirt', (x0 + x1) / 2, (z0 + z1) / 2, len + 2, 16, 0.021, Math.atan2(x1 - x0, z1 - z0) + Math.PI / 2);
+    flat('dirt', (x0 + x1) / 2, (z0 + z1) / 2, len + 2, 16, 1, Math.atan2(x1 - x0, z1 - z0) + Math.PI / 2);
   }
   for (let lane = 0; lane < 3; lane++) for (let k = 0; k < 8; k++) {
     const x = PG.x - 70 + k * 20, z = PG.z - 30 + lane * 30 + (k % 2 ? 6 : -6);
@@ -180,7 +184,7 @@ export function buildExpanse(shadows: boolean): Expanse {
     const roof = new THREE.CylinderGeometry(W / 2, W / 2, D, 24, 1, true, -Math.PI / 2, Math.PI);
     roof.rotateX(-Math.PI / 2); roof.scale(1, 0.32, 1);      // arch upward, ridge along the depth
     put('roof', tr(roof, x, Hh, z, yaw), x, z);
-    p = at(0, 0); flat('concrete', p[0], p[1], W - 2, D - 2, 0.03, yaw);
+    p = at(0, 0); flat('concrete', p[0], p[1], W - 2, D - 2, 2, yaw);
     // hangar door frame lintel
     p = at(0, D / 2); box('steel', p[0], Hh - 0.5, p[1], W, 1, 0.8, yaw, false);
   }
@@ -214,12 +218,18 @@ export function buildExpanse(shadows: boolean): Expanse {
   // ---------------------------------------------------------------- meshes
   const root = new THREE.Group(); root.name = 'expanse';
   if (towerModel) root.add(instanced(towerModel, towerAt, shadows, 'xp_towers'));
-  const mats = new Map<MatKey, THREE.MeshStandardMaterial>();
+  const mats = new Map<string, THREE.MeshStandardMaterial>();
   let meshes = 0;
   for (const [k, list] of buckets) {
-    const [m] = k.split('|') as [MatKey];
-    let mat = mats.get(m);
-    if (!mat) { const [col, rough, metal] = COLORS[m]; mat = new THREE.MeshStandardMaterial({ color: col, roughness: rough, metalness: metal, side: m === 'roof' ? THREE.DoubleSide : THREE.FrontSide }); mats.set(m, mat); }
+    const [m, , ls] = k.split('|') as [MatKey, string, string];
+    const layer = Number(ls) || 0;
+    let mat = mats.get(`${m}|${layer}`);
+    if (!mat) {
+      const [col, rough, metal] = COLORS[m];
+      mat = new THREE.MeshStandardMaterial({ color: col, roughness: rough, metalness: metal, side: m === 'roof' ? THREE.DoubleSide : THREE.FrontSide });
+      if (layer > 0) { mat.polygonOffset = true; mat.polygonOffsetFactor = -layer; mat.polygonOffsetUnits = -layer * 4; }
+      mats.set(`${m}|${layer}`, mat);
+    }
     const geo = mergeGeometries(list, false);
     if (!geo) continue;
     geo.computeBoundingSphere();

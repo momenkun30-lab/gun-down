@@ -43,7 +43,8 @@ const PARKING: Record<WarehouseId, [VehicleKind, number, number][]> = {
   vehicles: [['police', -5, -9], ['hilux16', 5, -9], ['lc79', -5, 0.5], ['lc200', 5, 0.5], ['novator', -5, 10], ['spartan', 5, 10]],
   tanks: [['challenger', -6.6, -6], ['arx', 6.6, -6], ['bogdana', 0, 6.5]],
   weapons: [],
-  supply: [['antelope', 6, 3]],
+  // the phase 1 machines too: the PzH heavy tank, the Type 93 rocket launcher and the red Hilux
+  supply: [['antelope', 6.5, 5], ['tank', 0.5, 5], ['truck', 6.5, -8], ['pickup', 0.5, -10]],
 };
 /** Reserved ground (the expanse keeps its scattered cover and yards out of these). */
 export const RESERVED: [number, number, number, number][] = [

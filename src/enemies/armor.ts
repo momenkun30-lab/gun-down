@@ -58,6 +58,8 @@ export class Armor extends Enemy {
   passive = false;
   /** Tests: stands still and holds fire (the gun still tracks). */
   hold = false;
+  /** Stationed at a base (battles): stays where it is parked, but its gun fights. */
+  guard = false;
   private S: (typeof SPEC)[ArmorKind];
   private vis: GlbVisual | null;
   private turret: THREE.Object3D | null = null;
@@ -277,7 +279,7 @@ export class Armor extends Enemy {
     }
     const hunting = !p.dead && !this.passive && this.dist < this.S.range;
     this.state = hunting ? 'engage' : 'patrol';
-    if (this.hold) { this.speed = 0; this.vx = this.vz = 0; }
+    if (this.hold || this.guard) { this.speed = 0; this.vx = this.vz = 0; }
     else if (this.state === 'patrol') {
       if (Math.hypot(this.wx - this.x, this.wz - this.z) < 12) this.pickWaypoint();
       this.driveTo(this.wx, this.wz, dt, this.S.patrol, 6);

@@ -33,15 +33,17 @@ export class AllySoldier implements Target {
   readonly avatar: Avatar;
   readonly s: PartnerState = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vx: 0, vz: 0, crouch: false, ads: true, downed: false, dead: false, weapon: 0, hp: 100, armour: 0 };
   hp: number;
-  readonly maxHp: number;
+  maxHp: number;
   alive = true;
   deadT = 0;
   /** Where the commander wants this soldier (and a personal offset so squads spread out). */
   goalX = 0; goalZ = 0; spread = 6;
   private offX = (Math.random() - 0.5) * 2; private offZ = (Math.random() - 0.5) * 2;
   target: Enemy | null = null;
-  /** Riding a vehicle (hidden; the vehicle carries them). */
+  /** Riding a vehicle (the vehicle carries them; seen in an open bed or at the gun, hidden in a cab or armour). */
   riding: number | null = null;
+  /** In the vehicle where it can be seen (seat set by the battle each tick). */
+  rideVisible = false;
   kills = 0;
   private body: RAPIER.RigidBody | null = null;
   private col: RAPIER.Collider | null = null;
@@ -49,7 +51,7 @@ export class AllySoldier implements Target {
   private stuckT = 0; private sideStep = 0;
   private pos = { x: 0, y: 0, z: 0 };
 
-  constructor(private force: AllyForce, readonly role: Role, x: number, z: number, yaw: number, readonly squad: number, puppet = false) {
+  constructor(private force: AllyForce, public role: Role, x: number, z: number, yaw: number, readonly squad: number, puppet = false) {
     const ctx = force.ctx;
     this.avatar = new Avatar(ctx.scene, false);
     // allies: a green ring (the partner's is cyan)
@@ -100,7 +102,7 @@ export class AllySoldier implements Target {
   tick(dt: number): void {
     const s = this.s;
     if (!this.alive) { this.deadT += dt; return; }
-    if (this.riding !== null) return;
+    if (this.riding !== null) { this.force.seat?.(this); this.place(); return; }
     const R = ROLE[this.role];
     const f = this.force;
     // ---- what to shoot
@@ -114,6 +116,9 @@ export class AllySoldier implements Target {
     const gx = this.goalX + this.offX * this.spread, gz = this.goalZ + this.offZ * this.spread;
     let mx = gx - s.x, mz = gz - s.z;
     const gd = Math.hypot(mx, mz);
+    // walled compounds: in and out through their gates
+    const via = f.via?.(s.x, s.z, gx, gz);
+    if (via) { mx = via[0] - s.x; mz = via[1] - s.z; }
     let speed = 0;
     if (e) {
       const ed = Math.hypot(e.x - s.x, e.z - s.z);
@@ -182,7 +187,16 @@ export class AllySoldier implements Target {
   }
 
   /** Teleports (into / out of a vehicle). */
-  setPos(x: number, z: number): void { this.s.x = x; this.s.z = z; this.s.vx = this.s.vz = 0; this.place(); }
+  setPos(x: number, z: number, y = 0): void { this.s.x = x; this.s.z = z; this.s.y = y; this.s.vx = this.s.vz = 0; this.s.crouch = false; this.place(); }
+  /** A new role from the command screen: its weapon and its numbers change, its health keeps its share. */
+  setRole(r: Role): void {
+    if (r === this.role) return;
+    const frac = this.hp / this.maxHp;
+    this.role = r;
+    this.maxHp = ROLE[r].hp;
+    this.hp = Math.max(1, Math.round(this.maxHp * frac));
+    this.s.weapon = ROLE[r].weapon;
+  }
 
   muzzle(out: THREE.Vector3): THREE.Vector3 { return this.avatar.muzzle(out); }
 }
@@ -195,6 +209,10 @@ export class AllyForce {
   damageMul = 0.75;
   /** Guest: puppets only. */
   puppets = false;
+  /** Battles: places a riding soldier on its seat (sets rideVisible and its position). */
+  seat: ((a: AllySoldier) => void) | null = null;
+  /** Battles: a waypoint on the way from (x, z) to (gx, gz) (a compound's gate), or null to go straight. */
+  via: ((x: number, z: number, gx: number, gz: number) => [number, number] | null) | null = null;
   killed = 0;
   onKill: (e: Enemy, by: AllySoldier) => void = () => {};
   private losBudget = 0;
@@ -318,7 +336,7 @@ export class AllyForce {
     const list = this.puppets ? this.puppetMap.values() : this.list.values();
     for (const a of list) {
       const far = Math.hypot(a.x - cx, a.z - cz) > 180;
-      const show = !far && a.riding === null;
+      const show = !far && (a.riding === null || a.rideVisible);
       if (!show) { a.avatar.object.visible = false; continue; }
       if (!this.puppets) a.avatar.push({ ...a.s });
       a.avatar.update(dt);
@@ -332,16 +350,16 @@ export class AllyForce {
     if (this.sendT > 0) return null;
     this.sendT = 0.1;
     const r = (v: number) => Math.round(v * 100) / 100;
-    return this.list.filter(a => a.riding === null && (a.alive || a.deadT < 6)).map(a => [a.id, r(a.x), r(a.z), r(a.s.yaw), r(a.s.pitch), r(a.s.vx), r(a.s.vz), a.alive ? 0 : 1, a.s.weapon]);
+    return this.list.filter(a => (a.riding === null || a.rideVisible) && (a.alive || a.deadT < 6)).map(a => [a.id, r(a.x), r(a.z), r(a.s.yaw), r(a.s.pitch), r(a.s.vx), r(a.s.vz), a.alive ? 0 : 1, a.s.weapon, r(a.s.y), a.s.crouch ? 1 : 0]);
   }
   /** Guest: the host's allies. */
   applySnapshot(list: number[][]): void {
     const seen = new Set<number>();
-    for (const [id, x, z, yaw, pitch, vx, vz, dead, weapon] of list) {
+    for (const [id, x, z, yaw, pitch, vx, vz, dead, weapon, y = 0, crouch = 0] of list) {
       seen.add(id);
       let a = this.puppetMap.get(id);
       if (!a) { a = new AllySoldier(this, 'rifleman', x, z, yaw, 0, true); this.puppetMap.set(id, a); }
-      Object.assign(a.s, { x, z, yaw, pitch, vx, vz, dead: !!dead, weapon });
+      Object.assign(a.s, { x, y, z, yaw, pitch, vx, vz, dead: !!dead, weapon, crouch: !!crouch });
       a.alive = !dead;
       a.avatar.push({ ...a.s });
     }

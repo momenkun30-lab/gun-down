@@ -480,15 +480,15 @@ export class WorldView {
       g.translate((r.min.x + r.max.x) / 2, y, (r.min.z + r.max.z) / 2);
       this.push(key, 'ground', g);
     };
-    flat(S.runway, 'asphalt', 0.012, 0xffffff);
-    for (const a of S.aprons) flat(a, 'apron', 0.008, 0xffffff);
-    for (const p of S.pads) flat(p, 'apron', 0.006, 0xe8e3da);
+    flat(S.runway, 'asphalt', 0.04, 0xffffff);
+    for (const a of S.aprons) flat(a, 'apron', 0.028, 0xffffff);
+    for (const p of S.pads) flat(p, 'apron', 0.034, 0xe8e3da);
     // dirt tracks leading out of each gate through the berm cut
     for (const g of this.layout.spawnGates) {
       const along = Math.abs(g.facing.x) > 0.5;
       const len = 40;
       const cxp = g.pos.x - g.facing.x * (len / 2 - 2), czp = g.pos.z - g.facing.z * (len / 2 - 2);
-      flat({ min: { x: cxp - (along ? len / 2 : 4), z: czp - (along ? 4 : len / 2) }, max: { x: cxp + (along ? len / 2 : 4), z: czp + (along ? 4 : len / 2) } }, 'dirt', 0.004, 0xd9c8a8);
+      flat({ min: { x: cxp - (along ? len / 2 : 4), z: czp - (along ? 4 : len / 2) }, max: { x: cxp + (along ? len / 2 : 4), z: czp + (along ? 4 : len / 2) } }, 'dirt', 0.02, 0xd9c8a8);
     }
   }
 

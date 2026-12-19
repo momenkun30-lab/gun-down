@@ -6,6 +6,7 @@ import { ICON, tx, txRefresh } from './tac';
 import { getLang } from './i18n';
 import { defaultConfig, LIMITS, MODE_DEFAULTS, ROLES, defaultSquad, type BattleConfig, type BattleMap, type BattleMode, type Role } from '../game/battle-config';
 import type { VehicleKind } from '../game/vehicle-catalog';
+import type { Order } from '../game/battle';
 
 const TXT = {
   title: ['BATTLE SETUP', 'إعداد المعركة'],
@@ -35,6 +36,14 @@ const TXT = {
   you: ['YOU', 'أنت'],
   p2: ['PLAYER 2', 'اللاعب ٢'],
   ai: ['AI', 'آلي'],
+  cmdTitle: ['COMMAND', 'القيادة'],
+  orders: ['ORDERS', 'أوامر الفرقة'],
+  attack: ['ATTACK', 'هجوم'], attackSub: ['Take the objective', 'على الهدف الحالي'],
+  follow: ['FOLLOW ME', 'اتبعوني'], followSub: ['The squad stays with you', 'الفرقة تمشي معاك'],
+  hold: ['HOLD', 'ثبات'], holdSub: ['Stay where you are', 'كل واحد يثبت مكانه'],
+  squadNow: ['ROLES & VEHICLES', 'توزيع الأدوار والمركبات'],
+  squadHint: ['Changes apply at once: a soldier given another vehicle gets out and walks to it.', 'التغيير بيتنفذ طوالي: الجندي اللي غيرت مركبته بينزل ويمشي للمركبة الجديدة.'],
+  apply: ['APPLY', 'تطبيق'], close: ['CLOSE', 'إغلاق'], kia: ['KIA', 'سقط'],
 } as const;
 const ROLE_TXT: Record<Role, [string, string]> = {
   rifleman: ['Rifleman', 'رامي'], gunner: ['Machine gunner', 'رشاش'], rpg: ['RPG', 'آر بي جي'],
@@ -56,6 +65,12 @@ export class BattleSetup {
   coop = false;
   onStart: (c: BattleConfig) => void = () => {};
   onBack: () => void = () => {};
+  /** In a battle: the Command screen (orders, roles and vehicles of the squad on the field). */
+  commandMode = false;
+  order: Order = 'attack';
+  private alive: boolean[] = [];
+  onCommand: (squad: BattleConfig['squad'], order: Order) => void = () => {};
+  onCommandClose: () => void = () => {};
 
   constructor(root: HTMLElement) {
     this.el = el(root, 'battle-setup', 'overlay tx-screen hidden', `
@@ -73,11 +88,61 @@ export class BattleSetup {
     tx(this.el);
     // its own click handler: the shared one drops taps closer than 350 ms (steppers are tapped fast)
     let last = 0;
-    this.el.addEventListener('click', e => { const now = performance.now(); if (now - last < 90) return; last = now; this.onTap(e.target as HTMLElement); });
-    this.el.addEventListener('pointerdown', e => e.stopPropagation());
+    this.el.addEventListener('click', e => {
+      if (this.dragged) { this.dragged = false; e.preventDefault(); e.stopPropagation(); return; }
+      const now = performance.now(); if (now - last < 90) return; last = now; this.onTap(e.target as HTMLElement);
+    }, true);
+    this.dragScroll(this.body);
+  }
+
+  /** The page blocks the browser's own touch panning (touch-action: none, for the game's controls), so
+   *  the list scrolls by finger drag here, with a little momentum; the mouse wheel still scrolls it. */
+  private dragged = false;
+  private dragScroll(box: HTMLElement): void {
+    let id = -1, y0 = 0, top0 = 0, lastY = 0, lastT = 0, vel = 0, raf = 0, moved = false;
+    const glide = () => {
+      vel *= 0.94;
+      box.scrollTop -= vel * 16;
+      if (Math.abs(vel) > 0.02) raf = requestAnimationFrame(glide);
+    };
+    box.addEventListener('pointerdown', e => {
+      e.stopPropagation();
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      cancelAnimationFrame(raf);
+      id = e.pointerId; y0 = lastY = e.clientY; top0 = box.scrollTop; lastT = performance.now(); vel = 0; moved = false;
+    });
+    box.addEventListener('pointermove', e => {
+      if (e.pointerId !== id) return;
+      const dy = e.clientY - y0;
+      if (!moved && Math.abs(dy) > 7) { moved = true; try { box.setPointerCapture(id); } catch { /* ignore */ } }
+      if (!moved) return;
+      e.preventDefault();
+      box.scrollTop = top0 - dy;
+      const now = performance.now(), dt = Math.max(1, now - lastT);
+      vel = vel * 0.6 + ((e.clientY - lastY) / dt) * 0.4;
+      lastY = e.clientY; lastT = now;
+    });
+    const up = (e: PointerEvent) => {
+      if (e.pointerId !== id) return;
+      id = -1;
+      if (moved) { this.dragged = true; setTimeout(() => { this.dragged = false; }, 60); raf = requestAnimationFrame(glide); }
+    };
+    box.addEventListener('pointerup', up);
+    box.addEventListener('pointercancel', up);
+  }
+
+  /** The Command screen during a battle: the current squad (alive or fallen, slot by slot) and order. */
+  openCommand(cfg: BattleConfig, order: Order, alive: boolean[]): void {
+    this.commandMode = true;
+    this.cfg = structuredClone(cfg);
+    this.order = order; this.alive = alive;
+    this.render();
+    this.el.classList.remove('hidden');
+    requestAnimationFrame(() => txRefresh(this.el));
   }
 
   open(coop: boolean): void {
+    this.commandMode = false;
     this.coop = coop;
     const ar = getLang() === 'ar';
     // keep the last choices, but the squad matches solo / co-op
@@ -95,10 +160,18 @@ export class BattleSetup {
     const d = MODE_DEFAULTS[m];
     this.cfg = { ...this.cfg, mode: m, ...d, squad: defaultSquad(m, d.allies, this.coop, ar) };
     this.render();
+    // show the next step: the forces under the mode cards
+    requestAnimationFrame(() => this.body.querySelector('[data-sec="counts"]')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
   }
 
   private onTap(t: HTMLElement): void {
     const act = t.closest('[data-act]')?.getAttribute('data-act');
+    if (this.commandMode) {
+      if (act === 'back') { this.close(); this.onCommandClose(); return; }
+      if (act === 'start') { this.onCommand(structuredClone(this.cfg.squad), this.order); this.close(); this.onCommandClose(); return; }
+      const o = t.closest('[data-order]')?.getAttribute('data-order') as Order | null;
+      if (o) { this.order = o; this.render(); return; }
+    }
     if (act === 'back') { this.onBack(); return; }
     if (act === 'start') { this.onStart(structuredClone(this.cfg)); return; }
     const map = t.closest('[data-map]')?.getAttribute('data-map') as BattleMap | null;
@@ -137,6 +210,7 @@ export class BattleSetup {
   }
 
   private render(): void {
+    if (this.commandMode) { this.renderCommand(); return; }
     const c = this.cfg;
     this.el.querySelector('.bs-title')!.textContent = L(TXT.title);
     this.el.querySelector('.bs-back')!.textContent = L(TXT.back);
@@ -153,12 +227,12 @@ export class BattleSetup {
         ${card('mode', 'ops', c.mode === 'ops', L(TXT.ops), L(TXT.opsSub))}
         ${card('mode', 'capture', c.mode === 'capture', L(TXT.capture), L(TXT.captureSub))}
         ${card('mode', 'war', c.mode === 'war', L(TXT.war), L(TXT.warSub))}</div></section>
-      <section><h3>${L(TXT.counts)}</h3><div class="bs-steps">
+      <section data-sec="counts"><h3>${L(TXT.counts)}</h3><div class="bs-steps">
         ${stepper('allies', L(TXT.allies), c.allies)}
         ${stepper('enemies', L(TXT.enemies), c.enemies)}
         ${c.mode === 'war' ? stepper('minutes', L(TXT.minutes), c.minutes) : ''}
         ${stepper('onField', L(TXT.onField), c.onField)}</div></section>
-      <section><h3>${L(TXT.roles)}</h3><p class="bs-hint">${L(TXT.rolesHint)}</p><div class="bs-roster">
+      <section data-sec="roles"><h3>${L(TXT.roles)}</h3><p class="bs-hint">${L(TXT.rolesHint)}</p><div class="bs-roster">
         ${c.squad.map((s, i) => `<div class="bs-slot ${s.who}">
           <span class="bs-who">${s.who === 'p1' ? L(TXT.you) : s.who === 'p2' ? L(TXT.p2) : L(TXT.ai)}</span>
           <span class="bs-name">${s.who === 'ai' ? s.name : ''}</span>
@@ -167,5 +241,27 @@ export class BattleSetup {
         </div>`).join('')}</div></section>`;
     }
     this.body.innerHTML = html;
+  }
+
+  private renderCommand(): void {
+    const c = this.cfg;
+    this.el.querySelector('.bs-title')!.textContent = L(TXT.cmdTitle);
+    this.el.querySelector('.bs-back')!.textContent = L(TXT.close);
+    this.el.querySelector('.bs-start')!.textContent = L(TXT.apply);
+    const card = (o: Order, title: readonly [string, string], sub: readonly [string, string]) =>
+      `<button class="bs-card${this.order === o ? ' on' : ''}" data-order="${o}"><b>${L(title)}</b><span>${L(sub)}</span></button>`;
+    let ai = 0;
+    const rows = c.squad.map((s, i) => {
+      const dead = s.who === 'ai' && this.alive[ai++] === false;
+      return `<div class="bs-slot ${s.who}${dead ? ' kia' : ''}">
+        <span class="bs-who">${s.who === 'p1' ? L(TXT.you) : s.who === 'p2' ? L(TXT.p2) : dead ? L(TXT.kia) : L(TXT.ai)}</span>
+        <span class="bs-name">${s.who === 'ai' ? s.name : ''}</span>
+        <button class="bs-chip" data-role="${i}">${L(ROLE_TXT[s.role])}</button>
+        ${c.mode === 'ops' && s.who !== 'ai' ? '' : `<button class="bs-chip veh" data-veh="${i}">${s.vehicle ? L(VEH_TXT[s.vehicle] ?? [s.vehicle, s.vehicle]) : L(TXT.foot)}</button>`}
+      </div>`;
+    }).join('');
+    this.body.innerHTML = `<section data-sec="orders"><h3>${L(TXT.orders)}</h3><div class="bs-orders">
+        ${card('attack', TXT.attack, TXT.attackSub)}${card('follow', TXT.follow, TXT.followSub)}${card('hold', TXT.hold, TXT.holdSub)}</div></section>
+      <section data-sec="roles"><h3>${L(TXT.squadNow)}</h3><p class="bs-hint">${L(TXT.squadHint)}</p><div class="bs-roster">${rows}</div></section>`;
   }
 }

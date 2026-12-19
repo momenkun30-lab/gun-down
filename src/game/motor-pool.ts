@@ -227,6 +227,18 @@ export class MotorPool {
     this.sync();
   }
 
+  /** Drops every vehicle after the first `n` (the warehouse bays' replacements, at a restart). */
+  trim(n: number): void {
+    while (this.vehicles.length > n) {
+      const v = this.vehicles.pop()!;
+      if (this.mine?.id === v.id) { this.net?.seat(null); this.mine = null; }
+      if (this.partner?.id === v.id) this.partner = null;
+      this.spots.delete(v.id); this.ai.delete(v.id); this.remoteDrive.delete(v.id); this.aiRemote.delete(v.id);
+      this.group.remove(v.object);
+      v.dispose();
+    }
+  }
+
   /** Every vehicle back to where it was parked, rockets reloaded. */
   home(): void {
     for (const v of this.vehicles) { const p = this.spots.get(v.id); if (p) v.teleport(p[0], p[1], p[2]); }

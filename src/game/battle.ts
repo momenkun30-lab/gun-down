@@ -17,12 +17,23 @@ import type { Damageable, DamageKind, DamageResult, HitPart } from '../combat/ty
 import type { Enemy, EnemyType } from '../enemies/enemy';
 import type { EnemyManager } from '../director/enemy-manager';
 import type { Collider } from '../world/layout-types';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cloneModel } from '../world/models';
 import { GROUP_WORLD } from '../world/physics';
+import { TOWER_SCALE } from '../world/expanse';
+import { WAREHOUSES } from '../world/outposts';
+import type { Armor } from '../enemies/armor';
 import { AllyForce, type AllySoldier } from './allies';
 import type { MotorPool } from './motor-pool';
 import type { DriveVehicle } from './vehicle';
-import type { BattleConfig, Role } from './battle-config';
+import { OPEN_BED, SEATS, type VehicleKind } from './vehicle-catalog';
+import type { BattleConfig, Role, SquadSlot } from './battle-config';
+
+export type Order = 'attack' | 'follow' | 'hold';
+/** An enemy (or friendly) base: a walled compound with two gates, towers, a barracks, a bunker. */
+interface Compound { x: number; z: number; h: number; gates: { x: number; z: number; nx: number; nz: number }[]; zone: Zone | null; outpost: number }
+const WALL_H = 2.8, WALL_T = 1.0, GATE_W = 10;
+const HESCO = 0xa38d68, CONC = 0xb9b1a2, SAND = 0x9b8763, ROOF = 0x6f6a5e, BOOM = 0xc23a2e;
 
 export type Side = 'ally' | 'enemy' | 'none';
 export interface Zone { id: string; name: string; ar: string; x: number; z: number; r: number; owner: Side; progress: number; root: THREE.Group; ring: THREE.Mesh; flag: THREE.Mesh }
@@ -46,8 +57,9 @@ const OBSTACLES: [number, number, number, number][] = [
 ];
 const COL = { ally: 0x3fd65a, enemy: 0xe8463a, none: 0xb9b2a2 };
 
-type Struct = 'bunker' | 'hut' | 'tent';
+type Struct = 'bunker' | 'hut' | 'tent' | 'barracks';
 const STRUCT: Record<Struct, { w: number; h: number; d: number; hp: number; color: number }> = {
+  barracks: { w: 16, h: 4, d: 7, hp: 1400, color: 0x8b8170 },
   bunker: { w: 8, h: 3, d: 6, hp: 900, color: 0x8f877a },
   hut: { w: 4.2, h: 3.6, d: 4.2, hp: 420, color: 0x7a5b3c },
   tent: { w: 6, h: 2.8, d: 4.6, hp: 300, color: 0x5d6342 },
@@ -71,6 +83,7 @@ class Building implements Damageable {
     this.mesh.position.set(px, kind === 'tent' ? S.h / 2 - 0.3 : S.h / 2, pz);
     this.mesh.rotation.y = yaw;
     this.mesh.castShadow = true; this.mesh.receiveShadow = true;
+    if (kind === 'barracks') { const roof = new THREE.Mesh(new THREE.BoxGeometry(S.w + 0.8, 0.45, S.d + 0.8), new THREE.MeshStandardMaterial({ color: ROOF, roughness: 0.8, metalness: 0.3 })); roof.position.y = S.h / 2 + 0.22; this.mesh.add(roof); }
     if (kind === 'bunker') { const roof = new THREE.Mesh(new THREE.BoxGeometry(S.w + 1, 0.5, S.d + 1), new THREE.MeshStandardMaterial({ color: 0x6c6457, roughness: 1 })); roof.position.y = S.h / 2 + 0.25; this.mesh.add(roof); }
     if (kind === 'hut') { const roof = new THREE.Mesh(new THREE.ConeGeometry(S.w * 0.8, 1.4, 4), new THREE.MeshStandardMaterial({ color: 0x4a3a28, roughness: 1 })); roof.position.y = S.h / 2 + 0.7; roof.rotation.y = Math.PI / 4; this.mesh.add(roof); }
     this.collider = { kind: 'box', id: `bt_b${index}`, mat: 'concrete', cover: 'high', c: { x: px, y: S.h / 2, z: pz }, h: { x: S.w / 2, y: S.h / 2, z: S.d / 2 }, yaw, pitch: 0 };
@@ -87,11 +100,13 @@ class Building implements Damageable {
   }
 }
 
-interface Crew { vehicle: DriveVehicle; driver: AllySoldier; riders: AllySoldier[]; state: 'board' | 'drive' | 'deploy' | 'hold'; route: [number, number][]; stuckT: number; reverseT: number; lastX: number; lastZ: number; goal: [number, number] }
+interface Crew { vehicle: DriveVehicle; driver: AllySoldier; riders: AllySoldier[]; state: 'board' | 'drive' | 'deploy' | 'hold'; route: [number, number][]; tight: number; stuckT: number; reverseT: number; lastX: number; lastZ: number; goal: [number, number] }
 
 export class Battle {
   readonly allies: AllyForce;
   readonly root = new THREE.Group();
+  /** Jets in flight (kept across a restart: a strike already called still lands). */
+  private readonly air = new THREE.Group();
   cfg: BattleConfig | null = null;
   active = false;
   /** Guest: mirror only. */
@@ -115,6 +130,11 @@ export class Battle {
   private jets: { obj: THREE.Object3D; x: number; z: number; dx: number; dz: number; t: number; bombs: [number, number][]; dropped: number }[] = [];
   private enemyTarget: Zone | null = null;
   strikeCount = 0;
+  /** The player's standing order to the squad (the Command screen): attack the objective, follow me, hold here. */
+  order: Order = 'attack';
+  /** The squad from the setup screen, slot by slot (AI slots only). */
+  slotAllies: AllySoldier[] = [];
+  private holdAt = new Map<AllySoldier, [number, number]>();
   onMessage: (en: string, ar: string, danger?: boolean) => void = () => {};
   onEnd: (victory: boolean) => void = () => {};
   /** Host → guest: zone / outpost state, the clock, counters (2 Hz) and allies (10 Hz). */
@@ -124,6 +144,9 @@ export class Battle {
     this.allies = new AllyForce(ctx, enemies);
     this.root.name = 'battle';
     ctx.scene.add(this.root);
+    this.air.name = 'battle_air'; ctx.scene.add(this.air);
+    this.allies.seat = a => this.placeRider(a);
+    this.allies.via = (x, z, gx, gz) => this.gateVia(x, z, gx, gz);
   }
 
   get mode(): BattleConfig['mode'] | null { return this.cfg?.mode ?? null; }
@@ -136,33 +159,44 @@ export class Battle {
     this.allyPool = cfg.allies; this.enemyPool = cfg.enemies;
     this.enemySpawned = this.enemyKilled = this.allySpawned = this.strikeCount = 0;
     this.playerLives = cfg.mode === 'war' ? 999 : 5;
-    this.objective = this.objectiveAr = ''; this.batchN = 0;
+    this.objective = this.objectiveAr = ''; this.batchN = 0; this.garrisoned = this.stationedArmor = 0;
     this.spawnT = 0; this.commandT = 0; this.strikeT = 45; this.zoneT = 0;
+    this.order = cfg.mode === 'ops' ? 'follow' : 'attack';
     if (cfg.mode !== 'ops') this.buildZones(cfg.mode === 'capture' ? 'enemy' : 'none');
+    if (cfg.mode === 'war') {
+      // Full War: the enemy starts on the two eastern zones, we hold the western one
+      const byX = [...this.zones].sort((a, b) => a.x - b.x);
+      byX.forEach((z, i) => { z.owner = i === 0 ? 'ally' : i >= byX.length - 2 ? 'enemy' : 'none'; z.progress = z.owner === 'ally' ? 1 : z.owner === 'enemy' ? -1 : 0; this.paintZone(z); });
+    }
     if (cfg.mode === 'ops') this.buildOutposts();
+    this.finishStatic();
     if (this.colliders.length) this.ctx.physics.addWorldColliders(this.colliders);
     for (const b of this.buildings) { const c = this.ctx.physics.byId.get(b.collider.id); if (c) this.ctx.hits.add(c.handle, b, 'body'); this.ctx.targets.add(b); }
     if (puppet) return;
     // the squad: AI soldiers of the roles chosen on the setup screen (the rest of the pool reinforces)
     const slots = cfg.squad.filter(s => s.who === 'ai');
     const first = Math.min(this.allyCap(), this.allyPool);
+    this.slotAllies = [];
     for (let i = 0; i < first; i++) {
       const slot = slots[i];
-      this.spawnAlly(slot?.role ?? this.poolRole(i), i);
+      const a = this.spawnAlly(slot?.role ?? this.poolRole(i), i);
+      if (slot) this.slotAllies.push(a);
     }
     this.setupCrews();
     this.setObjective();
-    // the enemy's first squads (garrisons on every zone in Capture, at the outposts in Operations)
-    if (cfg.mode === 'capture') for (const z of this.zones) this.spawnEnemySquad(z.x + 20, z.z + 20, 6, z.x, z.z);
-    else if (cfg.mode === 'ops') for (let i = 0; i < 3; i++) this.spawnEnemyBatch();
-    else for (let i = 0; i < 2; i++) this.spawnEnemyBatch();
+    // every enemy base is manned from the start: soldiers inside the walls, a tank or a technical parked by the rear gate
+    let k = 0;
+    for (const c of this.compounds) {
+      if (this.compoundSide(c) !== 'enemy') continue;
+      this.garrison(c, cfg.mode === 'capture' ? 6 : 5, k++);
+    }
   }
 
   stop(): void {
     this.active = false;
     for (const b of this.buildings) { const c = this.ctx.physics.byId.get(b.collider.id); if (c) this.ctx.hits.remove(c.handle); this.ctx.targets.delete(b); }
     for (const c of this.colliders) this.ctx.physics.removeWorldCollider(c.id);
-    this.colliders = []; this.buildings = []; this.zones = []; this.outposts = []; this.crews = []; this.jets = [];
+    this.colliders = []; this.buildings = []; this.zones = []; this.outposts = []; this.crews = []; this.compounds = []; this.staticParts = []; this.slotAllies = [];
     for (const v of this.pool.vehicles) v.aiCrew = false;
     this.pool.ai.clear();
     this.root.clear();
@@ -185,7 +219,7 @@ export class Battle {
   // ================================================================ map pieces
   private buildZones(owner: Side): void {
     for (const [id, name, ar, zx, zz] of ZONES) {
-      const [x, z] = this.openSpot(zx, zz, 12);
+      const [x, z] = this.openSpot(zx, zz, 29);
       const root = new THREE.Group(); root.position.set(x, 0, z);
       const ring = new THREE.Mesh(new THREE.RingGeometry(17.2, 18, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: COL[owner], transparent: true, opacity: 0.55, depthWrite: false }));
       ring.position.y = 0.06; root.add(ring);
@@ -200,30 +234,158 @@ export class Battle {
       const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
       label.position.y = 11.5; label.scale.setScalar(3.2); root.add(label);
       this.root.add(root);
-      this.zones.push({ id, name, ar, x, z, r: 18, owner, progress: owner === 'ally' ? 1 : owner === 'enemy' ? -1 : 0, root, ring, flag });
+      const zone: Zone = { id, name, ar, x, z, r: 18, owner, progress: owner === 'ally' ? 1 : owner === 'enemy' ? -1 : 0, root, ring, flag };
+      this.zones.push(zone);
+      const cp = this.buildCompound(x, z, 26, -1);
+      cp.zone = zone;
     }
   }
 
   private buildOutposts(): void {
-    let n = 0;
-    this.outposts = OUTPOSTS.map(([x, z]) => this.openSpot(x, z, 16));
+    this.outposts = OUTPOSTS.map(([x, z]) => this.openSpot(x, z, 25));
     for (const [i, [ox, oz]] of this.outposts.entries()) {
-      const layout: [Struct, number, number, number][] = [['bunker', 0, 0, 0], ['hut', 9, -6, 0.4], ['tent', -8, 6, -0.3]];
-      for (const [k, dx, dz, yaw] of layout) {
-        const b = new Building(this, n++, k, ox + dx, oz + dz, yaw + i);
-        this.buildings.push(b);
-        this.root.add(b.mesh);
-        this.colliders.push(b.collider);
-      }
-      // sandbag line in front (facing west, toward the friendly base)
-      const bags = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.0, 12), new THREE.MeshStandardMaterial({ color: 0x9b8763, roughness: 1 }));
-      bags.position.set(ox - 14, 0.5, oz); this.root.add(bags);
-      this.colliders.push({ kind: 'box', id: `bt_bags${i}`, mat: 'sandbag', cover: 'low', c: { x: ox - 14, y: 0.5, z: oz }, h: { x: 0.6, y: 0.5, z: 6 }, yaw: 0, pitch: 0 });
+      this.buildCompound(ox, oz, 22, i);
       const flag = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.5), new THREE.MeshStandardMaterial({ color: COL.enemy, side: THREE.DoubleSide, emissive: COL.enemy, emissiveIntensity: 0.3 }));
       flag.position.set(ox + 1.3, 7.5, oz); this.root.add(flag);
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 8, 8), new THREE.MeshStandardMaterial({ color: 0xbdbdbd })); pole.position.set(ox, 4, oz); this.root.add(pole);
     }
   }
+
+  // ---------------------------------------------------------------- compounds
+  compounds: Compound[] = [];
+  private staticParts: THREE.BufferGeometry[] = [];
+  private sid = 0;
+  /** A box in the merged static mesh (vertex colour), with a collider unless `collide` is false. */
+  private sbox(x: number, y: number, z: number, w: number, h: number, d: number, color: number, collide: 'high' | 'low' | false, yaw = 0, mat: 'concrete' | 'sandbag' | 'metal' = 'concrete'): void {
+    const g = new THREE.BoxGeometry(w, h, d).rotateY(yaw).translate(x, y, z).toNonIndexed();
+    g.deleteAttribute('uv');
+    const col = new THREE.Color(color), n = g.attributes.position.count, a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { a[i * 3] = col.r; a[i * 3 + 1] = col.g; a[i * 3 + 2] = col.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    this.staticParts.push(g);
+    if (collide) this.colliders.push({ kind: 'box', id: `bt_s${this.sid++}`, mat, cover: collide, c: { x, y, z }, h: { x: w / 2, y: h / 2, z: d / 2 }, yaw, pitch: 0 });
+  }
+  /** The merged walls, sandbags, gates and (in zones) the base buildings: one mesh for every compound. */
+  private finishStatic(): void {
+    if (!this.staticParts.length) return;
+    const g = mergeGeometries(this.staticParts, false);
+    this.staticParts = [];
+    if (!g) return;
+    g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0.02 }));
+    m.castShadow = true; m.receiveShadow = true; m.name = 'battle_compounds';
+    this.root.add(m);
+  }
+
+  /**
+   * A walled military base around (cx, cz), half size h: HESCO walls with two gates (the one facing
+   * our base and the one behind), gate posts with a boom, sandbag positions inside each gate, two
+   * watchtowers on opposite corners, a barracks, a bunker and a tent along the walls without gates.
+   * `outpost` ≥ 0: Military Operations, where those three buildings can be blown up.
+   */
+  private buildCompound(cx: number, cz: number, h: number, outpost: number): Compound {
+    const gatesOnX = Math.abs(ALLY_BASE.x - cx) >= Math.abs(ALLY_BASE.z - cz);
+    const c: Compound = { x: cx, z: cz, h, gates: [], zone: null, outpost };
+    for (const ax of ['x', 'z'] as const) for (const sd of [-1, 1]) {
+      const gated = (ax === 'x') === gatesOnX;
+      const segs: [number, number][] = gated ? [[-h, -GATE_W / 2], [GATE_W / 2, h]] : [[-h - WALL_T / 2, h + WALL_T / 2]];
+      for (const [a, b] of segs) {
+        const len = b - a, mid = (a + b) / 2;
+        if (ax === 'x') this.sbox(cx + sd * h, WALL_H / 2, cz + mid, WALL_T, WALL_H, len, HESCO, 'high');
+        else this.sbox(cx + mid, WALL_H / 2, cz + sd * h, len, WALL_H, WALL_T, HESCO, 'high');
+      }
+      // a darker cap along the top of the wall
+      if (ax === 'x') this.sbox(cx + sd * h, WALL_H + 0.12, cz, WALL_T + 0.1, 0.24, h * 2, 0x7d6b4f, false);
+      else this.sbox(cx, WALL_H + 0.12, cz + sd * h, h * 2, 0.24, WALL_T + 0.1, 0x7d6b4f, false);
+      if (!gated) continue;
+      const gx = ax === 'x' ? cx + sd * h : cx, gz = ax === 'x' ? cz : cz + sd * h;
+      c.gates.push({ x: gx, z: gz, nx: ax === 'x' ? sd : 0, nz: ax === 'z' ? sd : 0 });
+      for (const e of [-1, 1]) {
+        const px = ax === 'x' ? gx : gx + e * (GATE_W / 2 + 0.55), pz = ax === 'x' ? gz + e * (GATE_W / 2 + 0.55) : gz;
+        this.sbox(px, 1.75, pz, 1.1, 3.5, 1.1, CONC, 'high');
+      }
+      // the boom, raised (above head height), and sandbag positions just inside the gate
+      if (ax === 'x') this.sbox(gx, 3.35, gz, 0.22, 0.22, GATE_W, BOOM, false); else this.sbox(gx, 3.35, gz, GATE_W, 0.22, 0.22, BOOM, false);
+      const ix = ax === 'x' ? gx - sd * 6 : gx, iz = ax === 'x' ? gz : gz - sd * 6;
+      for (const e of [-1, 1]) {
+        if (ax === 'x') this.sbox(ix, 0.5, iz + e * 7, 1.2, 1.0, 4.5, SAND, 'low', 0, 'sandbag');
+        else this.sbox(ix + e * 7, 0.5, iz, 4.5, 1.0, 1.2, SAND, 'low', 0, 'sandbag');
+      }
+    }
+    // watchtowers on two opposite corners
+    for (const [sx, sz] of [[-1, -1], [1, 1]] as const) {
+      const tx = cx + sx * (h - 3.2), tz = cz + sz * (h - 3.2);
+      const t = cloneModel('p2_watchtower');
+      if (t) { t.scale.setScalar(TOWER_SCALE); t.position.set(tx, 0, tz); t.rotation.y = Math.atan2(cx - tx, cz - tz); t.traverse(o => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } }); this.root.add(t); }
+      else { this.sbox(tx, 4, tz, 3, 8, 3, CONC, false); }
+      this.colliders.push({ kind: 'box', id: `bt_t${this.sid++}`, mat: 'metal', c: { x: tx, y: 5, z: tz }, h: { x: 2.2, y: 5, z: 2.2 }, yaw: 0, pitch: 0 });
+    }
+    // the buildings along the two walls without gates
+    const along = gatesOnX ? 0 : Math.PI / 2;
+    const at = (u: number, v: number): [number, number] => gatesOnX ? [cx + u, cz + v] : [cx + v, cz + u];
+    const plan: [Struct, number, number][] = [['barracks', 0, -(h - 5.2)], ['bunker', 7, h - 4.8], ['tent', -8, h - 4.6]];
+    plan.forEach(([k, u, v], j) => {
+      const [bx, bz] = at(u, v);
+      if (outpost >= 0) {
+        const b = new Building(this, outpost * 3 + j, k, bx, bz, along);
+        this.buildings.push(b); this.root.add(b.mesh); this.colliders.push(b.collider);
+      } else {
+        const S = STRUCT[k === 'tent' ? 'hut' : k];
+        const w = gatesOnX ? S.w : S.d, d = gatesOnX ? S.d : S.w;
+        this.sbox(bx, S.h / 2, bz, w, S.h, d, S.color, 'high');
+        this.sbox(bx, S.h + 0.22, bz, w + 0.8, 0.44, d + 0.8, ROOF, false);
+      }
+    });
+    this.compounds.push(c);
+    return c;
+  }
+
+  /** Who holds a compound: its zone's owner; an outpost is the enemy's while a building stands. */
+  private compoundSide(c: Compound): Side {
+    if (c.zone) return c.zone.owner;
+    return this.buildings.slice(c.outpost * 3, c.outpost * 3 + 3).some(b => b.alive) ? 'enemy' : 'none';
+  }
+  private inside(x: number, z: number, c: Compound, pad = 0): boolean { return Math.abs(x - c.x) < c.h + pad && Math.abs(z - c.z) < c.h + pad; }
+  /** Allies walk through the gates: into a compound when their goal is inside it, out of it when it is not. */
+  private gateVia(x: number, z: number, gx: number, gz: number): [number, number] | null {
+    for (const c of this.compounds) {
+      const goalIn = this.inside(gx, gz, c, -1.5), meIn = this.inside(x, z, c, -1);
+      if (goalIn === meIn) continue;
+      if (!goalIn && !meIn) continue;
+      // the gate nearest to the target side
+      const ref = goalIn ? [x, z] : [gx, gz];
+      let g = c.gates[0], bd = Infinity;
+      for (const q of c.gates) { const d = Math.hypot(q.x - ref[0], q.z - ref[1]); if (d < bd) { bd = d; g = q; } }
+      if (!g) continue;
+      const ox = g.x + g.nx * 6, oz = g.z + g.nz * 6, ix = g.x - g.nx * 5, iz = g.z - g.nz * 5;
+      const nearGate = Math.hypot(x - g.x, z - g.z) < 6.5;
+      if (goalIn) return nearGate || Math.hypot(x - ox, z - oz) < 3 ? [ix, iz] : [ox, oz];
+      return nearGate || Math.hypot(x - ix, z - iz) < 3 ? [ox, oz] : [ix, iz];
+    }
+    return null;
+  }
+
+  /** Soldiers inside the walls holding the base, and one parked tank or technical that fights from where it stands. */
+  private garrison(c: Compound, n: number, k: number): void {
+    const types: EnemyType[] = ['trooper', 'gunner', 'trooper', 'rusher', 'trooper', 'gunner'];
+    for (let i = 0; i < n && this.enemyPool > 0; i++) {
+      const a = (i / n) * Math.PI * 2 + k, r = 7 + (i % 3) * 2.5;
+      const x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
+      const e = this.enemies.makeGround(types[i % types.length], x, z);
+      this.enemies.add(e);
+      e.hear(x + (Math.random() - 0.5) * 4, z + (Math.random() - 0.5) * 4);
+      this.enemyPool--; this.enemySpawned++; this.garrisoned++;
+    }
+    // the vehicle: by the rear gate (away from our side), its gun covering the front
+    const rear = c.gates.reduce((b, g) => Math.hypot(g.x - ALLY_BASE.x, g.z - ALLY_BASE.z) > Math.hypot(b.x - ALLY_BASE.x, b.z - ALLY_BASE.z) ? g : b, c.gates[0]);
+    const vx = rear ? c.x + (rear.x - c.x) * 0.45 : c.x, vz = rear ? c.z + (rear.z - c.z) * 0.45 : c.z;
+    const armor = this.enemies.makeGround(k % 2 === 0 ? 'atruck' : 'atank', vx, vz, k % 3) as Armor;
+    armor.guard = true;
+    this.enemies.add(armor);
+    this.stationedArmor++;
+  }
+  /** Counters for tests: soldiers / armour placed in the bases at the start. */
+  garrisoned = 0; stationedArmor = 0;
 
   /** Where the outposts stand this battle (moved off anything solid). */
   outposts: [number, number][] = [];
@@ -272,10 +434,12 @@ export class Battle {
     const c = this.cfg!;
     const humans = this.ctx.players.filter(p => p.id < 100 && !p.dead);
     const far = (x: number, z: number) => humans.every(p => Math.hypot(p.x - x, p.z - z) > 110);
-    let pts: [number, number][];
-    if (c.mode === 'ops') pts = this.outposts.filter((_, i) => this.buildings.slice(i * 3, i * 3 + 3).some(b => b.alive)).map(([x, z]) => [x + 22, z] as [number, number]);
-    else if (this.enemyTarget) pts = [...ENEMY_SPAWNS].sort((a, b) => Math.hypot(a[0] - this.enemyTarget!.x, a[1] - this.enemyTarget!.z) - Math.hypot(b[0] - this.enemyTarget!.x, b[1] - this.enemyTarget!.z)).slice(0, 3);
-    else pts = ENEMY_SPAWNS;
+    // reinforcements come out of the enemy's own bases (inside the walls), from the map's edge only when it has none left
+    const held = this.compounds.filter(q => this.compoundSide(q) === 'enemy');
+    let pts: [number, number][] = held.map(q => [q.x + (Math.random() - 0.5) * 10, q.z + (Math.random() - 0.5) * 10] as [number, number]);
+    if (!pts.length && c.mode !== 'ops') {
+      pts = this.enemyTarget ? [...ENEMY_SPAWNS].sort((a, b) => Math.hypot(a[0] - this.enemyTarget!.x, a[1] - this.enemyTarget!.z) - Math.hypot(b[0] - this.enemyTarget!.x, b[1] - this.enemyTarget!.z)).slice(0, 3) : ENEMY_SPAWNS;
+    }
     if (!pts.length) pts = ENEMY_SPAWNS;
     const ok = pts.filter(([x, z]) => far(x, z));
     const pick = (ok.length ? ok : pts)[Math.floor(Math.random() * (ok.length || pts.length))];
@@ -299,7 +463,7 @@ export class Battle {
     // where they go: Operations: hold their outpost (every third squad counter-attacks the players);
     // Capture: the zone under attack; Full War: their commander's target
     let g: [number, number] = [x, z];
-    if (c.mode === 'ops') { if (++this.batchN % 3 === 0) { const p = this.ctx.players[0]; g = [p.x, p.z]; } else g = [x - 22, z]; }
+    if (c.mode === 'ops') { if (++this.batchN % 3 === 0) { const p = this.ctx.players[0]; g = [p.x, p.z]; } }
     else if (c.mode === 'capture') { const t = this.focus ?? this.zones.find(q => q.owner !== 'enemy'); if (t) g = [t.x, t.z]; }
     else { const t = this.enemyTarget ?? this.zones[0]; if (t) g = [t.x, t.z]; }
     this.spawnEnemySquad(x, z, 6, g[0], g[1]);
@@ -328,16 +492,22 @@ export class Battle {
     const squad = this.allies.list.slice(0, aiSlots.length);
     aiSlots.forEach((s, i) => { const a = squad[i]; if (a && s.vehicle) { const k = s.vehicle; if (!byVehicle.has(k)) byVehicle.set(k, []); byVehicle.get(k)!.push(a); } });
     for (const [kind, crew] of byVehicle) {
-      const v = this.pool.vehicles.find(q => q.kind === kind && !used.has(q.id) && q.driver === null);
-      if (!v) continue;
-      used.add(v.id);
-      const st = STAGING[this.crews.length % STAGING.length];
-      v.teleport(st[0], st[1], Math.PI / 2);
-      const driver = crew.find(a => a.role === 'driver') ?? crew[0];
-      const riders = crew.filter(a => a !== driver).slice(0, 4);
-      // the crew starts aboard (the warehouses are their barracks); later re-boarding is on foot
-      for (const a of [driver, ...riders]) { a.riding = v.id; a.setPos(v.x, v.z); }
-      this.crews.push({ vehicle: v, driver, riders, state: 'board', route: [], stuckT: 0, reverseT: 0, lastX: v.x, lastZ: v.z, goal: [v.x, v.z] });
+      // as many vehicles of that model as the crew needs (each takes its seat count)
+      let left = crew.slice();
+      while (left.length) {
+        const v = this.pool.vehicles.find(q => q.kind === kind && !used.has(q.id) && q.driver === null);
+        if (!v) break;
+        used.add(v.id);
+        const st = STAGING[this.crews.length % STAGING.length];
+        v.teleport(st[0], st[1], Math.PI / 2);
+        const seats = SEATS[kind as VehicleKind];
+        const group = left.slice(0, seats); left = left.slice(seats);
+        const driver = group.find(a => a.role === 'driver') ?? group[0];
+        const riders = this.seatOrder(group.filter(a => a !== driver));
+        // the crew starts aboard (the warehouses are their barracks); later re-boarding is on foot
+        for (const a of [driver, ...riders]) { a.riding = v.id; a.setPos(v.x, v.z); }
+        this.crews.push({ vehicle: v, driver, riders, state: 'board', route: [], tight: 0, stuckT: 0, reverseT: 0, lastX: v.x, lastZ: v.z, goal: [v.x, v.z] });
+      }
     }
   }
 
@@ -390,9 +560,11 @@ export class Battle {
             cr.stuckT = 0;
             for (const a of live) if (a.riding === null && Math.hypot(a.x - v.x, a.z - v.z) < 80) { a.riding = v.id; }   // stragglers catch up
             cr.state = 'drive'; cr.goal = goal;
-            // out through the warehouse door first (they are parked facing it)
-            const ox = v.x + Math.sin(v.yaw) * 22, oz = v.z + Math.cos(v.yaw) * 22;
-            cr.route = [[ox, oz], ...this.routeTo(ox, oz, goal[0], goal[1])];
+            // out of a warehouse through its door (lined up on the door first), or straight ahead
+            const exit = this.warehouseExit(v);
+            const from = exit.length ? exit[exit.length - 1] : [v.x + Math.sin(v.yaw) * 22, v.z + Math.cos(v.yaw) * 22] as [number, number];
+            cr.route = [...(exit.length ? exit : [from]), ...this.routeTo(from[0], from[1], goal[0], goal[1])];
+            cr.tight = exit.length;
           }
           break;
         }
@@ -401,7 +573,7 @@ export class Battle {
           const wp = cr.route[0];
           if (!wp) { cr.state = 'deploy'; break; }
           const dx = wp[0] - v.x, dz = wp[1] - v.z, d = Math.hypot(dx, dz);
-          if (d < (cr.route.length > 1 ? 14 : 32)) { cr.route.shift(); break; }
+          if (d < (cr.tight > 0 ? 3.5 : cr.route.length > 1 ? 14 : 32)) { cr.route.shift(); if (cr.tight > 0) cr.tight--; break; }
           let ang = Math.atan2(dx, dz) - v.yaw; while (ang > Math.PI) ang -= Math.PI * 2; while (ang < -Math.PI) ang += Math.PI * 2;
           // stuck against something: back up and turn
           if (cr.reverseT > 0) { cr.reverseT -= dt; cmd.throttle = -0.8; cmd.steer = ang > 0 ? 1 : -1; break; }
@@ -410,7 +582,7 @@ export class Battle {
           if (moved < 0.6 * dt && v.starting <= 0) { cr.stuckT += dt; if (cr.stuckT > 2.2) { cr.stuckT = 0; cr.reverseT = 1.8; } } else cr.stuckT = 0;
           // steer is + = right (yaw decreases); the angle is + = left
           cmd.steer = THREE.MathUtils.clamp(-ang * 2.2, -1, 1);
-          cmd.throttle = Math.abs(ang) > 1.6 ? 0.35 : d > 60 ? 1 : 0.6;
+          cmd.throttle = cr.tight > 0 ? (Math.abs(ang) > 0.9 ? 0.25 : 0.4) : Math.abs(ang) > 1.6 ? 0.35 : d > 60 ? 1 : 0.6;
           break;
         }
         case 'deploy': {
@@ -426,21 +598,65 @@ export class Battle {
         }
         case 'hold': {
           cmd.throttle = 0; cmd.steer = 0;
-          if (Math.hypot(goal[0] - v.x, goal[1] - v.z) > 70) { cr.state = 'board'; }
+          if (this.order !== 'hold' && Math.hypot(goal[0] - v.x, goal[1] - v.z) > 70) { cr.state = 'board'; cr.stuckT = 0; }
           break;
         }
       }
-      // riders move with the vehicle
-      for (const a of live) if (a.riding === v.id) a.setPos(v.x, v.z);
+      if (this.order === 'hold' && cr.state === 'drive') cr.state = 'deploy';
     }
   }
+
+  /** Gunners take the gun seat; the rest sit behind. */
+  private seatOrder(list: AllySoldier[]): AllySoldier[] {
+    const g = list.find(a => a.role === 'gunner') ?? list.find(a => a.role === 'rpg') ?? list[0];
+    return g ? [g, ...list.filter(a => a !== g)] : [];
+  }
+  /** Where a crew member sits (vehicle space; feet height) and whether it can be seen there.
+   *  0: driver (in the cab), 1: at the gun, 2–3: in the back. */
+  private seatLocal(v: DriveVehicle, idx: number): [number, number, number, boolean] | null {
+    const S = v.spec, open = !!OPEN_BED[v.kind as VehicleKind];
+    if (idx <= 0) return null;
+    if (idx === 1) {
+      const atGun = S.cls !== 'tank' && !S.rws;
+      return atGun ? [S.mount[0], S.gunner[1] - 1.62, S.gunner[2] + 0.05, false] : null;
+    }
+    if (!open) return null;
+    return [idx === 2 ? -0.55 : 0.55, S.mount[1] - 0.12, S.mount[2] - 0.95, true];
+  }
+  /** Each tick for a riding ally: on its seat (seen) or inside the vehicle (hidden). */
+  private placeRider(a: AllySoldier): void {
+    const v = a.riding !== null ? this.pool.byId(a.riding) : undefined;
+    const cr = v ? this.crews.find(q => q.vehicle === v) : undefined;
+    const idx = cr ? [cr.driver, ...cr.riders].indexOf(a) : -1;
+    const p = v ? this.seatLocal(v, idx) : null;
+    if (!v || !p) { a.rideVisible = false; if (v) { a.s.x = v.x; a.s.z = v.z; a.s.y = -30; } return; }
+    const c = Math.cos(v.yaw), sn = Math.sin(v.yaw);
+    a.s.x = v.x + c * p[0] + sn * p[2]; a.s.z = v.z - sn * p[0] + c * p[2]; a.s.y = p[1];
+    a.s.vx = a.s.vz = 0;
+    a.s.yaw = (idx === 1 ? v.yaw + v.aimYaw : v.yaw) + Math.PI;
+    a.s.pitch = idx === 1 ? v.aimPitch : 0;
+    a.s.crouch = p[3];
+    a.rideVisible = true;
+  }
+  /** A vehicle parked in a warehouse: line up on the door inside, then out past it. */
+  private warehouseExit(v: DriveVehicle): [number, number][] {
+    for (const d of WAREHOUSES) {
+      const c = Math.cos(d.yaw), sn = Math.sin(d.yaw), dx = v.x - d.x, dz = v.z - d.z;
+      const lx = c * dx - sn * dz, lz = sn * dx + c * dz;
+      if (Math.abs(lx) > 12 || lz < -19.5 || lz > 15) continue;
+      const w = (x: number, z: number): [number, number] => [d.x + c * x + sn * z, d.z - sn * x + c * z];
+      return [w(0, Math.min(lz - 3, -11)), w(0, -26), w(0, -36)];
+    }
+    return [];
+  }
   private unload(a: AllySoldier, v: DriveVehicle): void {
-    a.riding = null;
+    a.riding = null; a.rideVisible = false;
     const ang = Math.random() * Math.PI * 2;
     a.setPos(v.x + Math.cos(ang) * 4, v.z + Math.sin(ang) * 4);
   }
   /** Where the crews drive: the objective. */
   private crewGoal(): [number, number] {
+    if (this.order === 'follow') { const p = this.ctx.players[0]; return [p.x, p.z]; }
     const z = this.focus;
     if (z) { const dx = ALLY_BASE.x - z.x, dz = ALLY_BASE.z - z.z, l = Math.hypot(dx, dz) || 1; return [z.x + dx / l * 28, z.z + dz / l * 28]; }
     const p = this.ctx.players[0];
@@ -471,10 +687,20 @@ export class Battle {
     const busy = new Set<AllySoldier>();
     for (const cr of this.crews) if (cr.driver.alive) { busy.add(cr.driver); if (cr.state !== 'hold') for (const r of cr.riders) busy.add(r); }
     const list = this.allies.list.filter(a => a.alive && a.riding === null && !busy.has(a));
-    if (c.mode === 'ops') {
-      // the squad stays with the player
+    if (this.order === 'follow') {
       const p = this.ctx.players[0];
       for (const a of list) { a.goalX = p.x; a.goalZ = p.z; a.spread = 5; }
+      if (c.mode !== 'war') return;
+    } else if (this.order === 'hold') {
+      for (const a of list) { let h = this.holdAt.get(a); if (!h) { h = [a.x, a.z]; this.holdAt.set(a, h); } a.goalX = h[0]; a.goalZ = h[1]; a.spread = 1.5; }
+      if (c.mode !== 'war') return;
+    }
+    if (c.mode === 'ops') {
+      // attack: the nearest outpost still standing
+      const p = this.ctx.players[0];
+      const alive = this.compounds.filter(q => this.compoundSide(q) === 'enemy').sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z));
+      const t = alive[0];
+      for (const a of list) { if (t) { a.goalX = t.x; a.goalZ = t.z; a.spread = 8; } else { a.goalX = p.x; a.goalZ = p.z; a.spread = 5; } }
       return;
     }
     if (c.mode === 'capture') {
@@ -488,7 +714,7 @@ export class Battle {
     const targets = [notOurs[0], notOurs[1] ?? notOurs[0], ours[0] ?? notOurs[0]].filter(Boolean) as Zone[];
     const prev = this.focus;
     this.focus = targets[0] ?? null;
-    for (const a of list) { const z = targets[a.squad % targets.length]; if (z) { a.goalX = z.x; a.goalZ = z.z; a.spread = 8; } }
+    if (this.order === 'attack') for (const a of list) { const z = targets[a.squad % targets.length]; if (z) { a.goalX = z.x; a.goalZ = z.z; a.spread = 8; } }
     if (this.focus && this.focus !== prev) {
       this.objective = `COMMANDER: TAKE ZONE ${this.focus.id} · ${this.focus.name}`; this.objectiveAr = `القائد: هاجموا المنطقة ${this.focus.id} · ${this.focus.ar}`;
       this.onMessage(this.objective, this.objectiveAr);
@@ -542,14 +768,14 @@ export class Battle {
     this.onMessage('AIR SUPPORT INBOUND', 'الدعم الجوي في الطريق');
   }
   /** Two F-15s cross the target; bombs fall along their line (both phones draw it; the host's bombs hurt). */
-  strike(tx: number, tz: number, dx: number, dz: number): void {
+  strike(tx: number, tz: number, dx: number, dz: number, run = 900): void {
     this.strikeCount++;
     for (const side of [-1, 1]) {
       const obj = cloneModel('p2_f15') ?? new THREE.Mesh(new THREE.ConeGeometry(1.5, 12, 6).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x777777 }));
       const ox = -dz * side * 14, oz = dx * side * 14;
-      const sx = tx - dx * 900 + ox, sz = tz - dz * 900 + oz;
+      const sx = tx - dx * run + ox, sz = tz - dz * run + oz;
       obj.position.set(sx, 90, sz); obj.rotation.y = Math.atan2(dx, dz);
-      this.root.add(obj);
+      this.air.add(obj);
       const bombs: [number, number][] = [];
       for (let k = -2; k <= 2; k++) bombs.push([tx + dx * k * 9 + ox * 0.4, tz + dz * k * 9 + oz * 0.4]);
       this.jets.push({ obj, x: sx, z: sz, dx, dz, t: 0, bombs, dropped: 0 });
@@ -575,7 +801,7 @@ export class Battle {
           if (!this.puppet) this.ctx.explode(bx, 1, bz, 10, 170, true, 2.4);
         }, 900 + drop * 60);
       }
-      if (j.t > 13) { this.root.remove(j.obj); this.jets.splice(i, 1); }
+      if (j.t > 13) { j.obj.removeFromParent(); this.jets.splice(i, 1); }
     }
   }
 
@@ -591,7 +817,6 @@ export class Battle {
   update(dt: number): void {
     if (!this.active || !this.cfg) return;
     this.time += dt;
-    this.tickJets(dt);
     for (const b of this.buildings) if (b.fallT >= 0 && b.fallT < 1) { b.fallT = Math.min(1, b.fallT + dt * 0.8); b.mesh.scale.y = 1 - b.fallT * 0.78; b.mesh.position.y = STRUCT[b.kind].h / 2 * b.mesh.scale.y; b.mesh.rotation.z = b.fallT * 0.12; (b.mesh.material as THREE.MeshStandardMaterial).color.setHex(0x3a352f); }
     if (this.puppet) return;
     const c = this.cfg;
@@ -671,14 +896,97 @@ export class Battle {
     };
   }
 
+  // ================================================================ the Command screen
+  /** A standing order for the whole squad. */
+  setOrder(o: Order): void {
+    if (!this.active) return;
+    this.order = o;
+    this.holdAt.clear();
+    this.commandT = 0;
+    if (o === 'hold') for (const cr of this.crews) if (cr.state === 'drive') cr.state = 'deploy';
+    if (o !== 'hold') for (const cr of this.crews) if (cr.state === 'hold') { cr.state = 'board'; cr.stuckT = 0; }
+    const t = { attack: ['SQUAD: ATTACK THE OBJECTIVE', 'الفرقة: هجوم على الهدف'], follow: ['SQUAD: ON ME', 'الفرقة: اتبعوني'], hold: ['SQUAD: HOLD POSITION', 'الفرقة: ثبّتوا مواقعكم'] }[o];
+    this.onMessage(t[0], t[1]);
+  }
+
+  /** The squad as the Command screen shows it: each AI slot's soldier alive or not, riding or not. */
+  squadState(): { alive: boolean; role: Role; vehicle: VehicleKind | null; riding: boolean }[] {
+    const slots = this.cfg?.squad.filter(q => q.who === 'ai') ?? [];
+    return slots.map((sl, i) => { const a = this.slotAllies[i]; return { alive: !!a?.alive, role: a?.role ?? sl.role, vehicle: sl.vehicle, riding: a?.riding != null }; });
+  }
+
+  /**
+   * New roles and vehicles from the Command screen, during the battle: roles change on the spot; a
+   * soldier moved to another vehicle gets out of the old one and walks to the new one (a free one of
+   * that model, or a crew of that model with a seat left).
+   */
+  applySquad(squad: SquadSlot[]): void {
+    if (!this.active || !this.cfg) return;
+    const ai = squad.filter(q => q.who === 'ai');
+    const old = this.cfg.squad.filter(q => q.who === 'ai');
+    this.cfg.squad = this.cfg.squad.map(q => q.who === 'ai' ? (ai.shift() ?? q) : q);
+    const now = this.cfg.squad.filter(q => q.who === 'ai');
+    // roles
+    now.forEach((sl, i) => { const a = this.slotAllies[i]; if (a?.alive) a.setRole(sl.role); });
+    // who belongs where now
+    const want = new Map<AllySoldier, VehicleKind | null>();
+    now.forEach((sl, i) => { const a = this.slotAllies[i]; if (a?.alive) want.set(a, sl.vehicle); });
+    const changed = now.some((sl, i) => sl.vehicle !== old[i]?.vehicle);
+    if (!changed) return;
+    // members whose vehicle changed leave their crews
+    for (let k = this.crews.length - 1; k >= 0; k--) {
+      const cr = this.crews[k], v = cr.vehicle;
+      const keep = (a: AllySoldier) => !want.has(a) || want.get(a) === v.kind;
+      for (const a of [cr.driver, ...cr.riders]) if (!keep(a) && a.riding === v.id) this.unload(a, v);
+      cr.riders = cr.riders.filter(keep);
+      if (!keep(cr.driver) || !cr.driver.alive) {
+        const nd = cr.riders.shift();
+        if (nd) cr.driver = nd;
+        else { this.pool.ai.delete(v.id); v.aiCrew = false; this.crews.splice(k, 1); }
+      }
+    }
+    // soldiers with a vehicle but no crew of it: join a crew of that model with a free seat, or take a free one
+    const inCrew = new Set<AllySoldier>();
+    for (const cr of this.crews) for (const a of [cr.driver, ...cr.riders]) inCrew.add(a);
+    for (const [a, kind] of want) {
+      if (!kind || inCrew.has(a)) continue;
+      let cr = this.crews.find(q => q.vehicle.kind === kind && 1 + q.riders.length < SEATS[kind]);
+      if (!cr) {
+        let best: DriveVehicle | null = null, bd = Infinity;
+        for (const v of this.pool.vehicles) {
+          if (v.kind !== kind || v.driver !== null || this.pool.ai.has(v.id) || v.aiCrew) continue;
+          const d = Math.hypot(v.x - a.x, v.z - a.z); if (d < bd) { bd = d; best = v; }
+        }
+        if (!best) continue;
+        cr = { vehicle: best, driver: a, riders: [], state: 'board', route: [], tight: 0, stuckT: 0, reverseT: 0, lastX: best.x, lastZ: best.z, goal: [best.x, best.z] };
+        this.crews.push(cr);
+      } else { cr.riders = this.seatOrder([...cr.riders, a]); if (cr.state !== 'board') { cr.state = 'board'; cr.stuckT = 0; } }
+      inCrew.add(a);
+    }
+    this.commandT = 0;
+    this.onMessage('SQUAD REASSIGNED', 'تم توزيع الأدوار والمركبات');
+  }
+
+  /** The radio: a pair of jets on (x, z), flying in from our side. */
+  strikeAt(x: number, z: number): void {
+    const a = Math.atan2(x - ALLY_BASE.x, z - ALLY_BASE.z);
+    const dx = Math.sin(a), dz = Math.cos(a);
+    this.strike(x, z, dx, dz, 520);
+    this.onNet?.('bts', [Math.round(x), Math.round(z), +dx.toFixed(3), +dz.toFixed(3)]);
+    this.onMessage('AIR STRIKE INBOUND', 'الطيران في الطريق للهدف');
+  }
+  /** Jets fly and bombs fall whether a battle is on or not (the radio works on the large map). */
+  tickAir(dt: number): void { this.tickJets(dt); }
+
   /** Debug: crews and where they are going. */
-  crewState(): { kind: string; state: string; x: number; z: number; speed: number; riders: number; goal: [number, number] }[] {
-    return this.crews.map(c => ({ kind: c.vehicle.kind, state: c.state, x: Math.round(c.vehicle.x), z: Math.round(c.vehicle.z), speed: +c.vehicle.speed.toFixed(1), riders: [c.driver, ...c.riders].filter(a => a.riding === c.vehicle.id).length, goal: c.goal }));
+  crewState(): { kind: string; state: string; x: number; z: number; speed: number; riders: number; seats: number; visible: number; goal: [number, number] }[] {
+    return this.crews.map(c => ({ kind: c.vehicle.kind, state: c.state, x: Math.round(c.vehicle.x), z: Math.round(c.vehicle.z), speed: +c.vehicle.speed.toFixed(1), riders: [c.driver, ...c.riders].filter(a => a.riding === c.vehicle.id).length, seats: SEATS[c.vehicle.kind as VehicleKind], visible: [c.driver, ...c.riders].filter(a => a.riding === c.vehicle.id && a.rideVisible).length, goal: c.goal }));
   }
   /** Debug: force an outcome / move time. */
   debugCapture(id: string): void { const z = this.zones.find(q => q.id === id); if (z) { z.progress = 1; z.owner = 'ally'; this.paintZone(z); this.setObjective(); } }
   debugBlowAll(): void { for (const b of this.buildings) if (b.alive) this.collapse(b); }
   debugStrike(): void { this.callStrike(); }
+  get jetsInAir(): number { return this.jets.length; }
   get outpostSpots(): [number, number][] { return this.outposts; }
   get zoneSpots(): { id: string; x: number; z: number }[] { return this.zones.map(z => ({ id: z.id, x: Math.round(z.x), z: Math.round(z.z) })); }
 }

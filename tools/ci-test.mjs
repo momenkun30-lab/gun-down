@@ -1653,6 +1653,172 @@ try {
 } catch (e) { fail('phase3', String(e).slice(0, 300)); log('phase 3 error', String(e)); }
 await closeAll();
 
+// ---- the fixes brief: scrolling setup, Command button, seats, warehouse bays, enemy compounds, ground guns, radio airstrike, roads
+log('## Phase 3 fixes');
+/** Presses an on-screen touch button the way a finger does (pointer events on the button itself). */
+const touchBtn = (pg, id, ms = 250) => pg.evaluate(async ([id, ms]) => {
+  const b = document.querySelector(`.touch-layer .tbtn[data-id="${id}"]`);
+  if (!b) return 'missing';
+  const r = b.getBoundingClientRect();
+  if (!r.width || getComputedStyle(b).display === 'none') return 'hidden';
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const ev = t => b.dispatchEvent(new PointerEvent(t, { pointerId: 91, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, cancelable: true }));
+  ev('pointerdown');
+  await new Promise(res => setTimeout(res, ms));
+  ev('pointerup');
+  return 'ok';
+}, [id, ms]);
+try {
+  const fp = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');
+  const P = fp.page;
+  const B = (f, a) => P.evaluate(f, a);
+  await P.click('#menu [data-act="lang"]', { timeout: 120000 });
+  await P.waitForTimeout(300);
+  // ---- 1. the setup screen scrolls down to the forces and the roster (finger drag and mouse wheel)
+  await P.click('#menu [data-act="solo"]');
+  await P.waitForSelector('#battle-setup:not(.hidden)', { timeout: 15000 });
+  await P.click('#battle-setup [data-map="large"]');
+  await P.waitForTimeout(400);
+  await P.click('#battle-setup [data-mode="ops"]');
+  await P.waitForTimeout(900);
+  const sc0 = await B(() => { const m = document.querySelector('#battle-setup .bs-main'); m.scrollTop = 0; return { top: m.scrollTop, max: m.scrollHeight - m.clientHeight }; });
+  // a finger drag upward on the list
+  await B(() => {
+    const m = document.querySelector('#battle-setup .bs-main'), r = m.getBoundingClientRect();
+    const x = r.left + r.width / 2, y0 = r.bottom - 30, y1 = r.top + 30;
+    const ev = (t, y) => m.dispatchEvent(new PointerEvent(t, { pointerId: 61, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, cancelable: true }));
+    ev('pointerdown', y0); for (let i = 1; i <= 10; i++) ev('pointermove', y0 + (y1 - y0) * i / 10); ev('pointerup', y1);
+  });
+  await P.waitForTimeout(700);
+  const sc1 = await B(() => document.querySelector('#battle-setup .bs-main').scrollTop);
+  const stepVis = await B(() => { const b = document.querySelector('#battle-setup [data-step="enemies"]'); const r = b.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
+  await P.screenshot({ path: `${OUT}/p3f-setup-scrolled.png` });
+  await P.click('#battle-setup [data-step="enemies"][data-d="1"]');
+  await P.waitForTimeout(250);
+  const en = await B(() => document.querySelector('#battle-setup .bs-step:nth-child(2) b')?.textContent);
+  await B(() => { document.querySelector('#battle-setup .bs-main').scrollTop = 0; });
+  await P.mouse.move(420, 250); await P.mouse.wheel(0, 900); await P.waitForTimeout(500);
+  const sc2 = await B(() => document.querySelector('#battle-setup .bs-main').scrollTop);
+  log('setup scroll', JSON.stringify({ sc0, sc1, sc2, stepVis, en }));
+  sc0.max > 40 && sc1 > 40 && sc2 > 40 && stepVis && en === '220'
+    ? pass('setupScroll', `finger drag scrolled the list ${sc1}px (wheel ${sc2}px); the enemy count was reached and raised to ${en}`) : fail('setupScroll', JSON.stringify({ sc0, sc1, sc2, stepVis, en }));
+  await P.click('#battle-setup [data-act="back"]');
+  await P.waitForTimeout(400);
+
+  // ---- a Capture battle for the rest
+  await B(() => window.__gd.battle.start('capture'));
+  const st = await until(P, () => { const b = window.__gd.battle; return b.active() && b.crews().length >= 2 && b.compounds().length === 5 ? b.status() : null; }, null, 120000, 500);
+  await B(() => window.__gd.god(true));
+  await P.waitForTimeout(1500);
+  // ---- 2. the Command button: on screen from the start; orders and reassignment apply in the battle
+  const rad0 = await B(() => window.__gd.battle.radio());
+  await P.click('#battle-side .bs-cmd');
+  await P.waitForTimeout(500);
+  const c0 = await B(() => window.__gd.battle.cmd());
+  await P.screenshot({ path: `${OUT}/p3f-command.png` });
+  await P.click('#battle-setup [data-order="follow"]');
+  await P.waitForTimeout(250);
+  await P.click('#battle-setup [data-veh="3"]');
+  await P.waitForTimeout(250);
+  const vehAfter = await B(() => document.querySelector('#battle-setup [data-veh="3"]')?.textContent);
+  await P.click('#battle-setup [data-act="start"]');
+  await P.waitForTimeout(800);
+  const c1 = await B(() => window.__gd.battle.cmd());
+  log('command', JSON.stringify({ rad0, c0: { open: c0.open, order: c0.order, n: c0.squad.length }, c1: { open: c1.open, order: c1.order, s3: c1.squad[2] }, vehAfter }));
+  rad0.cmdBtn && rad0.radioBtn && c0.open && !c1.open && c1.order === 'follow'
+    ? pass('commandButton', `القيادة on screen from the start; opened the squad screen mid-battle, gave “follow me” and moved a soldier to “${vehAfter}”`) : fail('commandButton', JSON.stringify({ rad0, c0, c1 }));
+  await B(() => window.__gd.battle.start('capture'));
+  await until(P, () => { const b = window.__gd.battle; return b.active() && b.crews().length >= 2 ? 1 : null; }, null, 60000, 500);
+  await B(() => window.__gd.god(true));
+  // ---- 3. seats: 4 in armour and technicals, 2 in the two-door car; riders seen in open beds
+  await P.waitForTimeout(3000);
+  const crews = await B(() => window.__gd.battle.crews());
+  const tech = crews.find(c => c.visible >= 2);
+  if (tech) { await B(c => window.__gd.outposts.hover(c.x - 9, 5, c.z + 7, c.x, 1.5, c.z), tech); await P.waitForTimeout(1200); await P.screenshot({ path: `${OUT}/p3f-riders.png` }); await B(() => window.__gd.outposts.land()); }
+  const seatsOk = crews.every(c => c.riders <= c.seats);
+  log('seats', JSON.stringify(crews));
+  seatsOk && tech ? pass('vehicleSeats', crews.map(c => `${c.kind} ${c.riders}/${c.seats}${c.visible ? ` (${c.visible} seen)` : ''}`).join(', ')) : fail('vehicleSeats', JSON.stringify(crews));
+  // ---- 4. warehouse bays: the tank, the rocket launcher and the red Hilux are in; a taken vehicle is replaced by the same model
+  const bays0 = await B(() => window.__gd.battle.bays());
+  const refill = await until(P, () => { const b = window.__gd.battle.bays(); return b.refills >= 1 ? b : null; }, null, 150000, 1000);
+  const bayKinds = bays0.bays.map(b => b.kind);
+  const refilled = (refill?.bays ?? []).filter(b => b.vid !== b.home);
+  log('bays', JSON.stringify({ kinds: bayKinds, refill: refill && { refills: refill.refills, vehicles: refill.vehicles, base: refill.base, refilled } }));
+  ['tank', 'truck', 'pickup'].every(k => bayKinds.includes(k)) && refill && refilled.length >= 1
+    ? pass('warehouseBays', `bays hold ${bayKinds.join(', ')}; ${refill.refills} replacement(s) rolled into emptied bays (${refilled.map(b => b.kind).join(', ')})`) : fail('warehouseBays', JSON.stringify({ bayKinds, refill }));
+  // ---- 5. enemy bases: walled compounds, manned from the start
+  const comps = await B(() => window.__gd.battle.compounds());
+  const gar = await B(() => window.__gd.battle.garrison());
+  const c0b = comps[0];
+  await B(c => window.__gd.outposts.hover(c.x - c.h - 26, 22, c.z - c.h - 20, c.x, 0, c.z), c0b);
+  await P.waitForTimeout(1500);
+  await P.screenshot({ path: `${OUT}/p3f-enemy-base.png` });
+  await B(c => window.__gd.outposts.hover(c.x - 6, 2.2, c.z + c.h + 12, c.x, 2, c.z), c0b);
+  await P.waitForTimeout(1200);
+  await P.screenshot({ path: `${OUT}/p3f-enemy-gate.png` });
+  await B(() => window.__gd.outposts.land());
+  log('compounds', JSON.stringify({ comps, gar }));
+  comps.length === 5 && comps.every(c => c.gates === 2) && gar.soldiers >= 25 && gar.armor === 5 && gar.inBases.every(n => n >= 3)
+    ? pass('enemyBases', `5 walled bases (2 gates, 2 towers, barracks, bunker each); ${gar.soldiers} soldiers and ${gar.armor} stationed tanks/technicals inside from the start (${gar.inBases.join('/')} per base)`) : fail('enemyBases', JSON.stringify({ comps, gar }));
+  // ---- 6. the radio: map, tap a target, jets over it
+  await P.click('#battle-side .bs-radio');
+  await P.waitForTimeout(700);
+  const r1 = await B(() => window.__gd.battle.radio());
+  await P.screenshot({ path: `${OUT}/p3f-radio-map.png` });
+  const cv = await P.$('#tac-map canvas');
+  const box = await cv.boundingBox();
+  const tx = box.x + (c0b.x + 866) / 1732 * box.width, ty = box.y + (c0b.z + 866) / 1732 * box.height;
+  await P.mouse.click(tx, ty);
+  await P.waitForTimeout(400);
+  const r2 = await B(() => window.__gd.battle.radio());
+  await P.waitForTimeout(1500);
+  const r3 = await B(() => window.__gd.battle.radio());
+  await B(c => window.__gd.outposts.hover(c.x - 120, 60, c.z - 120, c.x, 30, c.z), c0b);
+  await P.waitForTimeout(3500);
+  await P.screenshot({ path: `${OUT}/p3f-radio-jets.png` });
+  await B(() => window.__gd.outposts.land());
+  log('radio', JSON.stringify({ r1, r2, r3 }));
+  r1.open && r2.calls === 1 && r3.jets >= 2 && !r3.open && r3.cooldown > 0
+    ? pass('radioStrike', `radio → map → tap on base A: map closed, ${r3.jets} jets in the air for it, radio rearming (${r3.cooldown} s)`) : fail('radioStrike', JSON.stringify({ r1, r2, r3 }));
+  // ---- 7. a ground-mounted gun the way a phone works it: the on-screen buttons and a finger drag
+  const guns = await B(() => window.__gd.m2.list());
+  const gun = guns.find(e => e.id === 'm2_gate_e') ?? guns.find(e => e.group === 'kestrel' && e.y < 0.5);
+  await B(i => window.__gd.m2.to(i), gun.i);
+  await P.waitForTimeout(800);
+  const inter = await touchBtn(P, 'interact', 200);
+  const g0 = await until(P, i => window.__gd.m2.state().mine === i ? window.__gd.m2.state() : null, gun.i, 6000, 150);
+  await drag(P, 600, 200, 470, 160);
+  await P.waitForTimeout(400);
+  const g1 = await B(() => window.__gd.m2.state());
+  await P.screenshot({ path: `${OUT}/p3f-ground-gun.png` });
+  const fireBtn = await touchBtn(P, 'fire', 1500);
+  const g2 = await B(() => window.__gd.m2.state());
+  await B(i => { const e = window.__gd.m2.list()[i]; window.__gd.outposts.hover(e.x + 5, e.y + 3, e.z + 5, e.x, e.y + 1, e.z); }, gun.i);
+  await P.waitForTimeout(900);
+  await P.screenshot({ path: `${OUT}/p3f-ground-gun-3p.png` });
+  await B(() => window.__gd.outposts.land());
+  log('ground gun', JSON.stringify({ gun, inter, fireBtn, g0, g1, g2 }));
+  g0 && Math.abs(g1.aimYaw - g0.aimYaw) > 0.1 && Math.abs(g1.nodeYaw - g1.aimYaw) < 0.02 && g2.stats.shots > g1.stats.shots
+    ? pass('groundGunTouch', `${gun.id}: the on-screen button manned it, a finger drag turned it ${((g1.aimYaw - g0.aimYaw) * 57.3).toFixed(0)}° (pitch ${(g1.aimPitch * 57.3).toFixed(0)}°), the FIRE button fired ${g2.stats.shots - g1.stats.shots} rounds`) : fail('groundGunTouch', JSON.stringify({ inter, fireBtn, g0, g1, g2 }));
+  await touchBtn(P, 'exit', 200);
+  // ---- 8. roads: a long look down the runway and the ring road (the depth layers are what flickered)
+  await B(() => window.__gd.outposts.hover(-300, 3, -640, 300, 0, -640));
+  await P.waitForTimeout(1200);
+  await P.screenshot({ path: `${OUT}/p3f-road-ring.png` });
+  await B(() => window.__gd.outposts.hover(-600, 4, -540, 200, 0, -520));
+  await P.waitForTimeout(1200);
+  await P.screenshot({ path: `${OUT}/p3f-road-runway.png` });
+  await B(() => window.__gd.outposts.hover(-400, 2.5, 0, 0, 0, 0));
+  await P.waitForTimeout(1200);
+  await P.screenshot({ path: `${OUT}/p3f-road-west.png` });
+  await B(() => window.__gd.outposts.land());
+  pass('roadShots', 'road views saved (p3f-road-*.png)');
+  log('phase 3 fixes errors', fp.errors.length, fp.errors.slice(0, 4).join(' | '));
+  fp.errors.length === 0 ? pass('phase3FixErrors') : fail('phase3FixErrors', fp.errors[0]);
+  await fp.ctx.close().catch(() => {});
+} catch (e) { fail('phase3fixes', String(e).slice(0, 300)); log('phase 3 fixes error', String(e)); }
+await closeAll();
+
 // ---- co-op battle over the online room: the guest gets the config, mirrored zones and allies
 log('## Phase 3: co-op battle');
 try {
