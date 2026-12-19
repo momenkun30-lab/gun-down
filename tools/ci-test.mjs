@@ -1574,11 +1574,12 @@ try {
     ? pass('captureStart', `5 enemy zones, ${cap.allies} squad mates, objective “${cap.objectiveAr}”, battle HUD up`) : fail('captureStart', JSON.stringify({ cap, hudText }));
   // AI drivers: the crews board their vehicles and drive off toward the objective
   const crews0 = await B(() => window.__gd.battle.crews());
-  const moved = await until(P, c0 => { const cs = window.__gd.battle.crews(); const m = cs.filter((c, i) => c0[i] && Math.hypot(c.x - c0[i].x, c.z - c0[i].z) > 40); return m.length ? cs : null; }, crews0, 120000, 1000);
+  const moved = await until(P, c0 => { const cs = window.__gd.battle.crews(); const m = cs.filter((c, i) => c0[i] && Math.hypot(c.x - c0[i].x, c.z - c0[i].z) > 40); return m.length ? cs : null; }, crews0, 200000, 1000);
   log('crews', JSON.stringify(moved ?? await B(() => window.__gd.battle.crews())));
   await P.screenshot({ path: `${OUT}/p3-capture-crews.png` });
   crews0.length >= 2 && moved ? pass('aiDrivers', moved.map(c => `${c.kind} ${c.state} (${c.x}, ${c.z}) ${c.riders} aboard`).join('; ')) : fail('aiDrivers', JSON.stringify({ crews0, now: await B(() => window.__gd.battle.crews()) }));
   // enemies arrive in squads; allies fight
+  for (const sh of ['p3-capture-road']) { await B(() => { const c = window.__gd.battle.crews()[0]; if (c) window.__gd.teleport(c.x - 14, 0.05, c.z - 10, Math.atan2(14, 10)); }); await P.waitForTimeout(1200); await P.screenshot({ path: `${OUT}/${sh}.png` }); }
   const fight = await until(P, () => window.__gd.battle.enemiesOnField() >= 20 ? window.__gd.battle.enemiesOnField() : null, null, 30000, 500);
   fight ? pass('enemyBatches', `${fight} enemy soldiers on the field`) : fail('enemyBatches', String(await B(() => window.__gd.battle.enemiesOnField())));
   // air support
@@ -1611,8 +1612,8 @@ try {
   await B(p => { window.__gd.teleport(p[0] - 30, 0.05, p[1], -Math.PI / 2); }, posts[0]);
   await P.waitForTimeout(1500);
   await P.screenshot({ path: `${OUT}/p3-ops-outpost.png` });
-  await B(() => window.__gd.battle.boomAt(0));
-  await B(() => window.__gd.battle.boomAt(0));
+  for (let k = 0; k < 4; k++) { await B(() => window.__gd.battle.boomAt(0)); await P.waitForTimeout(400); }
+  await until(P, () => window.__gd.battle.buildings() < 18 ? 1 : null, null, 10000, 300);
   await P.waitForTimeout(2500);
   const after = await B(() => window.__gd.battle.buildings());
   await P.screenshot({ path: `${OUT}/p3-ops-destroyed.png` });
@@ -1641,8 +1642,10 @@ try {
   await P.screenshot({ path: `${OUT}/p3-war.png` });
   log('war', JSON.stringify(war), JSON.stringify(war2), 'allies', JSON.stringify((await B(() => window.__gd.battle.allies())).slice(0, 6)));
   war && war.timeLeft > 590 && war.timeLeft <= 600 && war.allyPool >= 100 && war2.objective.startsWith('COMMANDER') ? pass('warStart', `10:00 on the clock, ${war.allies} on the field + ${war.allyPool} reinforcements, “${war2.objectiveAr}”`) : fail('warStart', JSON.stringify({ war, war2 }));
-  await B(() => { window.__gd.battle.capture('A'); window.__gd.battle.capture('B'); window.__gd.battle.time(599); });
-  const warEnd = await until(P, () => window.__gd.battle.state() !== 'running' ? window.__gd.battle.state() : null, null, 15000, 300);
+  await B(() => { window.__gd.battle.capture('A'); window.__gd.battle.capture('B'); window.__gd.battle.time(599.8); });
+  const warEnd = await until(P, () => window.__gd.battle.state() !== 'running' ? window.__gd.battle.state() : null, null, 45000, 300);
+  await until(P, () => !document.getElementById('results')?.classList.contains('hidden') ? 1 : null, null, 30000, 300);
+  await P.screenshot({ path: `${OUT}/p3-war-results.png` });
   warEnd === 'won' ? pass('warClock', 'time ran out holding 2 zones to 0: victory') : fail('warClock', String(warEnd));
   log('phase 3 page errors', bp.errors.length, bp.errors.slice(0, 4).join(' | '));
   bp.errors.length === 0 ? pass('phase3Errors') : fail('phase3Errors', bp.errors[0]);

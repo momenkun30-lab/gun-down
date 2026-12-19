@@ -130,6 +130,7 @@ export class Battle {
     this.allyPool = cfg.allies; this.enemyPool = cfg.enemies;
     this.enemySpawned = this.enemyKilled = this.allySpawned = this.strikeCount = 0;
     this.playerLives = cfg.mode === 'war' ? 999 : 5;
+    this.objective = this.objectiveAr = ''; this.batchN = 0;
     this.spawnT = 0; this.commandT = 0; this.strikeT = 45; this.zoneT = 0;
     if (cfg.mode !== 'ops') this.buildZones(cfg.mode === 'capture' ? 'enemy' : 'none');
     if (cfg.mode === 'ops') this.buildOutposts();
@@ -326,6 +327,8 @@ export class Battle {
       used.add(v.id);
       const driver = crew.find(a => a.role === 'driver') ?? crew[0];
       const riders = crew.filter(a => a !== driver).slice(0, 4);
+      // the crew starts aboard (the warehouses are their barracks); later re-boarding is on foot
+      for (const a of [driver, ...riders]) { a.riding = v.id; a.setPos(v.x, v.z); }
       this.crews.push({ vehicle: v, driver, riders, state: 'board', route: [], stuckT: 0, reverseT: 0, lastX: v.x, lastZ: v.z, goal: [v.x, v.z] });
     }
   }
@@ -372,8 +375,10 @@ export class Battle {
             else { a.goalX = v.x; a.goalZ = v.z; a.spread = 0.5; all = false; }
           }
           cmd.throttle = 0; cmd.steer = 0;
-          if (all || this.time > 25 && live.filter(a => a.riding !== null).length >= 1 && cr.driver.riding !== null) {
-            for (const a of live) if (a.riding === null && Math.hypot(a.x - v.x, a.z - v.z) > 40) { a.riding = v.id; }   // stragglers catch up
+          cr.stuckT += dt;
+          if (all || cr.stuckT > 15 && cr.driver.riding !== null) {
+            cr.stuckT = 0;
+            for (const a of live) if (a.riding === null && Math.hypot(a.x - v.x, a.z - v.z) < 80) { a.riding = v.id; }   // stragglers catch up
             cr.state = 'drive'; cr.goal = goal;
             // out through the warehouse door first (they are parked facing it)
             const ox = v.x + Math.sin(v.yaw) * 22, oz = v.z + Math.cos(v.yaw) * 22;

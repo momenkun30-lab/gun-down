@@ -212,3 +212,25 @@ Debug (`?debug=1&autostart=0`): `__gd.mission()`, `wave(n)`, `director()`, `heat
   the old hangar village (north-west), 20 F-15s parked on the aprons, two Z-10 helicopters on pads,
   the supplied watchtower on all 39 perimeter positions and the M63-mounted M2 at every gate.
 - The phase 2 models are parsed when the big map first opens (the solo campaign does not load them).
+
+### Phase 3: battle modes on the large map
+
+**Play Solo** (and the co-op / online host's **Start**) opens the battle setup (`src/ui/battle-setup.ts`):
+
+1. **Map.** The small base is the campaign (10 waves and the drive to base 2). The large base is the whole online map.
+2. **Mode** (large base only):
+   - **Military Operations:** you and 4 AI soldiers against 200+ enemies. Six fortified enemy outposts (bunker, hut and tent behind sandbags) are where the enemy reinforces from. Explosives bring the buildings down; bullets barely scratch them. You win when every outpost is down and the field is clear.
+   - **Capture:** a squad of 10. AI drivers take the squad from the warehouses to the current objective zone, and a pair of F-15s bombs the enemy there about every 70 s. You win when all five zones (A–E) are yours.
+   - **Full War:** 10–15 minutes, 130 friendly soldiers against 230. Each side has an AI commander that sends its squads to the zones every 25 s. When the clock runs out, the side holding more zones wins.
+3. **Forces.** Friendly and enemy totals, minutes (Full War), and how many soldiers are on the field at once (default 40). The rest arrive as reinforcements in squads of 6, out of the players' sight.
+4. **Roles & vehicles.** Each slot of the squad gets a role: rifleman, machine gunner, RPG, medic, driver or marksman. It also gets a warehouse vehicle (Land Cruiser 79, Hilux, Novator, Spartan, Antelope, T-72, Challenger…). Your own role matters too: the gunner starts with the M249, the RPG with the RPG-7, the medic heals slowly, and the driver starts at their vehicle's door.
+
+**Battle rules.** The warehouses are blown open at the start. You respawn at the base 4 s after going down: 5 lives, or unlimited in Full War.
+
+**Battle HUD.** The objective, the zone flags, allies on the field (+ reinforcements), enemy losses, and the clock or lives.
+
+**Code.** `src/game/battle.ts` holds the director, `src/game/allies.ts` the friendly soldiers, and `src/game/battle-config.ts` the setup. AI crews drive through `MotorPool.ai`.
+
+**Co-op.** The config travels in the start message. The host runs the battle; the guest mirrors zones, buildings, the clock and the allies (`bt` / `al` / `bts` / `bth` messages).
+
+**Tests.** `GD_ONLY=p3` runs only the phase 3 checks.

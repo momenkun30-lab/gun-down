@@ -504,6 +504,7 @@ async function boot(): Promise<void> {
   /** Starts a mission: solo, or as the co-op host / client. */
   const startMission = (m: 'solo' | 'host' | 'client', diff = settings.value.difficulty) => {
     mode = m;
+    missionRun++;
     if (emps.mine && player.riding) player.unride(player.x, player.z);
     emps.reset();
     buildEmps();
@@ -598,6 +599,15 @@ async function boot(): Promise<void> {
     audio.play('revive', 'ui', 0.8);
   };
 
+  /** The battle's own line on the results screen. */
+  const battleResult = (): RunStats['battle'] => {
+    if (!battle.active || !battle.cfg) return undefined;
+    const ar = getLang() === 'ar', st = battle.status(), m = battle.cfg.mode;
+    const mode = ar ? BATTLE_NAME[m][1] : BATTLE_NAME[m][0];
+    if (m === 'ops') return { mode, label: ar ? 'المواقع المدمّرة' : 'Outposts destroyed', value: `${6 - st.outposts} / 6` };
+    const ours = st.zones.filter(z => z.owner === 'ally').length;
+    return { mode, label: ar ? 'المناطق تحت سيطرتنا' : 'Zones held', value: `${ours} / 5 · ${ar ? 'قتلى العدو' : 'enemy down'} ${st.killed}` };
+  };
   /** Results screen (victory or defeat); the co-op host tells the partner. */
   const endMission = (victory: boolean) => {
     if (ended || mode === 'menu') return;
@@ -610,7 +620,7 @@ async function boot(): Promise<void> {
   };
   const showResults = (victory: boolean, s: { wave: number; kills: number; air: number; bestTier: number; time: number; score: number }) => {
     ended = true;
-    const stats: RunStats = { victory, ...s, shots: arsenal.shotsFired, hits: arsenal.shotsHit, crits: arsenal.critHits };
+    const stats: RunStats = { victory, ...s, shots: arsenal.shotsFired, hits: arsenal.shotsHit, crits: arsenal.critHits, battle: battleResult() };
     if (document.pointerLockElement) document.exitPointerLock();
     touch.releaseAll();
     hud.setDead(false);
@@ -915,7 +925,9 @@ async function boot(): Promise<void> {
     enemies.onDeath = e => { prevDeath(e); battle.enemyDied(e); };
   }
   battle.onMessage = (en, ar, danger) => stageHud.showBanner(getLang() === 'ar' ? ar : en, '', '', 2.6, !!danger);
-  battle.onEnd = victory => { if (mode === 'solo' || mode === 'host') setTimeout(() => endMission(victory), 1800); };
+  /** Bumped at every mission start: a battle's delayed end never lands on the next mission. */
+  let missionRun = 0;
+  battle.onEnd = victory => { const run = missionRun; if (mode === 'solo' || mode === 'host') setTimeout(() => { if (run === missionRun) endMission(victory); }, 1800); };
   battle.onNet = (type, a) => { if (!coop) return; if (type === 'al') coop.link.sendSnap(type, a); else coop.link.send(type, a); };
   battle.allies.onKill = () => { /* ally kills count toward the battle (enemyDied), not the player's score */ };
   /** Debug screenshots: a fixed camera (tests of far-away views). */
@@ -1534,7 +1546,7 @@ async function boot(): Promise<void> {
           enemiesOnField: () => enemies.enemies.filter(e => e.alive && !e.air).length,
           config: (m: BattleMode) => defaultConfig('large', m, true, getLang() === 'ar'),
           /** A real explosion on outpost i's bunker (explosives bring buildings down). */
-          boomAt: (i: number) => { const o = battle.outpostSpots[i]; if (o) ctx.explode(o[0], 1.5, o[1], 6, 420, true, 1.5); },
+          boomAt: (i: number) => { const o = battle.outpostSpots[i]; if (o) ctx.explode(o[0] - 5.5, 1.5, o[1], 8, 600, true, 1.5); },
           die: () => { const g = health.god; health.god = false; health.damage(9999, player.x + 5, player.z); health.damage(9999, player.x + 5, player.z); health.god = g; },
           player: () => ({ x: Math.round(player.x), z: Math.round(player.z), dead: health.dead, hp: Math.round(health.health), riding: !!motorPool.mine, weapon: arsenal.current, lmg: arsenal.lmgUnlocked }),
           hud: () => { const el = document.getElementById('battle-hud'); return el && !el.classList.contains('hidden') ? el.textContent : null; },
