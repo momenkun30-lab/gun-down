@@ -222,6 +222,8 @@ export class AirWing {
     a.x += a.vx * dt; a.y += a.vy * dt; a.z += a.vz * dt;
     // the ground: a soft landing or a crash
     if (a.y <= S.gear) {
+      // well below the ground and fast: always a crash
+      if (a.y < S.gear - 0.05 && (a.vy < -9 || Math.hypot(a.vx, a.vz) > 40)) { this.crash(a); return; }
       const hard = a.kind === 'heli' ? a.vy < -7 || a.groundSpeed > 16 : a.vy < -9 || Math.abs(a.pitch) > 0.35 || Math.abs(a.roll) > 0.5;
       if (hard && wasUp) { this.crash(a); return; }
       a.y = S.gear; a.vy = Math.max(0, a.vy);

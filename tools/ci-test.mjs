@@ -1968,7 +1968,9 @@ try {
   await until(P, () => window.__gd.battle.air().mine === 'jet' ? 1 : null, null, 5000, 200);
   let crash = null;
   for (let k = 0; k < 4 && !crash; k++) {
-    await B(() => window.__gd.battle.airSet(12, 180, -0.6));
+    const setOk = await B(() => window.__gd.battle.airSet(12, 180, -0.6));
+    await P.waitForTimeout(300);
+    log('jet dive', k, JSON.stringify({ setOk, air: await B(() => window.__gd.battle.air()), p: await B(() => window.__gd.battle.player()), err: await B(() => document.getElementById('error-banner')?.textContent?.slice(0, 200) ?? '') }));
     crash = await until(P, () => window.__gd.battle.airStats().crashes > 0 ? window.__gd.battle.player() : null, null, 8000, 200);
   }
   const back = crash ? await until(P, () => { const p = window.__gd.battle.player(); return !p.dead && Math.hypot(p.x + 214, p.z) < 12 && !p.riding ? p : null; }, null, 90000, 500) : null;
