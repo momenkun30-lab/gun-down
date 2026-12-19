@@ -14,7 +14,11 @@ export type SoundName =
   | 'dushka' | 'rocket_whistle' | 'chat'
   | 'chaingun' | 'tank_fire' | 'explosion_big' | 'engine' | 'vehicle_bump' | 'gate' | 'radio' | 'tank_tracks'
   | 'buzz' | 'rotor' | 'siren' | 'jet' | 'lock_beep' | 'lock_tone' | 'missile' | 'stinger' | 'fury' | 'wave_start'
-  | 'wave_clear' | 'card' | 'intro_hum' | 'boss_horn' | 'beam' | 'revive' | 'click' | 'knife_swing' | 'knife_hit';
+  | 'wave_clear' | 'card' | 'intro_hum' | 'boss_horn' | 'beam' | 'revive' | 'click' | 'knife_swing' | 'knife_hit'
+  // every weapon its own voice: M2 .50 cal, the tank's coax, the bazooka, the AI teammate's rifle
+  | 'm2' | 'coax' | 'rpg_launch' | 'bot_rifle'
+  // engines: each vehicle type its own, and a start-up for each
+  | 'engine_petrol' | 'tank_engine' | 'ignite_diesel' | 'ignite_petrol' | 'ignite_tank';
 
 const SR = 44100; // full bandwidth: the crack of a shot lives above 8 kHz
 
@@ -26,6 +30,8 @@ export class AudioMixer {
   private master!: GainNode;
   private buses = new Map<Bus, GainNode>();
   private buffers = new Map<SoundName, AudioBuffer>();
+  /** How often each sound was played (tests: every weapon must use its own). */
+  readonly counts = new Map<SoundName, number>();
   private raw = new Map<SoundName, Float32Array>();
   private voices = 0;
   private hrtf = false;
@@ -85,6 +91,7 @@ export class AudioMixer {
 
   /** Plays a one-shot. Pass a position for 3D sounds, or leave x undefined for 2D. */
   play(name: SoundName, bus: Bus, volume = 1, rate = 1, x?: number, y?: number, z?: number): void {
+    this.counts.set(name, (this.counts.get(name) ?? 0) + 1);
     const c = this.ctx;
     if (!c || this.muted || c.state !== 'running') return;
     if (this.voices > 28) return;
@@ -284,6 +291,17 @@ function grenadeBlast(): Float32Array {
 }
 
 /** Seamless loop: `fn(t)` sampled over `sec` seconds (choose frequencies with whole cycles). */
+/** Starter motor: grinding pulses at `hz` (the compression strokes) over `sec`. */
+function crank(sec: number, hz: number, level: number): Float32Array {
+  const n = lowpass(noise(sec, 999, 0.01), 1100);
+  const a = new Float32Array(Math.floor(sec * SR));
+  for (let i = 0; i < a.length; i++) {
+    const t = i / SR, k = (t * hz) % 1;
+    a[i] = (Math.exp(-k * 6) * 0.8 + 0.2) * (n[i] * 1.4 + Math.sin(TAU * 110 * t) * 0.35) * level * Math.min(1, t * 20);
+  }
+  return a;
+}
+
 function loopBuf(sec: number, fn: (t: number) => number): Float32Array {
   const a = buf(sec);
   for (let i = 0; i < a.length; i++) a[i] = fn(i / SR);
@@ -347,6 +365,15 @@ const SYNTH: Record<SoundName, () => Float32Array> = {
   // 155 mm howitzer: a huge, slow boom with a rolling echo
   // DShK 12.7 mm: a deep, slow-cycling boom with a long rolling tail
   dushka: () => mix(1.1, [lowpass(gunshot({ crack: 0.9, blast: 1.6, blastDecay: 0.035, thump: 5, thumpDecay: 0.09, thumpHz: 52, tail: 0.5, tailLen: 0.85, slap: 0.5, bright: 0.55 }), 2600), 1.2], [tone(0.35, 70, 38, 0.18), 0.5]),
+  // M2 Browning .50 BMG: slower than the DShK (about 9 rounds a second), the heaviest report of all,
+  // a hard sharp crack over a deep chest punch and a long rolling tail
+  m2: () => mix(1.4, [lowpass(gunshot({ crack: 1.15, blast: 1.85, blastDecay: 0.04, thump: 6, thumpDecay: 0.1, thumpHz: 44, tail: 0.6, tailLen: 1.05, slap: 0.65, bright: 0.62 }), 3000), 1.25], [tone(0.42, 58, 30, 0.2), 0.6], [tone(0.05, 2400, 1900, 0.012), 0.12]),
+  // tank coax 7.62: fast, dry and tight (muffled by the turret)
+  coax: () => mix(0.5, [lowpass(gunshot({ crack: 0.8, blast: 0.95, blastDecay: 0.014, thump: 2.6, thumpDecay: 0.03, thumpHz: 128, tail: 0.2, tailLen: 0.35, slap: 0.18, bright: 0.8 }), 3800), 1], [tone(0.06, 640, 520, 0.02), 0.12]),
+  // RPG-7: a sharp booster pop, then the sustainer's ripping roar fading downrange
+  rpg_launch: () => mix(2.0, [highpass(noise(0.04, 0.008, 0.0002), 1500), 1.5], [tone(0.25, 140, 60, 0.07), 1.2], [lowpass(noise(1.8, 0.6, 0.06), t => 3200 * Math.exp(-t * 1.1) + 400), 0.9, 0.05], [tone(1.5, 760, 420, 0.6, 'saw'), 0.05, 0.08]),
+  // AI teammate's M4 (5.56): crisp, high and light, different from the player's AK
+  bot_rifle: () => mix(0.6, [gunshot({ crack: 1.25, blast: 0.85, blastDecay: 0.012, thump: 2.2, thumpDecay: 0.025, thumpHz: 150, tail: 0.22, tailLen: 0.5, slap: 0.22, bright: 1.05 }), 1]),
   // rocket launch: ignition crack, rushing exhaust and a falling whistle
   rocket_whistle: () => mix(2.2, [highpass(noise(0.05, 0.01, 0.0005), 1800), 1.1], [lowpass(noise(1.6, 0.55, 0.02), t => 2400 * Math.exp(-t * 1.6) + 260), 1], [tone(1.7, 1900, 720, 0.7), 0.14, 0.08]),
   // chat message: two soft ticks
@@ -358,6 +385,14 @@ const SYNTH: Record<SoundName, () => Float32Array> = {
   engine: () => { const n = loopNoise(1, 900); return loopBuf(1, t => { const ph = (t * 46) % 1; const pulse = Math.exp(-ph * 7); return pulse * 0.9 + Math.sin(TAU * 92 * t) * 0.25 + Math.sin(TAU * 138 * t) * 0.12 + n[Math.floor(t * SR)] * 0.35; }); },
   // tank: tracks clanking over the drive sprockets, under a low engine growl
   tank_tracks: () => { const n = loopNoise(1, 1600); return loopBuf(1, t => { const k = (t * 14) % 1; return Math.exp(-k * 18) * n[Math.floor(t * SR)] * 1.6 + Math.sin(TAU * 38 * t) * 0.35 + Math.sin(TAU * 76 * t) * 0.15; }); },
+  // petrol pickup (Hilux V6): smoother, higher firing note and a whiny intake
+  engine_petrol: () => { const n = loopNoise(1, 2200); return loopBuf(1, t => { const ph = (t * 78) % 1; const pulse = Math.exp(-ph * 5); return pulse * 0.55 + Math.sin(TAU * 156 * t) * 0.3 + Math.sin(TAU * 234 * t) * 0.12 + Math.sin(TAU * 468 * t) * 0.05 + n[Math.floor(t * SR)] * 0.22; }); },
+  // tank power pack: a huge, slow diesel growl with turbo whine (layered under the tracks)
+  tank_engine: () => { const n = loopNoise(1, 500); return loopBuf(1, t => { const ph = (t * 27) % 1; const pulse = Math.exp(-ph * 4); return pulse * 1.0 + Math.sin(TAU * 54 * t) * 0.4 + Math.sin(TAU * 27 * t) * 0.3 + Math.sin(TAU * 1480 * t) * 0.03 + n[Math.floor(t * SR)] * 0.5; }); },
+  // start-ups: starter motor cranking, then the engine catching and settling
+  ignite_diesel: () => mix(1.9, [crank(0.9, 9, 0.55), 1], [lowpass(noise(1.0, 0.6, 0.02), 700), 0.5, 0.85], [tone(1.0, 30, 46, 0.8, 'saw'), 0.5, 0.85]),
+  ignite_petrol: () => mix(1.5, [crank(0.6, 13, 0.4), 0.9], [tone(0.25, 300, 190, 0.2, 'saw'), 0.4, 0.62], [lowpass(noise(0.8, 0.4, 0.02), 1600), 0.35, 0.62], [tone(0.7, 70, 80, 0.5, 'saw'), 0.35, 0.68]),
+  ignite_tank: () => mix(2.6, [tone(1.2, 200, 1400, 999), 0.12], [crank(1.1, 6, 0.7), 1.1, 0.15], [tone(1.4, 18, 27, 1.1, 'saw'), 0.8, 1.2], [lowpass(noise(1.4, 0.9, 0.05), 420), 0.7, 1.2]),
   vehicle_bump: () => mix(0.5, [lowpass(noise(0.4, 0.08), 600), 1], [tone(0.25, 90, 45, 0.08), 0.9], [highpass(noise(0.1, 0.02), 2000), 0.3]),
   // blast gate: motor whine and a heavy grinding slide
   gate: () => mix(3.2, [lowpass(noise(3, 1.2, 0.4), 500), 0.9], [tone(3, 110, 160, 1.5, 'saw'), 0.15], [tone(0.4, 70, 40, 0.15), 1, 2.7]),

@@ -17,6 +17,12 @@ export type MountedGun = 'mg' | 'rocket' | 'cannon';
 export type FireEvent = [number, MountedGun, number, number, number, number, number, number, number];
 
 const MG = { rate: 10, damage: 34, range: 420, spread: 0.011 };
+/** Each vehicle's machine gun: the technical's DShK, the tank's 7.62 coax, the pickup's M2 .50 cal. */
+const MGK = {
+  truck: { rate: 10, damage: 34, spread: 0.011, sound: 'dushka', flash: 1.5 },
+  tank: { rate: 12, damage: 24, spread: 0.009, sound: 'coax', flash: 1.0 },
+  pickup: { rate: 9, damage: 42, spread: 0.009, sound: 'm2', flash: 1.7 },
+} as const;
 const ROCKET = { cooldown: 0.55, magazine: 8, reload: 5, speed: 85, radius: 7, damage: 190, scale: 2.8, turn: 2.2, direct: 120 };
 const SHELL = { cooldown: 3.5, speed: 240, radius: 6.5, damage: 240, scale: 3.0, direct: 300 };
 
@@ -79,11 +85,12 @@ export class MountedWeapons {
     const now = this.ctx.time;
     if ((this.cd.get(key) ?? -1) > now) return false;
     if (gun === 'mg') {
-      this.cd.set(key, now + 1 / MG.rate);
+      this.cd.set(key, now + 1 / MGK[v.kind].rate);
       this.fireMg(v, true);
       return true;
     }
     if (gun === 'rocket') {
+      if (!v.rocketPods.length) return false;   // the pickup has only its M2
       if ((this.reload.get(v.id) ?? 0) > 0) return false;
       const left = this.mag.get(v.id) ?? ROCKET.magazine;
       if (left <= 0) return false;
@@ -107,7 +114,7 @@ export class MountedWeapons {
       this.ctx.fx.tracer(ox, oy, oz, tx, ty, tz);
       this.d.set(tx - ox, ty - oy, tz - oz).normalize();
       this.ctx.fx.muzzle(ox, oy, oz, this.d.x, this.d.y, this.d.z, 1.3);
-      this.ctx.audio.play(v.kind === 'tank' ? 'chaingun' : 'dushka', 'weapons', 0.9, 1, ox, oy, oz);
+      this.ctx.audio.play(MGK[v.kind].sound, 'weapons', 0.9, 1, ox, oy, oz);
       v.dushka.recoil = 1;
       return;
     }
@@ -119,7 +126,8 @@ export class MountedWeapons {
     const m = v.dushka.muzzle.getWorldPosition(this.a);
     v.aimDir(this.d);
     // spread
-    this.d.x += (Math.random() - 0.5) * MG.spread * 2; this.d.y += (Math.random() - 0.5) * MG.spread * 2; this.d.z += (Math.random() - 0.5) * MG.spread * 2;
+    const K = MGK[v.kind];
+    this.d.x += (Math.random() - 0.5) * K.spread * 2; this.d.y += (Math.random() - 0.5) * K.spread * 2; this.d.z += (Math.random() - 0.5) * K.spread * 2;
     this.d.normalize();
     if (auth) this.lastShot = { gun: 'mg', dx: this.d.x, dy: this.d.y, dz: this.d.z, hullYaw: v.yaw, aimYaw: v.aimYaw, aimPitch: v.aimPitch, launcherYaw: v.rocketYaw };
     const hit = c.physics.rayHit(m.x, m.y, m.z, this.d.x, this.d.y, this.d.z, MG.range, GROUP_WORLD | GROUP_ENEMY, this.hit, v.rigidBody as never);
@@ -127,16 +135,16 @@ export class MountedWeapons {
     const e = this.b.set(m.x + this.d.x * dist, m.y + this.d.y * dist, m.z + this.d.z * dist);
     this.stats.mg++;
     if (this.stats.mg % 2 === 0) c.fx.tracer(m.x, m.y, m.z, e.x, e.y, e.z, 520);
-    c.fx.muzzle(m.x, m.y, m.z, this.d.x, this.d.y, this.d.z, 1.5);
-    c.audio.play(v.kind === 'tank' ? 'chaingun' : 'dushka', 'weapons', 1, 0.97 + Math.random() * 0.06, m.x, m.y, m.z);
+    c.fx.muzzle(m.x, m.y, m.z, this.d.x, this.d.y, this.d.z, K.flash);
+    c.audio.play(K.sound, 'weapons', 1, 0.97 + Math.random() * 0.06, m.x, m.y, m.z);
     v.dushka.recoil = 1;
-    c.feel.addShake(0.05);
+    c.feel.addShake(v.kind === 'pickup' ? 0.08 : 0.05);
     if (auth) this.outbox.push([v.id, 'mg', r2(m.x), r2(m.y), r2(m.z), r2(e.x), r2(e.y), r2(e.z), 0]);
     if (!hit) return;
     const t = c.hits.get(this.hit.handle);
     if (t) {
       if (!t.target.alive) return;
-      const r = t.target.damage(MG.damage, t.part, 'bullet', this.d.x, this.d.y, this.d.z, true);
+      const r = t.target.damage(K.damage, t.part, 'bullet', this.d.x, this.d.y, this.d.z, true);
       c.fx.impact(e.x, e.y, e.z, this.hit.nx, this.hit.ny, this.hit.nz, r.surface, false);
       this.stats.hits++;
       if (r.killed) c.onKill(t.target, r.crit, 'bullet');

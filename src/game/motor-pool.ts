@@ -167,7 +167,7 @@ export class MotorPool {
         const dist = hit >= 0 ? hit : 400;
         this.aimPt.set(m.x + d.x * dist, m.y + d.y * dist, m.z + d.z * dist);
         if (inp.isDown('fire')) this.weapons.trigger(v, 'mg', this.aimPt);
-        if (inp.isDown('ads')) this.weapons.trigger(v, v.kind === 'tank' ? 'cannon' : 'rocket', this.aimPt);
+        if (inp.isDown('ads') && v.kind !== 'pickup') this.weapons.trigger(v, v.kind === 'tank' ? 'cannon' : 'rocket', this.aimPt);
       }
     }
     // a solo player in the gunner's seat: nobody drives

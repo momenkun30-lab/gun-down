@@ -82,9 +82,13 @@ export class TouchControls {
   driving = false;
   /** Online vehicles: 'drive' adds the seat / camera buttons, 'gunner' is the turret layout. */
   vehicleMode: 'drive' | 'gunner' | null = null;
-  setDriving(on: boolean, mode: 'drive' | 'gunner' | null = null): void {
+  /** Vehicle / gun layouts. `rockets`: the mount has rockets or a cannon; `seat`: a seat to swap to. */
+  private rockets = true;
+  private seatBtn = true;
+  setDriving(on: boolean, mode: 'drive' | 'gunner' | null = null, rockets = true, seat = true): void {
     const m = on ? mode : null;
-    if (this.driving === on && this.vehicleMode === m) return;
+    if (this.driving === on && this.vehicleMode === m && this.rockets === rockets && this.seatBtn === seat) return;
+    this.rockets = rockets; this.seatBtn = seat;
     this.releaseAll();
     this.driving = on;
     this.vehicleMode = m;
@@ -113,8 +117,8 @@ export class TouchControls {
   relayout(): void {
     const w = window.innerWidth, h = window.innerHeight;
     const s = this.settings.value;
-    this.layout = this.vehicleMode === 'gunner' ? layoutGunner(w, h, this.insets(), s.buttonScale)
-      : this.driving ? layoutDrive(w, h, this.insets(), s.buttonScale, this.vehicleMode === 'drive')
+    this.layout = this.vehicleMode === 'gunner' ? layoutGunner(w, h, this.insets(), s.buttonScale, this.rockets, this.seatBtn)
+      : this.driving ? layoutDrive(w, h, this.insets(), s.buttonScale, this.vehicleMode === 'drive', this.rockets)
       : layoutTouch(w, h, this.insets(), s.buttonScale);
     // the player's own layout (combat controls only; vehicles keep theirs)
     const custom = !this.driving && !this.vehicleMode ? hudLayout() : {};

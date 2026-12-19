@@ -117,10 +117,10 @@ export class Player {
     this.body.setNextKinematicTranslation({ x, y: y + STAND_CENTER, z });
   }
   /** Steps out of the vehicle at (x, z) on the ground. */
-  unride(x: number, z: number, yaw?: number): void {
+  unride(x: number, z: number, yaw?: number, y = 0.05): void {
     this.riding = false;
     this.standCol.setEnabled(true);
-    this.teleport(x, 0.05, z, yaw);
+    this.teleport(x, y, z, yaw);
   }
 
   teleport(x: number, y: number, z: number, yaw?: number): void {

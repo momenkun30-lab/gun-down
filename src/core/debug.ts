@@ -219,6 +219,11 @@ export function installDebug(ctx: DebugContext, uiRoot: HTMLElement): void {
     get armor() { return ctx.game.armor; },
     get armory() { return ctx.game.armory; },
     get map() { return ctx.game.map; },
+    /** Fixed M2 Browning positions (list / to / state / aimAt) and the sound counters. */
+    get m2() { return ctx.game.m2; },
+    get sounds() { return ctx.game.sounds; },
+    get weaponSounds() { return ctx.game.weaponSounds; },
+    get gates() { return ctx.game.gates; },
     /** Soundtrack state and volume. */
     music() { return ctx.game.music(); },
     setMusic(v: number, muted = false) { return ctx.game.setMusic(v, muted); },

@@ -13,14 +13,15 @@ import type { Physics } from '../world/physics';
 import { GROUP_ENEMY, GROUP_WORLD, groups, queryGroups } from '../world/physics';
 import type { AudioMixer, LoopHandle } from '../audio/audio';
 import { glbVisual, type GlbVisual } from '../enemies/glb-visual';
+import { buildM2 } from './m2';
 
-export type VehicleKind = 'truck' | 'tank';
+export type VehicleKind = 'truck' | 'tank' | 'pickup';
 export type Seat = 'driver' | 'passenger';
 export type CamMode = 'chase' | 'cockpit' | 'gunner' | 'aim';
 type V3 = [number, number, number];
 
 interface Spec {
-  model: 'toyota' | 'pzh';
+  model: 'toyota' | 'pzh' | 'hilux';
   scale: number;
   half: V3; offZ: number;                 // collider half extents and its centre along Z
   maxFwd: number; maxRev: number; accel: number; brake: number; coast: number;
@@ -44,7 +45,21 @@ export const SPECS: Record<VehicleKind, Spec> = {
     driver: [0.62, 1.95, 1.35], gunner: [0, 4.55, -5.4], mount: [0, 2.0 * 0.85, -3.2 * 0.85],
     yawLimit: Math.PI, pitchMin: -8 * DEG, pitchMax: 25 * DEG,
   },
+  // 2022 Toyota Hilux: a fast, unarmed pickup, so it carries an M2 Browning on a pintle in the bed
+  pickup: {
+    model: 'hilux', scale: 1, half: [1.0, 0.95, 2.62], offZ: 0,
+    maxFwd: 23, maxRev: 7, accel: 9.5, brake: 21, coast: 2.4, wheelbase: 3.08, maxLock: 34 * DEG, skid: 0,
+    driver: [0.4, 1.5, 0.3], gunner: [0, 2.55, -2.05], mount: [0, 0.98, -1.15],
+    yawLimit: Math.PI, pitchMin: -12 * DEG, pitchMax: 55 * DEG,
+  },
 };
+
+/** Each vehicle type's own engine note, and its start-up. */
+const ENGINE = {
+  truck: { loop: 'engine', start: 'ignite_diesel', startTime: 1.5 },
+  tank: { loop: 'tank_engine', start: 'ignite_tank', startTime: 2.3 },
+  pickup: { loop: 'engine_petrol', start: 'ignite_petrol', startTime: 1.15 },
+} as const;
 
 export interface VehicleState { x: number; z: number; yaw: number; speed: number; steer: number }
 
@@ -74,12 +89,19 @@ export class DriveVehicle {
   private barrel: THREE.Object3D | null = null;
   /** Dushka: yaw ring → pitch cradle → gun (muzzle marker at the flash hider). */
   readonly dushka = { yaw: new THREE.Group(), pitch: new THREE.Group(), muzzle: new THREE.Object3D(), recoil: 0 };
+  /** Pickup: the M2 (kicks back on each shot). */
+  private m2Gun: THREE.Object3D | null = null;
+  private wheelR = 0.43;
+  /** Engine start-up left (s): no drive until it has caught. */
+  starting = 0;
   readonly rocketPods: THREE.Object3D[] = [];
   readonly cannonMuzzle = new THREE.Object3D();
   private spin = 0;
   private steerVis = 0;
   private pitchS = 0; private pitchV = 0; private rollS = 0; private bounce = 0; private lastSpeed = 0;
   private engine: LoopHandle | null = null;
+  private tracks: LoopHandle | null = null;
+  private cranking = false;
   private bumpCd = 0;
   private launcherYaw = 0;
   private barrelRest = new THREE.Vector3();
@@ -98,12 +120,12 @@ export class DriveVehicle {
     this.vis = glbVisual(S.model, S.scale, 'base', shadows, 0.12);
     if (this.vis) {
       this.object.add(this.vis.root);
-      if (kind === 'truck') this.rigTruck(this.vis); else this.rigTank(this.vis);
+      if (kind === 'truck') this.rigTruck(this.vis); else if (kind === 'pickup') this.rigPickup(this.vis, shadows); else this.rigTank(this.vis);
     } else {
       const m = new THREE.Mesh(new THREE.BoxGeometry(S.half[0] * 2, S.half[1] * 2, S.half[2] * 2), new THREE.MeshStandardMaterial({ color: 0x3d4a33, roughness: 0.8 }));
       m.position.set(0, S.half[1] + 0.2, S.offZ); this.object.add(m);
     }
-    this.object.name = kind === 'truck' ? 'vehicle_toyota' : 'vehicle_tank';
+    this.object.name = kind === 'truck' ? 'vehicle_toyota' : kind === 'pickup' ? 'vehicle_hilux' : 'vehicle_tank';
     this.body = world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(x, 0, z));
     this.col = world.createCollider(R.ColliderDesc.cuboid(S.half[0], S.half[1], S.half[2]).setTranslation(0, S.half[1] + 0.25, S.offZ).setCollisionGroups(groups(GROUP_WORLD)).setFriction(0.5), this.body);
     phys.worldColliders.set(this.col.handle, { data: null, mat: 'metal', collider: this.col });
@@ -166,6 +188,38 @@ export class DriveVehicle {
     (this.turret ?? v.root).add(this.dushka.muzzle);
   }
 
+  private rigPickup(v: GlbVisual, shadows: boolean): void {
+    this.bodyNode = null;   // one body mesh: the suspension moves the whole group instead
+    const names: [string, string | null][] = [['wheel_fl', 'steer_FL'], ['wheel_fr', 'steer_FR'], ['wheel_rl', null], ['wheel_rr', null]];
+    for (const [n, k] of names) {
+      const w = v.part(n);
+      if (!w) continue;
+      if (k) {
+        const knuckle = new THREE.Group(); knuckle.name = k;
+        knuckle.position.copy(w.position);
+        w.parent!.add(knuckle);
+        knuckle.add(w);
+        w.position.set(0, 0, 0);
+        this.knuckles.push(knuckle);
+      }
+      this.wheels.push(w);
+    }
+    this.wheelR = 0.38;
+    // M2 Browning on a pintle in the bed: the Dushka slot drives it (aim, recoil, muzzle)
+    const D = this.dushka;
+    const rig = buildM2(shadows, false, 0.8);
+    rig.root.position.set(this.spec.mount[0], this.spec.mount[1], this.spec.mount[2]);
+    v.root.add(rig.root);
+    D.yaw = rig.yaw; D.pitch = rig.pitch;
+    D.muzzle.position.copy(rig.muzzle.position);
+    rig.muzzle.parent!.add(D.muzzle);
+    this.m2Gun = rig.gun;
+    const sw = (this.steeringWheel = buildSteeringWheel());
+    sw.position.set(this.spec.driver[0], 1.12, 0.78);
+    sw.rotation.x = -0.6;
+    v.root.add(sw);
+  }
+
   get state(): VehicleState { return { x: this.x, z: this.z, yaw: this.yaw, speed: this.speed, steer: this.steer }; }
   get forwardX(): number { return Math.sin(this.yaw); }
   get forwardZ(): number { return Math.cos(this.yaw); }
@@ -198,6 +252,7 @@ export class DriveVehicle {
   /** Physics step at the wheel: throttle in [-1, 1] (negative = brake, then reverse), steer in [-1, 1] (+ = right). */
   drive(dt: number, throttle: number, steerIn: number): void {
     const S = this.spec;
+    if (this.starting > 0) throttle = 0;   // still cranking
     if (throttle > 0.05) {
       if (this.speed < -0.3) this.speed = Math.min(0, this.speed + S.brake * dt);
       else this.speed = Math.min(S.maxFwd, this.speed + S.accel * throttle * (1 - this.speed / (S.maxFwd * 1.15)) * dt);
@@ -303,9 +358,12 @@ export class DriveVehicle {
     if (this.bodyNode) {
       this.bodyNode.rotation.set(this.pitchS, 0, this.rollS);
       this.bodyNode.position.y = this.bounce;
+    } else if (this.kind === 'pickup' && this.vis) {
+      this.vis.root.rotation.set(this.pitchS * 0.6, 0, this.rollS * 0.8);
+      this.vis.root.position.y = this.bounce * 0.7;
     }
     // wheels: spin about the axle with road speed (radius 0.43 m); fronts steer on their knuckles
-    this.spin += (this.speed * dt) / 0.43;
+    this.spin += (this.speed * dt) / this.wheelR;
     for (const w of this.wheels) w.rotation.x = this.spin;
     this.steerVis += (this.steer - this.steerVis) * Math.min(1, dt * 14 || 1);
     for (const k of this.knuckles) k.rotation.y = -this.steerVis;
@@ -313,7 +371,11 @@ export class DriveVehicle {
     // mounted weapons follow the gunner's aim
     const D = this.dushka;
     D.recoil = Math.max(0, D.recoil - dt * 9);
-    if (this.kind === 'truck') {
+    if (this.kind === 'pickup') {
+      D.yaw.rotation.y = this.aimYaw;
+      D.pitch.rotation.x = -this.aimPitch;
+      if (this.m2Gun) this.m2Gun.position.z = -D.recoil * 0.07;
+    } else if (this.kind === 'truck') {
       D.yaw.rotation.y = this.aimYaw;
       D.pitch.rotation.x = -this.aimPitch;
       D.pitch.children[0].position.z = -D.recoil * 0.06;
@@ -326,10 +388,29 @@ export class DriveVehicle {
       if (this.barrel) { this.barrel.rotation.x = -this.aimPitch; this.barrel.position.set(this.barrelRest.x, this.barrelRest.y, this.barrelRest.z - D.recoil * 0.3); }
     }
     // engine: idle rumble, revs with speed (tracks clatter on the tank)
+    // engine: each type its own note; getting in starts it (starter, then it catches), and only
+    // then does the vehicle move
+    const E = ENGINE[this.kind];
     const occupied = this.driver !== null;
-    if (occupied && !this.engine) this.engine = this.audio.loop(this.kind === 'tank' ? 'tank_tracks' : 'engine', 'world', 0.55);
-    if (!occupied && this.engine && Math.abs(this.speed) < 0.2) { this.engine.stop(); this.engine = null; }
+    if (occupied && !this.engine && !this.cranking) {
+      this.cranking = true;
+      this.starting = E.startTime;
+      this.audio.play(E.start, 'world', 0.9, 1, this.x, 1, this.z);
+    }
+    if (this.cranking && dt > 0) {
+      this.starting = Math.max(0, this.starting - dt);
+      if (this.starting <= 0 || !occupied) {
+        this.cranking = false;
+        if (occupied) {
+          this.engine = this.audio.loop(E.loop, 'world', this.kind === 'tank' ? 0.6 : 0.55);
+          if (this.kind === 'tank') this.tracks = this.audio.loop('tank_tracks', 'world', 0.0);
+        }
+      }
+    }
+    if (!occupied && this.engine && Math.abs(this.speed) < 0.2) { this.engine.stop(); this.engine = null; this.tracks?.stop(); this.tracks = null; }
     if (this.engine) { this.engine.setPos(this.x, 1, this.z); this.engine.setRate(0.75 + Math.abs(this.speed) / S.maxFwd * 1.1); }
+    // tracks only clatter when the tank rolls
+    if (this.tracks) { this.tracks.setPos(this.x, 0.5, this.z); this.tracks.setVolume(Math.min(0.55, Math.abs(this.speed) / S.maxFwd * 0.9)); this.tracks.setRate(0.7 + Math.abs(this.speed) / S.maxFwd * 0.8); }
   }
 
   /** Launcher yaw as built (vehicle space): rockets leave along it. */
@@ -396,6 +477,8 @@ export class DriveVehicle {
       bodyPitch: r2(this.pitchS), bodyRoll: r2(this.rollS), steeringWheel: this.steeringWheel ? r2(this.steeringWheel.children[0].rotation.z) : null,
       aimYaw: r2(this.aimYaw), aimPitch: r2(this.aimPitch), launcherYaw: r2(this.launcherYaw),
       hullYaw: r2(this.yaw),
+      starting: r2(this.starting), engineOn: !!this.engine,
+      wheelNode: this.wheels[0] ? r2(this.wheels[0].rotation.x) : null,
       // the nodes as drawn: turret / barrel (tank), Dushka ring / cradle and launcher (technical)
       nodes: {
         turretY: this.turret ? r2(this.turret.rotation.y) : null, barrelX: this.barrel ? r2(this.barrel.rotation.x) : null,

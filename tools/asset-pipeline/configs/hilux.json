@@ -1,0 +1,7 @@
+{"src": "/mnt/user-data/uploads/2022_toyota_hilux.glb", "rotate": [["y", 180]], "size": 5.33, "tris": 20000, "texSize": 1024,
+ "parts": [
+  {"name": "wheel_fl", "cyl": ["x", 0.381, 1.676, 0.4, 0.6, 1.0], "pivot": [0.788, 0.381, 1.676]},
+  {"name": "wheel_fr", "cyl": ["x", 0.381, 1.676, 0.4, -1.0, -0.6], "pivot": [-0.788, 0.381, 1.676]},
+  {"name": "wheel_rl", "cyl": ["x", 0.381, -1.408, 0.4, 0.6, 1.0], "pivot": [0.788, 0.381, -1.408]},
+  {"name": "wheel_rr", "cyl": ["x", 0.381, -1.408, 0.4, -1.0, -0.6], "pivot": [-0.788, 0.381, -1.408]}],
+ "out": "out/hilux.glb", "name": "hilux"}

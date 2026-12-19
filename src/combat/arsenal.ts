@@ -251,8 +251,7 @@ export class Arsenal {
     const pl = this.ctx.player;
     for (let i = 1; i < 6; i++) this.ctx.fx.smokePuff(pl.x + this.dir.x * -i * 0.7, pl.y + this.ctx.player.eye - 0.1, pl.z + this.dir.z * -i * 0.7, 0.7);
     this.ctx.fx.pulse(m.x, m.y, m.z, 16, 0.1);
-    this.ctx.audio.play('missile', 'weapons', 1, 0.85);
-    this.ctx.audio.play('rocket_whistle', 'weapons', 0.8, 1.1);
+    this.ctx.audio.play('rpg_launch', 'weapons', 1, 0.97 + Math.random() * 0.06);
     this.vm.kick(0.16, 0.12);
     this.ctx.feel.addShake(0.4);
     this.ctx.feel.vibrate(70, 0.9);

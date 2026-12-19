@@ -14,12 +14,14 @@ import f15Glb from '../assets/models/f15.glb';
 import pzhGlb from '../assets/models/pzh.glb';
 import toyotaGlb from '../assets/models/toyota.glb';
 import crateGlb from '../assets/models/crate.glb';
+import m2Glb from '../assets/models/m2.glb';
+import hiluxGlb from '../assets/models/hilux.glb';
 
-export type ModelKey = 'soldier' | 'hands' | 'ak47' | 'shotgun' | 'grenade' | 'explosion' | 'ah64' | 'f15' | 'pzh' | 'toyota' | 'crate';
+export type ModelKey = 'soldier' | 'hands' | 'ak47' | 'shotgun' | 'grenade' | 'explosion' | 'ah64' | 'f15' | 'pzh' | 'toyota' | 'crate' | 'm2' | 'hilux';
 
 const DATA: Record<ModelKey, Uint8Array> = {
   soldier: soldierGlb, hands: handsGlb, ak47: ak47Glb, shotgun: shotgunGlb, grenade: grenadeGlb, explosion: explosionGlb,
-  ah64: ah64Glb, f15: f15Glb, pzh: pzhGlb, toyota: toyotaGlb, crate: crateGlb,
+  ah64: ah64Glb, f15: f15Glb, pzh: pzhGlb, toyota: toyotaGlb, crate: crateGlb, m2: m2Glb, hilux: hiluxGlb,
 };
 const ready = new Map<ModelKey, GLTF>();
 const pending = new Map<ModelKey, Promise<GLTF | null>>();

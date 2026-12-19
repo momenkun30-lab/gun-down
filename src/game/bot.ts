@@ -102,7 +102,7 @@ export class BotTeammate {
     const miss = Math.random() > HIT_CHANCE;
     const ex = e.x + (miss ? (Math.random() - 0.5) * 2.4 : 0), ey = e.y + 1.1 + (miss ? Math.random() * 0.8 : 0), ez = e.z + (miss ? (Math.random() - 0.5) * 2.4 : 0);
     this.ctx.fx.tracer(this.m.x, this.m.y, this.m.z, ex, ey, ez);
-    this.ctx.audio.play('carbine', 'world', 0.55, 1.04, this.m.x, this.m.y, this.m.z);
+    this.ctx.audio.play('bot_rifle', 'world', 0.55, 1, this.m.x, this.m.y, this.m.z);
     this.shots++;
     if (miss) return;
     const l = Math.hypot(e.x - s.x, e.z - s.z) || 1;

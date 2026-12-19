@@ -1209,6 +1209,129 @@ try {
   await ar.ctx.close().catch(() => {});
 } catch (e) { fail('onlineArmor', String(e).slice(0, 300)); log('armour error', String(e)); }
 
+
+// -------------------------------------------------------------- phase 1: M2 Browning, the Hilux, engines, sounds
+log('## M2 Browning, Hilux pickup, engine start-up, weapon sounds');
+try {
+  const mp = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');
+  const P = mp.page;
+  await P.click('#menu [data-act="online"]');
+  await P.waitForTimeout(500);
+  await P.click('#online [data-act="practice"]');
+  await until(P, () => window.__gd.online.state().practice ? 1 : null, null, 30000, 300);
+  await P.evaluate(() => window.__gd.god(true));
+  await P.waitForTimeout(2000);
+
+  // ---- every weapon has its own sound
+  const table = await P.evaluate(() => window.__gd.weaponSounds());
+  const vals = Object.values(table);
+  log('weapon sounds', JSON.stringify(table));
+  new Set(vals).size === vals.length ? pass('weaponSounds', `${vals.length} weapons, ${vals.length} different sounds: ${Object.entries(table).map(([k, v]) => `${k} = ${v}`).join(', ')}`) : fail('weaponSounds', JSON.stringify(table));
+
+  // ---- the Hilux: an unarmed pickup, so it carries an M2; wheels spin and steer; engine starts first
+  const veh = (await P.evaluate(() => window.__gd.pool.state())).vehicles;
+  const pk = veh[2];
+  const rig0 = await P.evaluate(() => window.__gd.pool.rig(2));
+  log('pickup', JSON.stringify({ pk, rig0 }));
+  pk?.kind === 'pickup' && rig0.wheels.length === 4 && rig0.knuckles.length === 2 && rig0.nodes.dushkaY !== undefined ? pass('pickupM2', `Hilux on the map at (${pk.x.toFixed(0)}, ${pk.z.toFixed(0)}): 4 wheels (2 steering knuckles), M2 Browning on a pintle in the bed`) : fail('pickupM2', JSON.stringify({ pk, rig0 }));
+  await P.evaluate(() => window.__gd.pool.to(2));
+  await P.waitForTimeout(400);
+  let inPk = null;
+  for (let i = 0; i < 4 && !inPk; i++) { await P.evaluate(() => window.__gd.press('interact', 300)); inPk = await until(P, () => { const m = window.__gd.pool.state().mine; return m && m.i === 2 ? m : null; }, null, 3000, 150); }
+  // throttle at once: it must not move until the engine has caught
+  await P.evaluate(() => window.__gd.hold('gas', true));
+  const early = await P.evaluate(() => ({ rig: window.__gd.pool.rig(2), v: window.__gd.pool.state().vehicles[2], snd: window.__gd.sounds() }));
+  await P.waitForTimeout(400);
+  const cranking = await P.evaluate(() => ({ rig: window.__gd.pool.rig(2), v: window.__gd.pool.state().vehicles[2] }));
+  const moving = await until(P, () => { const v = window.__gd.pool.state().vehicles[2]; return Math.abs(v.speed) > 3 ? v : null; }, null, 15000, 200);
+  await P.evaluate(() => window.__gd.hold('steerL', true));
+  await P.waitForTimeout(900);
+  const steering = await P.evaluate(() => window.__gd.pool.rig(2));
+  await P.evaluate(() => { window.__gd.release('steerL'); window.__gd.release('gas'); });
+  await P.screenshot({ path: `${OUT}/hilux-drive.png` });
+  const snd1 = await P.evaluate(() => window.__gd.sounds());
+  log('pickup engine', JSON.stringify({ early: early.rig.starting, crank: cranking.rig.starting, crankSpeed: cranking.v.speed, moving: moving?.speed, steer: steering.knuckleY, spin: [rig0.wheelSpin, steering.wheelSpin], engineOn: steering.engineOn, ignite: snd1.ignite_petrol }));
+  inPk && (early.rig.starting > 0 || cranking.rig.starting > 0) && Math.abs(cranking.v.speed) < 0.05 && moving && steering.engineOn && (snd1.ignite_petrol ?? 0) > 0
+    ? pass('engineStart', `getting in starts the engine (starter, ${Math.max(early.rig.starting, cranking.rig.starting).toFixed(1)} s): no movement while it cranks, then it drives (${moving.speed.toFixed(1)} m/s) on the Hilux's own petrol note`)
+    : fail('engineStart', JSON.stringify({ inPk, early: early.rig.starting, crank: cranking.v.speed, moving, engineOn: steering.engineOn, snd: snd1.ignite_petrol }));
+  Math.abs(steering.knuckleY[0]) > 0.15 && steering.wheelSpin !== rig0.wheelSpin
+    ? pass('wheels', `front wheels steer on their knuckles (${(steering.knuckleY[0] * 57.3).toFixed(0)}°) and all wheels roll with the speed`) : fail('wheels', JSON.stringify({ steering, rig0 }));
+  // stop, then the M2 in the bed: the driver alone works it; a real finger drag turns it
+  await P.evaluate(() => window.__gd.hold('brake', true)); await P.waitForTimeout(1500); await P.evaluate(() => window.__gd.release('brake'));
+  const a0 = await P.evaluate(() => window.__gd.pool.rig(2));
+  await drag(P, 300, 220, 180, 190);
+  await P.waitForTimeout(400);
+  const a1 = await P.evaluate(() => window.__gd.pool.rig(2));
+  const m0 = (await P.evaluate(() => window.__gd.armor.shots())).mounted.mg;
+  await P.evaluate(() => window.__gd.hold('fire', true));
+  await until(P, n => window.__gd.armor.shots().mounted.mg > n + 3 ? 1 : null, m0, 8000, 100);
+  await P.evaluate(() => window.__gd.release('fire'));
+  const pkShot = (await P.evaluate(() => window.__gd.armor.shots())).last;
+  const snd2 = await P.evaluate(() => window.__gd.sounds());
+  await P.screenshot({ path: `${OUT}/hilux-m2.png` });
+  const pkErr = pkShot ? offAim(pkShot, pkShot.hullYaw + pkShot.aimYaw, pkShot.aimPitch) : 9;
+  log('pickup m2', JSON.stringify({ a0: [a0.aimYaw, a0.hullYaw], a1: [a1.aimYaw, a1.hullYaw, a1.nodes.dushkaY], pkShot, pkErr, m2: snd2.m2, dushka: snd2.dushka }));
+  Math.abs(a1.aimYaw - a0.aimYaw) > 0.15 && Math.abs(a1.hullYaw - a0.hullYaw) < 0.003 && Math.abs(a1.nodes.dushkaY - a1.aimYaw) < 0.02 && pkShot?.gun === 'mg' && pkErr < 0.05 && (snd2.m2 ?? 0) > 0 && !(snd2.dushka > 0)
+    ? pass('pickupM2Fire', `finger drag turned the Hilux's M2 ${((a1.aimYaw - a0.aimYaw) * 57.3).toFixed(0)}° (hull still); it fires along the gun (${(pkErr * 57.3).toFixed(1)}° off) with the M2's own report (${snd2.m2} shots, no Dushka sound)`)
+    : fail('pickupM2Fire', JSON.stringify({ a0: a0.aimYaw, a1: a1.aimYaw, hull: [a0.hullYaw, a1.hullYaw], node: a1.nodes.dushkaY, pkShot, pkErr, snd: [snd2.m2, snd2.dushka] }));
+  await P.evaluate(() => window.__gd.press('interact', 300));
+  await P.waitForTimeout(800);
+
+  // ---- fixed M2 positions: gates, strong points, perimeter towers
+  const list = await P.evaluate(() => window.__gd.m2.list());
+  const by = g => list.filter(e => e.group === g);
+  log('m2 positions', JSON.stringify({ n: list.length, kestrel: by('kestrel').map(e => e.id), nile: by('nile').map(e => e.id), towers: by('expanse').length }));
+  by('kestrel').length >= 7 && by('nile').length >= 4 && by('expanse').length >= 36 && list.every(e => e.active)
+    ? pass('m2Positions', `${list.length} M2 positions: KESTREL ${by('kestrel').length} (${by('kestrel').map(e => e.id.replace('m2_', '')).join(', ')}), NILE ${by('nile').length} gates, ${by('expanse').length} perimeter watchtowers`)
+    : fail('m2Positions', JSON.stringify({ n: list.length, k: by('kestrel').length, n2: by('nile').length, t: by('expanse').length }));
+  // man the KESTREL east-gate M2, drag to aim, fire at an enemy technical
+  const gate = list.find(e => e.id === 'm2_gate_e') ?? by('kestrel')[0];
+  await P.evaluate(i => window.__gd.m2.to(i), gate.i);
+  await P.waitForTimeout(500);
+  await P.evaluate(() => window.__gd.press('interact', 300));
+  const manned = await until(P, i => window.__gd.m2.state().mine === i ? window.__gd.m2.state() : null, gate.i, 4000, 150);
+  const g0 = await P.evaluate(() => window.__gd.m2.state());
+  await drag(P, 330, 230, 210, 205);
+  await P.waitForTimeout(400);
+  const g1 = await P.evaluate(() => window.__gd.m2.state());
+  // a target 35 m out of the gate, seen through the gap
+  const gw = await P.evaluate(() => window.__gd.gates?.() ?? null);
+  const gp = gw?.find(g => g.id === 'gate_e') ?? { x: 58, z: 0, fx: -1, fz: 0 };
+  const tgt = await P.evaluate(([x, z]) => window.__gd.armor.spawnAt('truck', x, z, true), [gp.x - gp.fx * 35, gp.z - gp.fz * 35]);
+  await P.waitForTimeout(500);
+  await P.evaluate(id => window.__gd.m2.aimAt(id), tgt);
+  await P.waitForTimeout(300);
+  await P.evaluate(() => window.__gd.hold('fire', true));
+  await until(P, () => window.__gd.m2.state().stats.hits >= 5 ? 1 : null, null, 10000, 150);
+  await P.evaluate(() => window.__gd.release('fire'));
+  const g2 = await P.evaluate(() => window.__gd.m2.state());
+  await P.screenshot({ path: `${OUT}/m2-gate.png` });
+  const gErr = g2.last ? offAim(g2.last, g2.last.yaw, g2.last.pitch) : 9;
+  log('gate m2', JSON.stringify({ manned, g0, g1, g2, gErr }));
+  manned && g0.touch === 'gunner' && Math.abs(g1.aimYaw - g0.aimYaw) > 0.15 && Math.abs(g1.nodeYaw - g1.aimYaw) < 0.02 && g2.stats.hits >= 5 && gErr < 0.03
+    ? pass('m2Gate', `manned the M2 at KESTREL's east gate: finger drag turned it ${((g1.aimYaw - g0.aimYaw) * 57.3).toFixed(0)}°, ${g2.stats.shots} rounds, ${g2.stats.hits} hits on a technical 35 m out of the gate (${(gErr * 57.3).toFixed(1)}° off the aim)`)
+    : fail('m2Gate', JSON.stringify({ manned, g0, g1, g2, gErr }));
+  await P.evaluate(() => window.__gd.press('interact', 300));
+  const off1 = await until(P, () => !window.__gd.m2.state().riding ? window.__gd.m2.state() : null, null, 3000, 150);
+  // a perimeter watchtower: up from its foot, down again
+  const tw = by('expanse')[0];
+  await P.evaluate(i => window.__gd.m2.to(i), tw.i);
+  await P.waitForTimeout(500);
+  await P.evaluate(() => window.__gd.press('interact', 300));
+  const up = await until(P, i => window.__gd.m2.state().mine === i ? window.__gd.m2.state() : null, tw.i, 4000, 150);
+  await P.waitForTimeout(600);
+  await P.screenshot({ path: `${OUT}/m2-tower.png` });
+  await P.evaluate(() => window.__gd.press('interact', 300));
+  const down = await until(P, () => !window.__gd.m2.state().riding ? window.__gd.m2.state() : null, null, 3000, 150);
+  log('tower m2', JSON.stringify({ tw, up, down, off1 }));
+  off1 && up && up.playerY > tw.y - 0.5 && down && down.playerY < 1
+    ? pass('m2Tower', `perimeter watchtower ${tw.id.replace('m2_wt_', '')}: climbed from its foot to the M2 on the roof (${up.playerY.toFixed(1)} m up) and back down`) : fail('m2Tower', JSON.stringify({ off1, up, down, tw }));
+
+  log('phase 1 page errors', mp.errors.length, mp.errors.slice(0, 4).join(' | '));
+  mp.errors.length === 0 ? pass('phase1Errors') : fail('phase1Errors', mp.errors[0]);
+  await mp.ctx.close().catch(() => {});
+} catch (e) { fail('phase1', String(e).slice(0, 300)); log('phase 1 error', String(e)); }
+
 await browser.close();
 server.close();
 finished = true;
