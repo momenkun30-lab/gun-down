@@ -210,7 +210,7 @@ export class AirWing {
       if (a.grounded && a.pitch <= 0.02) a.vy = 0; else a.vy = f.y * a.speed + (a.speed < J.takeoff && !a.grounded ? -6 : 0);
     }
     // move, with a crash check along the way
-    const wasUp = !a.grounded;
+    const wasUp = a.y > S.gear + 0.01;
     const len = Math.hypot(a.vx, a.vy, a.vz) * dt;
     if (len > 0.001) {
       let hit = this.ctx.physics.rayDistance(a.x, a.y + 1.2, a.z, a.vx * dt / len, a.vy * dt / len, a.vz * dt / len, len + 2.5, undefined, GROUP_WORLD);
