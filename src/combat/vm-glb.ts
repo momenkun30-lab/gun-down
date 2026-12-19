@@ -131,7 +131,7 @@ export function skinShotgun(root: THREE.Object3D): boolean {
 }
 
 /** M249 (p2_m249b): grip on the carbine rig's grip, carry-handle rail on the ADS line. */
-export const LMG_FIT: Fit = { scale: 1, offset: [0.007, -0.012, -0.189] };
+export const LMG_FIT: Fit = { scale: 0.85, offset: [0.007, -0.015, -0.162] };   // 0.88 m like the AK: the M249's bulky receiver sits close to the eye
 export function skinLmg(root: THREE.Object3D): boolean {
   if (off()) return false;
   const glb = cloneModel('p2_m249b');
@@ -141,13 +141,13 @@ export function skinLmg(root: THREE.Object3D): boolean {
   const body = part(glb, 'body');
   if (!body) return false;
   hide(root, ['weapon_mesh', 'magazine_mesh', 'bolt_mesh', 'reticle']);
-  body.position.set(...LMG_FIT.offset); body.name = 'glb_body';
+  body.position.set(...LMG_FIT.offset); body.scale.multiplyScalar(LMG_FIT.scale); body.name = 'glb_body';
   weapon.add(body);
-  setMarker(root, 'muzzle', [0, 0.12, -0.71]);
-  setMarker(root, 'sight', [0, 0.19, -0.12]);
+  setMarker(root, 'muzzle', [0, 0.095, -0.6]);
+  setMarker(root, 'sight', [0, 0.15, -0.15]);
   root.userData.adsDist = 0.3;
-  setMarker(root, 'ejection', [0.05, 0.1, -0.05]);
-  armL.position.set(-0.035, -0.01, -0.4);   // under the handguard, in front of the belt box
+  setMarker(root, 'ejection', [0.045, 0.085, -0.05]);
+  armL.position.set(-0.035, -0.03, -0.36);   // under the handguard, in front of the belt box
   root.userData.clipTune = { grip: [0.03, -0.1, 0.22], charge: [0.07, 0.11, 0.2] } satisfies ClipTune;
   root.userData.glb = 'm249';
   return true;

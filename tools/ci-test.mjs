@@ -1447,6 +1447,8 @@ try {
   await P.waitForTimeout(300);
   await P.evaluate(() => window.__gd.press('interact', 300));
   const lmg = await until(P, () => { const w = window.__gd.outposts.weapon(); return w.current === 'lmg' && w.state === 'ready' ? w : null; }, null, 10000, 200);
+  await P.waitForTimeout(800);
+  await P.screenshot({ path: `${OUT}/m249-hip.png` });
   const m0 = (await P.evaluate(() => window.__gd.sounds())).m249 ?? 0;
   await P.evaluate(() => window.__gd.hold('fire', true));
   await P.waitForTimeout(1200);
@@ -1496,7 +1498,7 @@ try {
     ['p2-helipads', -300, 6, -10, -330, 1, -45],
     ['p2-area51', 400, 40, 140, 470, 5, 240],
     ['p2-airbase', -700, 20, 60, -745, 5, 0],
-    ['p2-village', -700, 25, -700, -745, 2, -745],
+    ['p2-village', -690, 35, -690, -745, 0, -745],
     ['p2-towers', 700, 14, 820, 850, 8, 850],
   ];
   const drawn = {};
@@ -1507,7 +1509,7 @@ try {
     await P.screenshot({ path: `${OUT}/${name}.png` });
   }
   await P.evaluate(() => window.__gd.outposts.land());
-  log('p2 draw calls', JSON.stringify(drawn));
+  log('p2 draw calls', JSON.stringify(drawn), 'ground probes', JSON.stringify(await P.evaluate(() => [[-700, -700], [-745, -745], [-745, 0], [470, 240], [-190, -48]].map(([x, z]) => [x, z, window.__gd.outposts.probe(x, z)]))));
   Math.max(...Object.values(drawn)) < 700 ? pass('p2DrawCalls', Object.entries(drawn).map(([k, v]) => `${k} ${v}`).join(', ')) : fail('p2DrawCalls', JSON.stringify(drawn));
 
   log('phase 2 page errors', wp.errors.length, wp.errors.slice(0, 4).join(' | '));

@@ -1574,10 +1574,13 @@ async function boot(): Promise<void> {
           /** A fixed camera for screenshots: the player hangs at (x, y, z) looking at (tx, ty, tz); land() ends it. */
           hover: (x: number, y: number, z: number, tx: number, ty: number, tz: number) => {
             player.teleport(x, 0.05, z, Math.atan2(-(tx - x), -(tz - z)));
+            player.frozen = true;
             camOverride = { p: new THREE.Vector3(x, y, z), t: new THREE.Vector3(tx, ty, tz) };
             return true;
           },
-          land: () => { camOverride = null; return true; },
+          land: () => { camOverride = null; player.frozen = false; return true; },
+          /** What a downward ray finds at (x, z): the ground's height and the collider's id. */
+          probe: (x: number, z: number) => { const d = physics.rayDistance(x, 80, z, 0, -1, 0, 90, undefined, GROUP_WORLD); return { top: d < 0 ? null : +(80 - d).toFixed(2) }; },
           weapon: () => ({ current: arsenal.current, state: arsenal.state, lmg: arsenal.lmgUnlocked, ammo: { ...arsenal.ammo[arsenal.current] }, glb: (vm as unknown as { slots: Map<string, { root: THREE.Object3D }> }).slots.get(arsenal.current)?.root.userData.glb ?? null }),
           /** Every warehouse vehicle: kind, class, where it is parked, its rig. */
           vehicles: () => motorPool.vehicles.map((v, i) => ({ i, kind: v.kind, cls: v.cls, x: +v.x.toFixed(1), z: +v.z.toFixed(1), wheels: (v.rigState() as { wheels: string[] }).wheels.length, knuckles: (v.rigState() as { knuckles: string[] }).knuckles.length, turret: (v.rigState() as { nodes: { parts: { turret: boolean } } }).nodes.parts.turret, glb: !!v.object.getObjectByName('body') })),

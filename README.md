@@ -198,3 +198,17 @@ Debug (`?debug=1&autostart=0`): `__gd.mission()`, `wave(n)`, `director()`, `heat
   rockets, shells, missiles and the bazooka. Enemy blasts still spare their own side.
 - **ULTRA** graphics tier (settings): 4096 shadow map (2048 on phones), PCF soft shadows, 1600 m
   view distance, denser particles, drifting dust sheets and sun shafts, maximum texture filtering.
+
+### Phase 2 (online map): warehouses, vehicles, districts
+
+- **Four warehouses** west of KESTREL, each behind a steel roller door you shoot or blow open:
+  vehicles (police Hilux, Hilux 2016, Land Cruiser 79 and 200, Novator, Spartan), tanks
+  (Challenger 2, ARX 8x8, Bogdana 155), weapons (M249 SAW, RPG-7) and supply (full ammo, armour,
+  health; the Antelope missile truck).
+- Every vehicle drives with spinning, steering wheels (tanks on tracks), its own engine note and a
+  start-up; unarmed ones carry an M2 Browning. Enemy armour now also drives the Challenger 2, the ARX,
+  the Land Cruiser 79 and the Hilux 2016.
+- Districts: the industrial airbase outpost (west), Area 51 in its red-rock canyon (south-east) and
+  the old hangar village (north-west), 20 F-15s parked on the aprons, two Z-10 helicopters on pads,
+  the supplied watchtower on all 39 perimeter positions and the M63-mounted M2 at every gate.
+- The phase 2 models are parsed when the big map first opens (the solo campaign does not load them).

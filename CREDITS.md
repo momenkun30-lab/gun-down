@@ -126,3 +126,40 @@ four files is a run.
 - STUN: stun.l.google.com, stun.cloudflare.com.
 - The big base, the Dushka, rocket pods, steering wheel and haze are built in code (no new assets,
   nothing generated on Customuse or Higgsfield).
+
+## Phase 2 — warehouses, vehicles, districts (supplied by SD Genesis, 2026-12-19)
+
+Every file below was converted by `tools/asset-pipeline` (decimated, oriented to +Z forward, wheels /
+turret / barrel split as moving parts, textures baked into vertex colours except the detailed ones
+such as liveries) and ships as `src/assets/models/p2_*.glb`. Licences are as the Sketchfab exports
+state them; the **CC-BY-NC** ones (Novator, Spartan, Antelope) are **non-commercial only** and must be
+replaced or licensed before a paid release, and "Sketchfab Standard" ones need the purchase on the
+SD Genesis account.
+
+| Model | File supplied | Author / licence | Used for |
+|---|---|---|---|
+| Ukrainian Novator | `ukrainian_novator-2.glb` | 42manako, CC-BY-NC 4.0 | Armoured car with an M2 on the roof (vehicles warehouse) |
+| Toyota Hilux, Algerian police | `toyota_hilux__algerian_police.glb` | Belmihoub, CC-BY 4.0 | Police pickup with an M2 in the bed (391k → 13k triangles, livery kept as a texture) |
+| Toyota Antelope (AA missile truck) | `toyota_antelope.glb` | OUTPISTON, CC-BY-NC-SA 4.0 | Missile truck: M2 on the cab, missile pods (supply warehouse) |
+| NPU Streit Spartan | `npu_streit_group_spartan.glb` | 42manako, CC-BY-NC 4.0 | Armoured car; its own remote weapon station is the M2 |
+| ARX "Pounder" 8x8 | `arx_pounder.glb` | snafuj, CC-BY 4.0 | Wheeled tank (8 wheels, 4 steering); also an enemy tank |
+| 2S22 Bogdana | `2s22_bogdana_spg.glb` | 42manako, CC-BY 4.0 | 155 mm self-propelled gun (traverse ±40°) |
+| Challenger 2 | `challenger_ii.glb` | buh, CC-BY 4.0 | Tracked tank; also an enemy tank |
+| Toyota Hilux 2016 | `Toyota_Hilux_2016.bussidmod` | BUSSID mod (MAH Channel, base by wzz) | Pickup with an M2; also an enemy technical. Read from the BUSSID file by `tools/asset-pipeline/bussid` (NRBF + ETC1 decoder) |
+| Toyota Land Cruiser 79 | `Toyota_Land_Cruiser_J79.bussidmod` | BUSSID mod | Pickup with an M2; also an enemy technical |
+| Toyota Land Cruiser 200 | `28Toyota_Land_Cruiser_Cvt_By_EAP.bussidvehicle` | BUSSID mod (EAP) | SUV with an M2 through the roof |
+| ODZ-10 attack helicopter | `odz-10ag_attack_helicopter_10a.glb` | EXcalibur117, Sketchfab Standard | Two parked on helipads (flyable in the flight phase) |
+| Modular military airbase | `modular_military_airbase__industrial_outpost.glb` | mahnoor, CC-BY 4.0 | Industrial outpost district (west), ground plane removed |
+| Watch tower | `watch_tower.glb` | _SeF_, CC-BY 4.0 | The 39 perimeter watchtowers (instanced), M2 on each platform |
+| Old hangar (Free Fire) | `free_fire_old_hangar_3d_model.glb` | ROCK FF 99, Sketchfab Standard | Hangar village district (north-west), set down on flat ground |
+| Military style building | `military_style_building_with_animations.glb` | TampaJoey, CC-BY 4.0 | The four warehouses (2x, shutter replaced by a breakable door) |
+| Area 51 map | `sponge_area_51_neighbor_map_fixed.glb` | Spongebobloversketchfab, CC-BY 4.0 | Area 51 district with its red rocks (south-east) |
+| RPG-7 | `rpg_7.glb` | Ranger_08, CC-BY 4.0 | The bazooka in first person and on the weapons table |
+| M249 light machine gun | `m249_lightmachinegun.glb` | NotNathanModel, CC-BY 4.0 | The M249 SAW (new weapon, weapons warehouse) |
+| M249 "DIY builds" | `m249__diy_builds_2.glb` | Nortenko Dmytro, CC-BY 4.0 | On display in the weapons warehouse |
+| LMG (PKM-style), animated | `lmg_animated.glb` | DJMaesen, CC-BY 4.0 | On display in the weapons warehouse (arms removed) |
+| M63 mount with M2HB | `m63_ground_mount_paired_with_an_m2hb_browning.glb` | FamousUnityHubSoldier, Sketchfab Standard | The M2 at every base gate (standing gunner) |
+| F-15EX (already in the game) | `f-15ex_eagle_ii…glb` | — | 20 parked on the two aprons (instanced) |
+
+Not used: `m2_browning.glb` (a second M2, CC-BY-NC; `m2-browning.glb` is the one in the game).
+Nothing was generated on Customuse or Higgsfield.
