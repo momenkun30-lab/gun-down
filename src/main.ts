@@ -604,9 +604,10 @@ async function boot(): Promise<void> {
     if (!battle.active || !battle.cfg) return undefined;
     const ar = getLang() === 'ar', st = battle.status(), m = battle.cfg.mode;
     const mode = ar ? BATTLE_NAME[m][1] : BATTLE_NAME[m][0];
-    if (m === 'ops') return { mode, label: ar ? 'المواقع المدمّرة' : 'Outposts destroyed', value: `${6 - st.outposts} / 6` };
+    const down: [string, string] = [ar ? 'قتلى العدو' : 'Enemy down', `${st.killed} / ${st.enemies}`];
+    if (m === 'ops') return { mode, rows: [[ar ? 'المواقع المدمّرة' : 'Outposts destroyed', `${6 - st.outposts} / 6`], down] };
     const ours = st.zones.filter(z => z.owner === 'ally').length;
-    return { mode, label: ar ? 'المناطق تحت سيطرتنا' : 'Zones held', value: `${ours} / 5 · ${ar ? 'قتلى العدو' : 'enemy down'} ${st.killed}` };
+    return { mode, rows: [[ar ? 'المناطق' : 'Zones held', `${ours} / 5`], down] };
   };
   /** Results screen (victory or defeat); the co-op host tells the partner. */
   const endMission = (victory: boolean) => {

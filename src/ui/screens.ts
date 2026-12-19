@@ -574,7 +574,7 @@ export { UPGRADES };
 export interface RunStats {
   victory: boolean; wave: number; kills: number; air: number; shots: number; hits: number; crits: number; bestTier: number; time: number; score: number;
   /** Battles on the large map: the mode's name and its own result line (in place of the wave count). */
-  battle?: { mode: string; label: string; value: string };
+  battle?: { mode: string; rows: [string, string][] };
 }
 
 export class Results {
@@ -609,7 +609,7 @@ export class Results {
       <div class="brand"><h1>GUN <b>DOWN</b></h1></div>
       <div class="res-title ${s.victory ? 'win' : 'lose'}">${s.battle ? `${s.battle.mode} · ${getLang() === 'ar' ? (s.victory ? 'نصر' : 'هزيمة') : (s.victory ? 'VICTORY' : 'DEFEAT')}` : t(s.victory ? 'res.victory' : 'res.defeat')}</div>
       <div class="res-grid">
-        ${s.battle ? `<div class="rrow"><span>${s.battle.label}</span><b>${s.battle.value}</b></div>` : row('res.wave', `${s.wave} / 10`)}${row('res.kills', String(s.kills))}${row('res.air', String(s.air))}
+        ${s.battle ? s.battle.rows.map(([k, v]) => `<div class="rrow"><span>${k}</span><b>${v}</b></div>`).join('') : row('res.wave', `${s.wave} / 10`)}${row('res.kills', String(s.kills))}${row('res.air', String(s.air))}
         ${row('res.accuracy', pct(s.hits, s.shots))}${row('res.crit', pct(s.crits, s.hits))}
         ${row('res.heat', `<span style="color:${tier.color}">${getLang() === 'ar' ? tier.ar : tier.name} ×${tier.mul}</span>`)}
         ${row('res.time', `${mm}:${String(ss).padStart(2, '0')}`)}${row('res.score', s.score.toLocaleString('en-US'))}
