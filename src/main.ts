@@ -65,6 +65,9 @@ import { ChatPanel, LobbyScreen, OnlineScreen, onlineError } from './ui/online-u
 import { buildExpanse, openKestrelGates, openNileGates, EXPANSE_HALF, TOWER_FLOOR, type Expanse } from './world/expanse';
 import { Outposts } from './world/outposts';
 import { MotorPool } from './game/motor-pool';
+import { Battle } from './game/battle';
+import { decodeConfig, defaultConfig, encodeConfig, type BattleConfig, type BattleMode } from './game/battle-config';
+import { BattleSetup } from './ui/battle-setup';
 import { BotTeammate } from './game/bot';
 import { HudEditor } from './ui/hud-editor';
 import { Music } from './audio/music';
@@ -83,6 +86,9 @@ const layout = layoutJson as unknown as WorldLayout;
 const layout2 = base2Json as unknown as WorldLayout;
 /** Practice ground start: on the road east of KESTREL, looking back west at the truck (75,-14) and the tank (79,16). */
 const PRACTICE_SPAWN = { x: 98, y: 0.05, z: 1, yaw: Math.PI / 2 };
+/** Battles: the yard between the four warehouses, facing east toward the enemy. */
+const BATTLE_SPAWN = { x: -214, y: 0.05, z: 0, yaw: -Math.PI / 2 };
+const BATTLE_NAME = { ops: ['MILITARY OPERATIONS', 'عمليات عسكرية'], capture: ['CAPTURE', 'الاستيلاء'], war: ['FULL WAR', 'حرب شاملة'] } as const;
 const params = new URLSearchParams(location.search);
 // Hosted pages only pass a plain #name: #debug (overlay + __gd) and #bench (benchmark) work there too.
 const HASH = location.hash.replace('#', '');
@@ -236,6 +242,15 @@ async function boot(): Promise<void> {
       touch.releaseAll();
       if (document.pointerLockElement) document.exitPointerLock();
       feel.vibrate(300, 1);
+      // battles: back at the base after 4 s while lives remain
+      if (battle.active && mode !== 'menu') {
+        if (battle.playerDied()) {
+          respawnAt = 4;
+          stageHud.showBanner(getLang() === 'ar' ? 'سقطت!' : 'YOU WENT DOWN', getLang() === 'ar' ? 'العودة للقاعدة بعد ٤ ثوانٍ' : 'Back at the base in 4 s', battle.mode === 'war' ? '' : (getLang() === 'ar' ? `الأرواح الباقية: ${battle.playerLives}` : `Lives left: ${battle.playerLives}`), 3.5, true);
+        } else if (mode === 'client') hud.setDead(true, enemies.kills);
+        else setTimeout(() => { if (health.dead) endMission(false); }, 1400);
+        return;
+      }
       // solo: mission failed (results after a beat); test range: the old death screen
       if (mode === 'menu' || !director.enabled) hud.setDead(true, enemies.kills);
       else setTimeout(() => { if (health.dead) endMission(false); }, 1400);
@@ -354,6 +369,24 @@ async function boot(): Promise<void> {
   };
   director.enabled = false;
   const stageHud = new StageHud(hud.el);
+  // battle box: objective, zones, clock, forces (battles on the large map)
+  const battleHud = document.createElement('div');
+  battleHud.id = 'battle-hud'; battleHud.className = 'hidden';
+  hud.el.appendChild(battleHud);
+  let battleHudT = 0, battleHudHtml = '';
+  const battleHudUpdate = () => {
+    const st = battle.status(), ar = getLang() === 'ar';
+    const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+    const focus = st.objective.match(/ZONE ([A-E])/)?.[1] ?? '';
+    const zones = st.zones.length ? `<div class="bh-zones" dir="ltr">${st.zones.map(z => `<i class="bh-z ${z.owner}${z.id === focus ? ' focus' : ''}">${z.id}</i>`).join('')}</div>` : '';
+    const parts = [
+      `<span class="a">${ar ? 'جنودنا' : 'Allies'} ${st.allies}${st.allyPool > 0 ? ` +${st.allyPool}` : ''}</span>`,
+      `<span class="e">${ar ? 'قتلى العدو' : 'Enemy down'} ${st.killed}/${st.enemies}</span>`,
+      st.mode === 'war' ? `<span class="t" dir="ltr">${mmss(st.timeLeft)}</span>` : `<span>${ar ? 'الأرواح' : 'Lives'} ${Math.max(0, st.lives)}</span>`,
+    ];
+    const html = `<div class="bh-obj">${ar ? st.objectiveAr : st.objective}</div>${zones}<div class="bh-line">${parts.join('')}</div>`;
+    if (html !== battleHudHtml) { battleHudHtml = html; battleHud.innerHTML = html; }
+  };
   const menu = new MainMenu(uiRoot);
   const coopScreen = new CoopScreen(uiRoot);
   const cards = new Cards(uiRoot);
@@ -488,20 +521,27 @@ async function boot(): Promise<void> {
     enemies.puppets = m === 'client';
     skirmish.enabled = false;
     director.reset();
+    battle.stop();
+    // a battle on the large map (set up before the start; the guest gets it in the start message)
+    const bat = battleCfg && battleCfg.map === 'large' ? battleCfg : null;
+    if (bat) practice = false;
     // the practice ground is free roam on the online map: no enemy waves
     const calm = m === 'solo' && practice;
-    director.enabled = m !== 'client' && !calm;
-    if (m !== 'client' && !calm) director.begin(1);
-    if (m === 'host') coop?.sendStart(diff);
-    health.onDown = coop ? () => !coop!.partner.dead && !coop!.partner.downed && coop!.link.open : null;
+    director.enabled = m !== 'client' && !calm && !bat;
+    if (m !== 'client' && !calm && !bat) director.begin(1);
+    if (m === 'host') coop?.sendStart(diff, bat ? encodeConfig(bat) : null);
+    // battles: a death means a respawn at the base, not a downed state
+    health.onDown = coop && !bat ? () => !coop!.partner.dead && !coop!.partner.downed && coop!.link.open : null;
+    playerMedic = false; respawnAt = 0;
     menu.close(); coopScreen.close(); results.close(); cards.close(); lobby.close(); onlineScreen.close();
     if (m === 'solo') { online = practice; if (coop) { coop.dispose(); coop = null; } }
+    if (bat) online = true;
     applyOnline(online);
     showGameChat(!!coop);
     motorPool.weapons.mirrored = !!coop;
     music.setDuck(0.45);
     bot.enabled = m === 'solo' && botWanted;
-    const sp = calm ? PRACTICE_SPAWN : { x: layout.playerSpawn.pos.x, y: layout.playerSpawn.pos.y, z: layout.playerSpawn.pos.z, yaw: layout.playerSpawn.yaw };
+    const sp = calm ? PRACTICE_SPAWN : bat ? BATTLE_SPAWN : { x: layout.playerSpawn.pos.x, y: layout.playerSpawn.pos.y, z: layout.playerSpawn.pos.z, yaw: layout.playerSpawn.yaw };
     if (bot.enabled) bot.spawn(sp.x, sp.y, sp.z + (calm ? 3 : 0), sp.yaw); else bot.hide();
     if (calm) motorPool.home();
     if (online) {
@@ -514,7 +554,47 @@ async function boot(): Promise<void> {
     // practice: straight onto the big map, standing in front of the combat vehicle and the tank
     if (calm) player.teleport(sp.x, sp.y, sp.z, sp.yaw);
     // the guest starts two metres to the side of the host, not inside them
-    if (m === 'client') player.teleport(layout.playerSpawn.pos.x + 2.2, layout.playerSpawn.pos.y, layout.playerSpawn.pos.z, layout.playerSpawn.yaw);
+    if (m === 'client') player.teleport(sp.x + 2.2, sp.y, sp.z, sp.yaw);
+    else if (bat) player.teleport(sp.x, sp.y, sp.z, sp.yaw);
+    battleHud.classList.toggle('hidden', !bat);
+    if (bat) {
+      stageHud.showBanner(getLang() === 'ar' ? BATTLE_NAME[bat.mode][1] : BATTLE_NAME[bat.mode][0], getLang() === 'ar' ? 'الأبواب مفتوحة · المركبات جاهزة' : 'Warehouses open · vehicles ready', '', 3.2);
+      // the warehouses' models (and their vehicles) first: the AI crews take those vehicles
+      void outposts.load().then(() => {
+        if (mode !== m || battleCfg !== bat || ended) return;
+        for (const w of outposts.warehouses) if (!w.broken) w.setNet(0, true);
+        battle.start(bat, m === 'client');
+        applyRole(bat, m === 'client' ? 'p2' : 'p1');
+      });
+    }
+  };
+  /** The player's own role from the setup screen. */
+  const applyRole = (c: BattleConfig, who: 'p1' | 'p2') => {
+    const me = c.squad.find(s => s.who === who);
+    if (!me) return;
+    if (me.role === 'gunner') { arsenal.unlockLmg(); vm.refreshGlbSlots(); }
+    if (me.role === 'rpg') { arsenal.unlockBazooka(); vm.refreshGlbSlots(); }
+    playerMedic = me.role === 'medic';
+    if (me.role === 'driver' && me.vehicle) {
+      // straight to the driver's door of that vehicle
+      let best: (typeof motorPool.vehicles)[number] | null = null, bd = Infinity;
+      for (const v of motorPool.vehicles) { if (v.kind !== me.vehicle || motorPool.ai.has(v.id)) continue; const d = Math.hypot(v.x - player.x, v.z - player.z); if (d < bd) { bd = d; best = v; } }
+      if (best) { const e = best.exitPoint('driver'); player.teleport(e.x, 0.05, e.z, player.yaw); }
+    }
+  };
+  /** Medic: health comes back slowly. Respawn: seconds left (0 = none pending). */
+  let playerMedic = false;
+  let respawnAt = 0;
+  const respawn = () => {
+    respawnAt = 0;
+    if (!battle.active || mode === 'menu' || ended) return;
+    health.reset();
+    player.frozen = false;
+    hud.setDead(false);
+    arsenal.addAmmo(); arsenal.addAmmo();
+    const off = mode === 'client' ? 2.5 : -2.5;
+    player.teleport(BATTLE_SPAWN.x, BATTLE_SPAWN.y, BATTLE_SPAWN.z + off + (Math.random() - 0.5) * 3, BATTLE_SPAWN.yaw);
+    audio.play('revive', 'ui', 0.8);
   };
 
   /** Results screen (victory or defeat); the co-op host tells the partner. */
@@ -542,6 +622,7 @@ async function boot(): Promise<void> {
     if (tellPartner && mode === 'host') coop?.sendMenu();
     mode = 'menu';
     director.enabled = false; director.reset();
+    battle.stop(); battleCfg = null; battleHud.classList.add('hidden'); respawnAt = 0;
     enemies.clear(); proj.clear(); pickups.clear(); fx.clear();
     emps.reset();
     if (player.riding) player.unride(layout.playerSpawn.pos.x, layout.playerSpawn.pos.z);
@@ -570,7 +651,24 @@ async function boot(): Promise<void> {
 
   // ---- menu
   menu.show(settings.value.difficulty, settings.value.fpsCap);
-  menu.onSolo = () => { practice = false; requestImmersive(touchMode); audio.unlock(); startMission('solo'); };
+  // Solo (and the co-op host): the battle setup first (small base = the campaign)
+  const battleSetup = new BattleSetup(uiRoot);
+  let setupFrom: 'menu' | 'coop' | 'lobby' = 'menu';
+  const openSetup = (from: 'menu' | 'coop' | 'lobby') => {
+    setupFrom = from;
+    menu.close(); coopScreen.close(); lobby.close();
+    battleSetup.open(from !== 'menu');
+  };
+  battleSetup.onBack = () => { battleSetup.close(); if (setupFrom === 'menu') menu.open(); else if (setupFrom === 'coop') coopScreen.open(); else lobby.open(true, ''); };
+  battleSetup.onStart = c => {
+    battleSetup.close();
+    battleCfg = c.map === 'large' ? c : null;
+    requestImmersive(touchMode); audio.unlock();
+    if (setupFrom === 'menu') { practice = false; startMission('solo'); }
+    else if (coop?.isHost && coop.link.open) startMission('host');
+    else { battleCfg = null; menu.open(); }
+  };
+  menu.onSolo = () => { practice = false; audio.unlock(); openSetup('menu'); };
   menu.onCoop = () => { audio.unlock(); menu.close(); coopScreen.choose(); coopScreen.open(); };
   // Solo: optional AI teammate (remembered on this device)
   let botWanted = (() => { try { return localStorage.getItem('gd.bot') === '1'; } catch { return false; } })();
@@ -583,7 +681,7 @@ async function boot(): Promise<void> {
 
   // ---- co-op connection screen
   const coopHooks = {
-    onStart: (d: 'easy' | 'medium' | 'hard') => { requestImmersive(touchMode); startMission('client', d); },
+    onStart: (d: 'easy' | 'medium' | 'hard', b: string | null) => { requestImmersive(touchMode); battleSetup.close(); battleCfg = decodeConfig(b); startMission('client', d); },
     onWave: (n: number, phase: 'start' | 'cleared', crate: [number, number] | null) => {
       const w = WAVES[n - 1];
       director.wave = n;
@@ -669,7 +767,7 @@ async function boot(): Promise<void> {
     coopScreen.onScan = () => { void scanInto(s => s.startsWith('GD1H.')).then(offer).catch(() => {}); };
     coopScreen.onPaste = c => { if (isLinkCode(c)) void offer(c); };
   };
-  coopScreen.onStart = () => { if (coop?.isHost) startMission('host'); };
+  coopScreen.onStart = () => { if (coop?.isHost) openSetup('coop'); };
 
   // ---------------------------------------------------------------- online: rooms over the internet, lobby, chat
   const onlineScreen = new OnlineScreen(uiRoot);
@@ -755,7 +853,7 @@ async function boot(): Promise<void> {
   let practiceTimer = 0;
   onlineScreen.onPractice = () => {
     room?.close(); room = null;
-    practice = true;
+    practice = true; battleCfg = null;
     onlineScreen.close();
     requestImmersive(touchMode); audio.unlock();
     startMission('solo');
@@ -776,7 +874,7 @@ async function boot(): Promise<void> {
       .then(s => { v.classList.add('hidden'); joinRoom(s); })
       .catch(() => { v.classList.add('hidden'); onlineScreen.setStatus(t('coop.cameraDenied'), true); });
   };
-  lobby.onStart = () => { if (coop?.isHost && coop.link.open) startMission('host'); };
+  lobby.onStart = () => { if (coop?.isHost && coop.link.open) openSetup('lobby'); };
   lobby.onLeave = () => {
     if (coop) { coop.dispose(); coop = null; }
     room?.close(); room = null; link = null; online = false;
@@ -807,6 +905,18 @@ async function boot(): Promise<void> {
   armory.onNetHit = amount => coop?.link.send('doorhit', Math.round(amount * 10) / 10);
   // phase 2: the warehouses, districts, parked jets and helicopters (models parsed on first use)
   const outposts = new Outposts(ctx);
+  // phase 3: battle modes on the large map (allies, zones, enemy outposts, air support)
+  const battle = new Battle(ctx, enemies, motorPool);
+  /** The battle chosen on the setup screen (null: the campaign / practice). */
+  let battleCfg: BattleConfig | null = null;
+  {
+    const prevDeath = enemies.onDeath;
+    enemies.onDeath = e => { prevDeath(e); battle.enemyDied(e); };
+  }
+  battle.onMessage = (en, ar, danger) => stageHud.showBanner(getLang() === 'ar' ? ar : en, '', '', 2.6, !!danger);
+  battle.onEnd = victory => { if (mode === 'solo' || mode === 'host') setTimeout(() => endMission(victory), 1800); };
+  battle.onNet = (type, a) => { if (!coop) return; if (type === 'al') coop.link.sendSnap(type, a); else coop.link.send(type, a); };
+  battle.allies.onKill = () => { /* ally kills count toward the battle (enemyDied), not the player's score */ };
   /** Debug screenshots: a fixed camera (tests of far-away views). */
   let camOverride: { p: THREE.Vector3; t: THREE.Vector3 } | null = null;
   scene.add(outposts.root);
@@ -1024,6 +1134,10 @@ async function boot(): Promise<void> {
       case 'whh': { const w = outposts.warehouses[Number(a[0])]; if (coop?.isHost && w && !w.broken) w.hurt(Number(a[1]) || 0); break; }
       case 'whd': { const w = outposts.warehouses[Number(a[0])]; if (!coop?.isHost && w) w.setNet(Number(a[1]), !!a[2]); break; }
       case 'emp': { const [i, y, p, m] = a as number[]; emps.remote(i, y, p, !!m); break; }
+      case 'bt': battle.applyNet(a[0] as unknown[]); break;
+      case 'al': if (battle.active && battle.puppet) battle.allies.applySnapshot(a[0] as number[][]); break;
+      case 'bts': { const [x, z, dx, dz] = a[0] as number[]; if (battle.active && battle.puppet) battle.strike(x, z, dx, dz); break; }
+      case 'bth': { const [i, d] = a[0] as number[]; if (coop?.isHost) battle.netHitBuilding(i, d); break; }
       case 'vfire': { const e = (a[0] as FireEvent).slice() as FireEvent; e[0] = vId(e[0]); if (e[0] >= 0) motorPool.remoteFire(e); break; }
     }
   };
@@ -1103,7 +1217,7 @@ async function boot(): Promise<void> {
     if (!touchMode && !DEBUG) kbm.requestLock();
     canvas.focus();
   };
-  const restart = () => { if (director.enabled && (mode === 'solo' || mode === 'host')) startMission(mode); else resetGame(); };
+  const restart = () => { if ((director.enabled || battle.active) && (mode === 'solo' || mode === 'host')) startMission(mode); else resetGame(); };
 
   // language: Arabic / English, switchable from the start and pause screens and in settings
   const switchLang = (l: 'ar' | 'en') => { if (l !== getLang()) setLang(l); };
@@ -1270,6 +1384,13 @@ async function boot(): Promise<void> {
         }
         emps.tick(dt, !!emps.mine && input.isDown('fire') && !health.dead && !health.downed && !pausedOverlayOnly, camera.position.x, camera.position.z);
         if (started && !ended && onlineOn && mode !== 'client') armorSquad.update(dt);
+        if (started && !ended && battle.active) {
+          battle.update(dt);
+          if (respawnAt > 0) { respawnAt -= dt; if (respawnAt <= 0) respawn(); }
+          if (playerMedic && !health.dead && health.health < 100) health.heal(2.5 * dt, 0);
+          battleHudT -= dt;
+          if (battleHudT <= 0) { battleHudT = 0.25; battleHudUpdate(); }
+        }
         armory.update(dt);
         outposts.update(dt);
         // parked vehicles far from the camera are not drawn (each is several draw calls)
@@ -1316,6 +1437,7 @@ async function boot(): Promise<void> {
         touch.setInteract(drive.canEnter(player.x, player.z) || motorPool.canEnter(player.x, player.z) || (!player.riding && armory.canTake(player.x, player.z) && !bazookaFull()) || (!player.riding && !!outposts.pickupAt(player.x, player.z)) || (!player.riding && !!emps.nearest(player.x, player.y, player.z)));
         vehicleHud();
         enemies.render(frameDt);
+        battle.render(frameDt);
         bot.render(frameDt);
         fx.setViewport(renderer.domElement.height, camera.fov);
         fx.update(frameDt);
@@ -1389,6 +1511,34 @@ async function boot(): Promise<void> {
         director, heat, upgrades, cards, results, menu, coopScreen, stageHud, pickups,
         startMission: (m: 'solo' | 'host' | 'client') => startMission(m), toMenu: () => toMenu(), endMission: (v: boolean) => endMission(v),
         mode: () => mode, upgradeIds: UPGRADES.map(u => u.id), coop: () => coop, beginCoop: (l: Link) => beginCoop(l), Link, mods, env, loop,
+        /** Phase 3 battle modes. */
+        battle: {
+          start: (m: BattleMode, over: Partial<BattleConfig> = {}) => { battleCfg = { ...defaultConfig('large', m, !!coop, getLang() === 'ar'), ...over }; practice = false; startMission(coop?.isHost ? 'host' : 'solo'); },
+          active: () => battle.active,
+          status: () => battle.status(),
+          crews: () => battle.crewState(),
+          zones: () => battle.zoneSpots,
+          outposts: () => battle.outpostSpots,
+          buildings: () => battle.buildingsLeft,
+          allies: () => battle.allies.list.filter(a => a.alive).map(a => ({ role: a.role, x: Math.round(a.x), z: Math.round(a.z), riding: a.riding, kills: a.kills })),
+          puppets: () => battle.allies.puppetCount,
+          capture: (id: string) => battle.debugCapture(id),
+          blowAll: () => battle.debugBlowAll(),
+          strike: () => battle.debugStrike(),
+          lives: () => battle.playerLives,
+          respawnIn: () => respawnAt,
+          medic: () => playerMedic,
+          setup: () => ({ open: battleSetup.isOpen, map: battleSetup.cfg.map, mode: battleSetup.cfg.mode, squad: battleSetup.cfg.squad.length }),
+          time: (s: number) => { battle.time = s; },
+          enemiesOnField: () => enemies.enemies.filter(e => e.alive && !e.air).length,
+          config: (m: BattleMode) => defaultConfig('large', m, true, getLang() === 'ar'),
+          /** A real explosion on outpost i's bunker (explosives bring buildings down). */
+          boomAt: (i: number) => { const o = battle.outpostSpots[i]; if (o) ctx.explode(o[0], 1.5, o[1], 6, 420, true, 1.5); },
+          die: () => { const g = health.god; health.god = false; health.damage(9999, player.x + 5, player.z); health.damage(9999, player.x + 5, player.z); health.god = g; },
+          player: () => ({ x: Math.round(player.x), z: Math.round(player.z), dead: health.dead, hp: Math.round(health.health), riding: !!motorPool.mine, weapon: arsenal.current, lmg: arsenal.lmgUnlocked }),
+          hud: () => { const el = document.getElementById('battle-hud'); return el && !el.classList.contains('hidden') ? el.textContent : null; },
+          state: () => battle.state,
+        },
         /** Debug / tests: jump the battle to a base (player to its spawn). */
         toBase: (b: 1 | 2) => {
           if (player.riding) player.unride(player.x, player.z);
@@ -1430,7 +1580,8 @@ async function boot(): Promise<void> {
         online: {
           host: () => { menu.onOnline(); return onlineScreen.onCreate(); },
           join: (code: string) => { menu.onOnline(); onlineScreen.showJoin(code); joinRoom(code); },
-          start: () => lobby.onStart(),
+          /** Tests: start straight away (the campaign, or a battle config) without the setup screen. */
+          start: (cfg?: BattleConfig) => { if (coop?.isHost && coop.link.open) { battleCfg = cfg ?? null; startMission('host'); } },
           chat: (text: string) => chatSend(text),
           probe: async () => Promise.all(relaySpecs().map(sp => probeRelay(sp.name))),
           relays: () => room?.relays ?? [],

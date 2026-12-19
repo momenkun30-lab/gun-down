@@ -225,6 +225,8 @@ export function installDebug(ctx: DebugContext, uiRoot: HTMLElement): void {
     get sounds() { return ctx.game.sounds; },
     get weaponSounds() { return ctx.game.weaponSounds; },
     get outposts() { return ctx.game.outposts; },
+    /** Phase 3 battle modes (start / status / crews / zones / outposts / allies / capture / blowAll / strike ...). */
+    get battle() { return ctx.game.battle; },
     get gates() { return ctx.game.gates; },
     /** Soundtrack state and volume. */
     music() { return ctx.game.music(); },

@@ -38,6 +38,8 @@ export class MotorPool {
   cam: Exclude<CamMode, 'gunner'> = 'chase';
   net: PoolNet | null = null;
   private remoteDrive = new Map<number, VehicleState>();
+  /** AI crews (battle modes): the driver's throttle / steering and the gunner's target, per vehicle id. */
+  readonly ai = new Map<number, { throttle: number; steer: number; aim: THREE.Vector3 | null; heavy: boolean }>();
   private aimPt = new THREE.Vector3();
   private mv = new Float32Array(2);
   private tmp = new THREE.Vector3();
@@ -70,7 +72,7 @@ export class MotorPool {
     let best: DriveVehicle | null = null, bd = ENTER_RANGE;
     for (const v of this.vehicles) {
       const d = v.distanceTo(x, z);
-      if (d < bd && (!this.taken(v, 'driver') || !this.taken(v, 'passenger'))) { bd = d; best = v; }
+      if (d < bd && !this.ai.has(v.id) && (!this.taken(v, 'driver') || !this.taken(v, 'passenger'))) { bd = d; best = v; }
     }
     return best;
   }
@@ -124,7 +126,9 @@ export class MotorPool {
 
   /** Partner's seat from the network. */
   setPartner(o: Occupancy | null): void { this.partner = o; this.sync(); }
-  remoteState(id: number, s: VehicleState): void { this.remoteDrive.set(id, s); }
+  remoteState(id: number, s: VehicleState): void { this.remoteDrive.set(id, s); if (!this.partner || this.partner.id !== id) { this.aiRemote.add(id); const v = this.byId(id); if (v) v.aiCrew = true; } }
+  /** Guest: vehicles the host's AI is driving. */
+  private aiRemote = new Set<number>();
   remoteAim(id: number, yaw: number, pitch: number): void {
     const v = this.byId(id);
     if (!v || (this.mine?.id === id && this.mine.seat === 'passenger')) return;
@@ -158,7 +162,30 @@ export class MotorPool {
       } else if (v.driver === 'remote') {
         const s = this.remoteDrive.get(v.id);
         if (s) v.applyRemote(s, dt); else v.idle(dt);
-      } else v.idle(dt);
+      } else if (this.ai.has(v.id)) {
+        // battle: an AI driver, and an AI gunner on the mount
+        const c = this.ai.get(v.id)!;
+        v.aiCrew = true;
+        v.drive(dt, c.throttle, c.steer);
+        this.net?.drive(v.id, v.state);
+        if (c.aim) {
+          const m = v.dushka.muzzle.getWorldPosition(this.tmp);
+          const dx = c.aim.x - m.x, dy = c.aim.y - m.y, dz = c.aim.z - m.z;
+          let ay = Math.atan2(dx, dz) - v.yaw; while (ay > Math.PI) ay -= Math.PI * 2; while (ay < -Math.PI) ay += Math.PI * 2;
+          const S = v.spec;
+          if (S.yawLimit < Math.PI) ay = THREE.MathUtils.clamp(ay, -S.yawLimit, S.yawLimit);
+          v.aimYaw += THREE.MathUtils.clamp(ay - v.aimYaw, -dt * 2.5, dt * 2.5);
+          v.aimPitch = THREE.MathUtils.clamp(Math.atan2(dy, Math.hypot(dx, dz)), S.pitchMin, S.pitchMax);
+          this.net?.aim(v.id, v.aimYaw, v.aimPitch);
+          if (Math.abs(ay - v.aimYaw) < 0.08) {
+            this.weapons.trigger(v, 'mg', c.aim);
+            if (c.heavy && v.cls !== 'pickup') this.weapons.trigger(v, v.cls === 'tank' ? 'cannon' : 'rocket', c.aim);
+          }
+        }
+      } else if (this.remoteDrive.has(v.id) && this.aiRemote.has(v.id)) {
+        // guest: the host's AI drives it
+        v.applyRemote(this.remoteDrive.get(v.id)!, dt);
+      } else { v.aiCrew = false; v.idle(dt); }
       if (v.passenger === 'local' || (v.driver === 'local' && v.passenger === null)) {
         this.net?.aim(v.id, v.aimYaw, v.aimPitch);
         // crosshair point: the first thing along the aim (or 400 m out)
@@ -196,7 +223,7 @@ export class MotorPool {
   /** Everybody out (restart); the network is told this player got out. */
   exitAll(): void {
     if (this.mine) this.net?.seat(null);
-    this.mine = null; this.partner = null; this.remoteDrive.clear();
+    this.mine = null; this.partner = null; this.remoteDrive.clear(); this.ai.clear(); this.aiRemote.clear();
     this.sync();
   }
 
@@ -210,7 +237,7 @@ export class MotorPool {
     this.spots.clear();
     for (const v of this.vehicles) v.dispose();
     this.vehicles.length = 0;
-    this.mine = null; this.partner = null; this.remoteDrive.clear();
+    this.mine = null; this.partner = null; this.remoteDrive.clear(); this.ai.clear(); this.aiRemote.clear();
     this.weapons.clear();
   }
 }

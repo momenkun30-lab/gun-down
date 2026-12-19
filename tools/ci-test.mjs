@@ -83,7 +83,15 @@ const offAim = (s, yaw, pitch) => Math.acos(Math.max(-1, Math.min(1, s.dx * Math
 const ONLY_NEW = process.env.GD_ONLY === 'new';
 // GD_ONLY=p2 runs only the phase 2 checks (warehouses, vehicles, districts, jets, M249 / RPG-7)
 const ONLY_P2 = process.env.GD_ONLY === 'p2';
-if (!ONLY_NEW && !ONLY_P2) {
+// GD_ONLY=p3 runs only the phase 3 checks (battle setup, Operations / Capture / Full War, co-op battle)
+const ONLY_P3 = process.env.GD_ONLY === 'p3';
+/** Play Solo now opens the battle setup; its default (the small base) is the campaign. */
+async function clickSolo(pg, opts) {
+  await pg.click('#menu [data-act="solo"]', opts);
+  await pg.waitForSelector('#battle-setup:not(.hidden) [data-act="start"]', { timeout: 15000 });
+  await pg.click('#battle-setup [data-act="start"]');
+}
+if (!ONLY_NEW && !ONLY_P2 && !ONLY_P3) {
 // -------------------------------------------------------------- desktop run
 const { page, errors } = await open({ viewport: { width: 1280, height: 720 } });
 log('## Boot');
@@ -195,7 +203,7 @@ const s3 = await open({ viewport: { width: 1280, height: 720 } }, '?debug=1&auto
 await s3.page.waitForTimeout(800);
 await s3.page.screenshot({ path: `${OUT}/s3-menu-en.png` });
 const menuShown = !(await hidden(s3.page, 'menu'));
-await s3.page.click('#menu [data-act="solo"]');
+await clickSolo(s3.page);
 const wave1 = await until(s3.page, () => { const d = window.__gd.director(); return d.wave >= 1 && window.__gd.mode() === 'solo' ? d : null; });
 log('menu shown', menuShown, 'after Play Solo', JSON.stringify(wave1));
 menuShown && wave1 ? pass('menuSolo', JSON.stringify(wave1)) : fail('menuSolo', `menu ${menuShown} director ${JSON.stringify(wave1)}`);
@@ -336,7 +344,7 @@ for (const pg of [am, s3]) await pg.ctx.close().catch(() => {});
 log('## Stage 4: imported weapons, grenade, crate');
 const s4 = await open({ viewport: { width: 1280, height: 720 } }, '?debug=1&autostart=0&tier=MEDIUM');
 const S = s4.page;
-await S.click('#menu [data-act="solo"]');
+await clickSolo(S);
 await until(S, () => window.__gd.director().wave >= 1, null, 30000);
 // director off: clearing the field must not open the upgrade cards (they pause a solo game)
 await S.evaluate(() => { window.__gd.directorOn(false); window.__gd.god(true); window.__gd.killAll(); });
@@ -601,7 +609,7 @@ log(`co-op errors host ${hostP.errors.length} client ${joinP.errors.length}`, [.
 
 } // end of the full run
 
-if (!ONLY_P2) {
+if (!ONLY_P2 && !ONLY_P3) {
 // -------------------------------------------------------------- online room over the internet, the big base, vehicles
 log('## Online: room through the public relays, link join, lobby, chat');
 const oh = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');   // host on a phone in landscape
@@ -849,7 +857,7 @@ try {
   const bp = await open({ viewport: { width: 1280, height: 720 } }, '?debug=1&autostart=0');
   await bp.page.evaluate(() => window.__gd.bot.on(true));
   await bp.page.screenshot({ path: `${OUT}/menu-three-options.png` });
-  await bp.page.click('#menu [data-act="solo"]');
+  await clickSolo(bp.page);
   await bp.page.waitForTimeout(1500);
   await bp.page.evaluate(() => { window.__gd.god(true); window.__gd.killAll(); window.__gd.teleport(0, 0.05, 6, 0); });
   await bp.page.waitForTimeout(1500);
@@ -927,7 +935,7 @@ try {
   const draft = await ph.page.evaluate(() => window.__gd.hud.draft());
   await ph.page.evaluate(() => window.__gd.hud.save());
   await ph.page.click('#settings [data-act="close"]');
-  await ph.page.click('#menu [data-act="solo"]');
+  await clickSolo(ph.page);
   await ph.page.waitForTimeout(1500);
   const after = await ph.page.evaluate(() => window.__gd.hud.buttons());
   await shot('hud-live');
@@ -937,7 +945,7 @@ try {
   await ph.page.reload({ timeout: 120000 });
   await ph.page.waitForFunction(() => !!window.__gd, null, { timeout: 120000 }).catch(() => {});
   await ph.page.waitForTimeout(1500);
-  await ph.page.click('#menu [data-act="solo"]').catch(() => {});
+  await clickSolo(ph.page).catch(() => {});
   await ph.page.waitForTimeout(1500);
   const reloaded = await ph.page.evaluate(() => window.__gd.hud.buttons());
   const f2 = reloaded.find(b => b.id === 'fire');
@@ -1361,6 +1369,7 @@ try {
 
 // -------------------------------------------------------------- phase 2: warehouses, the supplied vehicles, districts, jets, M249 / RPG-7
 await closeAll();
+if (!ONLY_P3) {
 log('## Phase 2: warehouses, vehicles, districts, jets, M249, RPG-7');
 try {
   const wp = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');
@@ -1517,6 +1526,147 @@ try {
   wp.errors.length === 0 ? pass('phase2Errors') : fail('phase2Errors', wp.errors[0]);
   await wp.ctx.close().catch(() => {});
 } catch (e) { fail('phase2', String(e).slice(0, 300)); log('phase 2 error', String(e)); }
+} // end of !ONLY_P3
+await closeAll();
+
+// ============================================================== phase 3: battle modes on the large map
+log('## Phase 3: battle setup, Military Operations, Capture, Full War');
+try {
+  const bp = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');
+  const P = bp.page;
+  const B = (f, a) => P.evaluate(f, a);
+  // ---- the setup screen, in Arabic: map → mode → forces → roles & vehicles
+  await P.click('#menu [data-act="lang"]', { timeout: 120000 });
+  await P.waitForTimeout(400);
+  await P.click('#menu [data-act="solo"]');
+  await P.waitForSelector('#battle-setup:not(.hidden)', { timeout: 15000 });
+  await P.screenshot({ path: `${OUT}/p3-setup-map-ar.png` });
+  await P.click('#battle-setup [data-map="large"]');
+  await P.click('#battle-setup [data-mode="capture"]');
+  await P.waitForTimeout(300);
+  await P.screenshot({ path: `${OUT}/p3-setup-capture-ar.png` });
+  const before = await B(() => window.__gd.battle.setup());
+  await P.click('#battle-setup [data-role="2"]');
+  await P.click('#battle-setup [data-veh="2"]');
+  await P.click('#battle-setup [data-step="enemies"][data-d="1"]');
+  const ui = await B(() => ({ text: document.querySelector('#battle-setup')?.textContent ?? '', rtl: document.body.classList.contains('rtl'), slots: document.querySelectorAll('#battle-setup .bs-slot').length, enemies: document.querySelector('#battle-setup .bs-step:nth-child(2) b')?.textContent }));
+  await P.evaluate(() => document.querySelector('#battle-setup .bs-roster')?.scrollIntoView());
+  await P.waitForTimeout(200);
+  await P.screenshot({ path: `${OUT}/p3-setup-roles-ar.png` });
+  log('setup', JSON.stringify(before), JSON.stringify({ ...ui, text: ui.text.slice(0, 160) }));
+  before.open && before.map === 'large' && before.mode === 'capture' && ui.rtl && ui.slots === 10 && ui.text.includes('توزيع الأدوار والمركبات') && ui.text.includes('القاعدة الكبيرة') && ui.enemies === '170'
+    ? pass('battleSetup', 'Arabic setup: small / large base, three modes, forces steppers, a 10-slot roles & vehicles roster')
+    : fail('battleSetup', JSON.stringify({ before, ui: { ...ui, text: ui.text.slice(0, 300) } }));
+
+  // ---- Capture: from the setup's Start
+  await P.click('#battle-setup [data-act="start"]');
+  const cap = await until(P, () => { const b = window.__gd.battle; return b.active() && b.status().zones.length === 5 && b.status().allies >= 8 ? b.status() : null; }, null, 120000, 500);
+  await B(() => window.__gd.god(true));
+  log('capture start', JSON.stringify(cap), 'zones', JSON.stringify(await B(() => window.__gd.battle.zones())), 'crews', JSON.stringify(await B(() => window.__gd.battle.crews())));
+  await P.waitForTimeout(1500);
+  await P.screenshot({ path: `${OUT}/p3-capture-start.png` });
+  const hudText = await B(() => window.__gd.battle.hud());
+  cap && cap.mode === 'capture' && cap.zones.every(z => z.owner === 'enemy') && hudText && hudText.includes('المنطقة')
+    ? pass('captureStart', `5 enemy zones, ${cap.allies} squad mates, objective “${cap.objectiveAr}”, battle HUD up`) : fail('captureStart', JSON.stringify({ cap, hudText }));
+  // AI drivers: the crews board their vehicles and drive off toward the objective
+  const crews0 = await B(() => window.__gd.battle.crews());
+  const moved = await until(P, c0 => { const cs = window.__gd.battle.crews(); const m = cs.filter((c, i) => c0[i] && Math.hypot(c.x - c0[i].x, c.z - c0[i].z) > 40); return m.length ? cs : null; }, crews0, 120000, 1000);
+  log('crews', JSON.stringify(moved ?? await B(() => window.__gd.battle.crews())));
+  await P.screenshot({ path: `${OUT}/p3-capture-crews.png` });
+  crews0.length >= 2 && moved ? pass('aiDrivers', moved.map(c => `${c.kind} ${c.state} (${c.x}, ${c.z}) ${c.riders} aboard`).join('; ')) : fail('aiDrivers', JSON.stringify({ crews0, now: await B(() => window.__gd.battle.crews()) }));
+  // enemies arrive in squads; allies fight
+  const fight = await until(P, () => window.__gd.battle.enemiesOnField() >= 20 ? window.__gd.battle.enemiesOnField() : null, null, 30000, 500);
+  fight ? pass('enemyBatches', `${fight} enemy soldiers on the field`) : fail('enemyBatches', String(await B(() => window.__gd.battle.enemiesOnField())));
+  // air support
+  await B(() => window.__gd.battle.strike());
+  await P.waitForTimeout(4000);
+  const st1 = await B(() => window.__gd.battle.status());
+  await P.screenshot({ path: `${OUT}/p3-airstrike.png` });
+  st1.strikes >= 1 ? pass('airSupport', `${st1.strikes} F-15 pass(es) on the objective`) : fail('airSupport', JSON.stringify(st1));
+  // the player takes the objective zone: stand in it with no enemy inside
+  const z = await B(() => { const s = window.__gd.battle.status(); const id = (s.objective.match(/ZONE ([A-E])/) || [])[1]; return window.__gd.battle.zones().find(q => q.id === id); });
+  let owned = null;
+  for (let i = 0; i < 40 && !owned && z; i++) {
+    await B(q => { window.__gd.teleport(q.x, 0.05, q.z, 0); window.__gd.killAll(); }, z);
+    await P.waitForTimeout(1000);
+    owned = await B(id => window.__gd.battle.status().zones.find(q => q.id === id && q.owner === 'ally') ?? null, z.id);
+  }
+  await P.screenshot({ path: `${OUT}/p3-zone-captured.png` });
+  owned ? pass('zoneCapture', `zone ${z.id} at (${z.x}, ${z.z}) turned green`) : fail('zoneCapture', JSON.stringify({ z, st: await B(() => window.__gd.battle.status()) }));
+  // win: every zone ours
+  await B(() => { for (const id of ['A', 'B', 'C', 'D', 'E']) window.__gd.battle.capture(id); });
+  const won = await until(P, () => window.__gd.battle.state() === 'won' && !document.getElementById('results')?.classList.contains('hidden') ? 1 : null, null, 15000, 300);
+  won ? pass('captureWin', 'all five zones held: victory screen') : fail('captureWin', String(await B(() => window.__gd.battle.state())));
+
+  // ---- Military Operations: outposts with buildings that explosives bring down; respawn at the base
+  await B(() => { window.__gd.menu(); window.__gd.battle.start('ops'); });
+  const ops = await until(P, () => { const b = window.__gd.battle; return b.active() && b.buildings() === 18 ? b.status() : null; }, null, 60000, 500);
+  await B(() => window.__gd.god(true));
+  const posts = await B(() => window.__gd.battle.outposts());
+  log('ops', JSON.stringify(ops), 'outposts', JSON.stringify(posts));
+  await B(p => { window.__gd.teleport(p[0] - 30, 0.05, p[1], -Math.PI / 2); }, posts[0]);
+  await P.waitForTimeout(1500);
+  await P.screenshot({ path: `${OUT}/p3-ops-outpost.png` });
+  await B(() => window.__gd.battle.boomAt(0));
+  await B(() => window.__gd.battle.boomAt(0));
+  await P.waitForTimeout(2500);
+  const after = await B(() => window.__gd.battle.buildings());
+  await P.screenshot({ path: `${OUT}/p3-ops-destroyed.png` });
+  ops && ops.allies === 4 && ops.outposts === 6 && after < 18 ? pass('opsOutposts', `6 outposts / 18 buildings, 4 AI squad mates; two charges brought ${18 - after} building(s) down`) : fail('opsOutposts', JSON.stringify({ ops, after }));
+  // death → back at the base with a life less
+  const lives0 = await B(() => window.__gd.battle.lives());
+  await B(() => window.__gd.battle.die());
+  await P.waitForTimeout(800);
+  const dead = await B(() => window.__gd.battle.player());
+  const back = await until(P, () => { const p = window.__gd.battle.player(); return !p.dead && p.x < -150 ? p : null; }, null, 15000, 300);
+  const lives1 = await B(() => window.__gd.battle.lives());
+  log('respawn', JSON.stringify({ lives0, dead, back, lives1 }));
+  dead.dead && back && lives1 === lives0 - 1 ? pass('battleRespawn', `went down at the outpost, back at the base (${back.x}, ${back.z}) 4 s later, lives ${lives0} → ${lives1}`) : fail('battleRespawn', JSON.stringify({ lives0, dead, back, lives1 }));
+  await B(() => { window.__gd.battle.blowAll(); window.__gd.killAll(); });
+  const opsWon = await until(P, () => { window.__gd.killAll(); return window.__gd.battle.state() === 'won' ? 1 : null; }, null, 20000, 500);
+  opsWon ? pass('opsWin', 'every outpost down and the field clear: victory') : fail('opsWin', JSON.stringify(await B(() => window.__gd.battle.status())));
+
+  // ---- Full War: clock, commanders, big pools; time runs out → the side with more zones wins
+  await B(() => { window.__gd.menu(); window.__gd.battle.start('war', { minutes: 10 }); });
+  const war = await until(P, () => { const b = window.__gd.battle; return b.active() && b.status().allies >= 12 ? b.status() : null; }, null, 60000, 500);
+  await B(() => window.__gd.god(true));
+  await P.waitForTimeout(6000);
+  const war2 = await B(() => window.__gd.battle.status());
+  await B(() => window.__gd.teleport(-150, 0.05, 160, -Math.PI / 2));
+  await P.waitForTimeout(1200);
+  await P.screenshot({ path: `${OUT}/p3-war.png` });
+  log('war', JSON.stringify(war), JSON.stringify(war2), 'allies', JSON.stringify((await B(() => window.__gd.battle.allies())).slice(0, 6)));
+  war && war.timeLeft > 590 && war.timeLeft <= 600 && war.allyPool >= 100 && war2.objective.startsWith('COMMANDER') ? pass('warStart', `10:00 on the clock, ${war.allies} on the field + ${war.allyPool} reinforcements, “${war2.objectiveAr}”`) : fail('warStart', JSON.stringify({ war, war2 }));
+  await B(() => { window.__gd.battle.capture('A'); window.__gd.battle.capture('B'); window.__gd.battle.time(599); });
+  const warEnd = await until(P, () => window.__gd.battle.state() !== 'running' ? window.__gd.battle.state() : null, null, 15000, 300);
+  warEnd === 'won' ? pass('warClock', 'time ran out holding 2 zones to 0: victory') : fail('warClock', String(warEnd));
+  log('phase 3 page errors', bp.errors.length, bp.errors.slice(0, 4).join(' | '));
+  bp.errors.length === 0 ? pass('phase3Errors') : fail('phase3Errors', bp.errors[0]);
+  await bp.ctx.close().catch(() => {});
+} catch (e) { fail('phase3', String(e).slice(0, 300)); log('phase 3 error', String(e)); }
+await closeAll();
+
+// ---- co-op battle over the online room: the guest gets the config, mirrored zones and allies
+log('## Phase 3: co-op battle');
+try {
+  const h = await open({ viewport: { width: 1280, height: 720 } }, '?debug=1&autostart=0');
+  await h.page.evaluate(() => window.__gd.online.host());
+  const room = await until(h.page, () => { const s = window.__gd.online.state(); return s.code ? s : null; }, null, 40000, 400);
+  const g = await open({ viewport: { width: 1280, height: 720 } }, `?debug=1&autostart=0&room=${room?.code}`);
+  await until(h.page, () => { const s = window.__gd.online.state(); return s.lobby && s.slots[1] && s.startEnabled ? s : null; }, null, 60000, 500);
+  await h.page.evaluate(() => window.__gd.online.start(window.__gd.battle.config('capture')));
+  const hs = await until(h.page, () => window.__gd.battle.active() && window.__gd.battle.status().allies >= 8 ? window.__gd.battle.status() : null, null, 90000, 500);
+  const gs = await until(g.page, () => { const b = window.__gd.battle; return b.active() && b.status().puppet && b.puppets() >= 5 && b.status().zones.length === 5 ? { ...b.status(), puppets: b.puppets() } : null; }, null, 60000, 500);
+  await h.page.evaluate(() => { window.__gd.god(true); window.__gd.battle.capture('C'); });
+  await g.page.evaluate(() => window.__gd.god(true));
+  const mirrored = await until(g.page, () => window.__gd.battle.status().zones.find(z => z.id === 'C')?.owner === 'ally' ? 1 : null, null, 10000, 300);
+  await g.page.waitForTimeout(1000);
+  await g.page.screenshot({ path: `${OUT}/p3-coop-guest.png` });
+  log('co-op battle host', JSON.stringify(hs), 'guest', JSON.stringify(gs));
+  hs && gs && mirrored ? pass('coopBattle', `guest got the Capture config; ${gs.puppets} allies mirrored; zone C turned green on both`) : fail('coopBattle', JSON.stringify({ hs, gs, mirrored }));
+  log('co-op battle errors', h.errors.length + g.errors.length, [...h.errors, ...g.errors].slice(0, 4).join(' | '));
+  h.errors.length + g.errors.length === 0 ? pass('coopBattleErrors') : fail('coopBattleErrors', [...h.errors, ...g.errors][0]);
+} catch (e) { fail('coopBattle', String(e).slice(0, 300)); log('co-op battle error', String(e)); }
 
 await browser.close();
 server.close();

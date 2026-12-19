@@ -67,6 +67,8 @@ export class DriveVehicle {
   private wheelR = 0.43;
   /** Engine start-up left (s): no drive until it has caught. */
   starting = 0;
+  /** Battle modes: an AI crew is in it (engine on, it drives). */
+  aiCrew = false;
   /** Starts with a cranking sequence (the online motor pool's vehicles; the solo escape truck is already running). */
   ignition = false;
   readonly rocketPods: THREE.Object3D[] = [];
@@ -435,7 +437,7 @@ export class DriveVehicle {
     // engine: each type its own note; getting in starts it (starter, then it catches), and only
     // then does the vehicle move
     const E = ENGINE[S.engine];
-    const occupied = this.driver !== null;
+    const occupied = this.driver !== null || this.aiCrew;
     if (occupied && !this.engine && !this.cranking) {
       this.cranking = true;
       this.starting = this.ignition ? E.startTime : 0;

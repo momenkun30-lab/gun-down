@@ -30,7 +30,7 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 
 export interface CoopHooks {
   /** Client: the host started a mission at this difficulty. */
-  onStart(difficulty: 'easy' | 'medium' | 'hard'): void;
+  onStart(difficulty: 'easy' | 'medium' | 'hard', battle: string | null): void;
   /** Client: wave events from the host (banners, lighting, unlocks). */
   onWave(n: number, phase: 'start' | 'cleared', crate: [number, number] | null): void;
   onBossPhase(p: 1 | 2 | 3): void;
@@ -182,7 +182,8 @@ export class Coop {
     this.link.sendSnap('s', list, [d.wave, d.remaining], [Math.round(h.heat), h.score, Math.round(h.fury), r2(h.furyActive), h.bestTier, h.furyDuration]);
   }
 
-  sendStart(difficulty: string): void { this.link.send('start', difficulty); }
+  /** The mission starts; `battle` is the encoded BattleConfig of a battle on the large map (null: the campaign). */
+  sendStart(difficulty: string, battle: string | null = null): void { this.link.send('start', difficulty, battle); }
   sendWave(n: number, phase: 'start' | 'cleared', crate: [number, number] | null): void { this.link.send('wave', n, phase, crate); }
   sendBossPhase(p: number): void { this.link.send('boss', p); }
   sendCards(): void { this.link.send('cards'); }
@@ -295,7 +296,7 @@ export class Coop {
       }
       case 'revive': this.health.revive(40); this.hooks.onRevived(); break;
       case 'fury': this.heat.activateFury(); break;
-      case 'start': this.hooks.onStart(a[0] as 'easy' | 'medium' | 'hard'); break;
+      case 'start': this.hooks.onStart(a[0] as 'easy' | 'medium' | 'hard', typeof a[1] === 'string' ? a[1] : null); break;
       case 'wave': this.hooks.onWave(a[0] as number, a[1] as 'start' | 'cleared', a[2] as [number, number] | null); break;
       case 'boss': this.hooks.onBossPhase(a[0] as 1 | 2 | 3); break;
       case 'cards': this.hooks.onCards(); break;
