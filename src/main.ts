@@ -821,7 +821,8 @@ async function boot(): Promise<void> {
   const buildEmps = () => {
     if (empsBuilt) return;
     empsBuilt = true;
-    emps.add([...gateSites(ctx, layout.spawnGates, 'kestrel'), ...kestrelPoints(), ...gateSites(ctx, layout2.spawnGates, 'nile'), ...towerSites(EXPANSE_HALF - 16, 173, 12)]);
+    // the solo truck parks on KESTREL's centre line, just inside the east gate
+    emps.add([...gateSites(ctx, layout.spawnGates, 'kestrel', [{ x: 48.5, z: 0, r: 5.5 }]), ...kestrelPoints(), ...gateSites(ctx, layout2.spawnGates, 'nile'), ...towerSites(EXPANSE_HALF - 16, 173, 12)]);
   };
   emps.onSend = (i, y, p, m) => coop?.link.send('emp', i, y, p, m);
   let empGroups = '';
@@ -839,6 +840,9 @@ async function boot(): Promise<void> {
       return false;
     }
     if (!alive || player.riding || drive.seated || !input.wasPressed('interact')) return false;
+    // the vehicle to base 2 comes first: getting in must not man a gun parked beside it
+    const dv = drive.vehicle;
+    if (dv && (drive.state === 'brief' || drive.state === 'drive') && dv.distanceTo(player.x, player.z) <= 3.4) return false;
     const e = emps.nearest(player.x, player.y, player.z);
     if (!e) return false;
     emps.man(e);
@@ -985,7 +989,8 @@ async function boot(): Promise<void> {
   // ---------------------------------------------------------------- the drive to base 2 (after wave 4)
   const drive = new DriveSequence(scene, physics, audio, input, shadows, () => (getLang() === 'ar' ? 'ar' : 'en'), {
     onArrive: () => {
-      // everyone steps out inside NILE; the battle moves there
+      // everyone steps out inside NILE; the battle moves there (off any M2 too)
+      emps.leave();
       if (player.riding) player.unride(ARRIVAL.x + 2, ARRIVAL.z + (coop && !coop.isHost ? 2.5 : -2.5), -Math.PI / 2);
       else player.teleport(ARRIVAL.x + 3, 0.05, ARRIVAL.z + (coop && !coop.isHost ? 3 : -3), -Math.PI / 2);
       touch.setDriving(false);

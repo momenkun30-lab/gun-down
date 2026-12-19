@@ -236,7 +236,7 @@ interface GateLike { id: string; pos: { x: number; z: number }; facing: { x: num
  * A free spot near (x, z): nothing solid within 1.6 m at knee height and the ground clear above.
  * Tries the given point, then rings around it.
  */
-export function clearSpot(ctx: CombatCtx, x: number, z: number, around: [number, number][]): [number, number] | null {
+export function clearSpot(ctx: CombatCtx, x: number, z: number, around: [number, number][], avoid: { x: number; z: number; r: number }[] = []): [number, number] | null {
   const ph = ctx.physics;
   const free = (px: number, pz: number) => {
     for (let j = 0; j < 8; j++) {
@@ -245,7 +245,8 @@ export function clearSpot(ctx: CombatCtx, x: number, z: number, around: [number,
     }
     return ph.rayDistance(px, 6, pz, 0, -1, 0, 5.9, undefined, GROUP_WORLD) < 0;
   };
-  for (const [ox, oz] of [[0, 0], ...around]) if (free(x + ox, z + oz)) return [x + ox, z + oz];
+  const clear = (px: number, pz: number) => avoid.every(a => Math.hypot(px - a.x, pz - a.z) >= a.r);
+  for (const [ox, oz] of [[0, 0], ...around]) if (clear(x + ox, z + oz) && free(x + ox, z + oz)) return [x + ox, z + oz];
   return null;
 }
 
@@ -253,7 +254,8 @@ export function clearSpot(ctx: CombatCtx, x: number, z: number, around: [number,
  * Inside each gate, at the edge of the road where it can fire out through the gap (the fence on
  * either side stops rounds), facing out.
  */
-export function gateSites(ctx: CombatCtx, gates: GateLike[], group: EmpGroup): EmpSite[] {
+/** `avoid`: parked vehicles' spots (a gun beside a vehicle would steal its "get in"). */
+export function gateSites(ctx: CombatCtx, gates: GateLike[], group: EmpGroup, avoid: { x: number; z: number; r: number }[] = []): EmpSite[] {
   const out: EmpSite[] = [];
   for (const g of gates) {
     const fx = g.facing.x, fz = g.facing.z;          // points into the base
@@ -262,7 +264,7 @@ export function gateSites(ctx: CombatCtx, gates: GateLike[], group: EmpGroup): E
     const tries: [number, number][] = [];
     for (const inward of [10, 12, 8, 14]) for (const side of [3.4, -3.4, 2.6, -2.6, 4.2, -4.2]) tries.push([fx * inward + px * side, fz * inward + pz * side]);
     const base = tries.shift()!;
-    const spot = clearSpot(ctx, g.pos.x + base[0], g.pos.z + base[1], tries.map(([a, b]) => [a - base[0], b - base[1]]));
+    const spot = clearSpot(ctx, g.pos.x + base[0], g.pos.z + base[1], tries.map(([a, b]) => [a - base[0], b - base[1]]), avoid);
     if (spot) out.push({ id: `m2_${g.id}`, group, x: spot[0], y: 0, z: spot[1], yaw, ladder: false, sandbags: true });
   }
   return out;
