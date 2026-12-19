@@ -1188,8 +1188,8 @@ try {
   await P.screenshot({ path: `${OUT}/armory-door.png` });
   // short bursts, back on the door between them (as a player holds the recoil down)
   let d1 = null;
-  for (let i = 0; i < 20 && !d1; i++) {
-    await P.evaluate(() => { const a = window.__gd.combat().ammo; if (!a.mag && !a.reserve) window.__gd.refill(); window.__gd.armory.toDoor(); window.__gd.hold('fire', true); });
+  for (let i = 0; i < 50 && !d1; i++) {
+    await P.evaluate(() => { const a = window.__gd.combat().ammo.carbine; if (a && a.mag + a.reserve < 10) window.__gd.refill(); window.__gd.armory.toDoor(); window.__gd.hold('fire', true); });
     await P.waitForTimeout(450);
     await P.evaluate(() => window.__gd.release('fire'));
     await P.waitForTimeout(250);

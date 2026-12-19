@@ -1,3 +1,4 @@
+import { WEAPONS } from '../combat/weapon-defs';
 // ?debug=1 → window.__gd (read game state, inject actions without pointer lock),
 // FPS / draw-call overlay, lighting buttons, and an in-game benchmark (?bench=1).
 import type * as THREE from 'three';
@@ -297,7 +298,11 @@ export function installDebug(ctx: DebugContext, uiRoot: HTMLElement): void {
     /** Frags are locked in wave 1 by design (unlocked by a later wave); tests unlock them directly. */
     unlockGrenades() { cb.arsenal.grenadesLocked = false; },
     /** Full magazines and reserves (long test sections empty the rifle). */
-    refill() { cb.arsenal.reset(); },
+    refill() {
+      const a = cb.arsenal as unknown as { ammo: Record<string, { mag: number; reserve: number }> };
+      for (const w of ['carbine', 'shotgun'] as const) a.ammo[w] = { mag: WEAPONS[w].magazine, reserve: WEAPONS[w].reserve };
+      return a.ammo.carbine;
+    },
     lockState() { const a = cb.arsenal; return { weapon: a.current, target: a.lockTarget ? (a.lockTarget as unknown as { type: string }).type : null, progress: a.lockProgress, locked: a.locked }; },
     /** Points the view at the nearest aircraft (lock-on tests). */
     aimAtAir() {
