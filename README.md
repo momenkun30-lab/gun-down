@@ -234,3 +234,14 @@ Debug (`?debug=1&autostart=0`): `__gd.mission()`, `wave(n)`, `director()`, `heat
 **Co-op.** The config travels in the start message. The host runs the battle; the guest mirrors zones, buildings, the clock and the allies (`bt` / `al` / `bts` / `bth` messages).
 
 **Tests.** `GD_ONLY=p3` runs only the phase 3 checks.
+
+#### Phase 3 fixes
+
+- **Roads.** Every overlapping strip (dirt, taxiways, runways, ring road, paint) has its own height and polygon offset, so roads no longer flicker (z-fighting). The camera's near plane went from 0.08 to 0.10.
+- **Setup screen.** The list scrolls by finger drag with momentum, or by mouse wheel. The page itself blocks the browser's touch panning (`touch-action: none` for the game controls). After you pick a mode, the list scrolls to the forces.
+- **Command (القيادة) button.** It sits on the left edge during a battle (key **B**). It opens the squad screen with three orders (attack the objective / follow me / hold) and the roles & vehicles roster, applied live. A soldier moved to another vehicle gets out and walks to it.
+- **Seats.** Armour and technicals hold 4 (driver + 3); the two-door car (Land Cruiser 200) holds 2 (`SEATS` in `vehicle-catalog.ts`). The gunner stands at the gun and riders sit in open beds, where you can see them.
+- **Warehouse bays.** The supply warehouse now also holds the PzH heavy tank, the Type 93 rocket launcher and the red Hilux. When a vehicle has left its bay, a new one of the same model rolls in after 4 s once the bay is clear (at most 24 extra; synced in co-op; removed at a restart).
+- **Enemy bases.** Every zone and outpost is a walled compound: HESCO walls, two gates with posts and a boom, sandbag positions, two watchtowers, a barracks, a bunker and a tent. From the start each one is manned by soldiers and holds a parked tank or technical that fights from where it stands. Enemy reinforcements come out of the bases the enemy still holds.
+- **Ground guns.** On the large map the touch layout was being reset every tick while you manned a gun, which dropped the FIRE finger and the aiming drag. Fixed.
+- **Radio (لاسلكي) button.** Also on the left edge (key **M**). It opens the tactical map; tapping a spot or a base sends two F-15s straight over it, and the bombs fall on that spot. There is a 20 s cooldown.

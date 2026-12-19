@@ -753,8 +753,8 @@ async function boot(): Promise<void> {
   });
   /** Which side buttons show (a few times a second). */
   let sideT = 0;
-  const sideTick = (dt: number) => {
-    sideT -= dt; if (sideT > 0) return; sideT = 0.25;
+  const sideTick = () => {
+    const now = performance.now(); if (now < sideT) return; sideT = now + 250;
     const on = started && !ended && onlineOn && mode !== 'menu';
     side.classList.toggle('hidden', !on);
     side.querySelector('.bs-cmd')!.classList.toggle('hidden', !battle.active);
@@ -1218,7 +1218,9 @@ async function boot(): Promise<void> {
     const p = motorPool.tick(dt, poolSeat);
     if (p) player.ride(p.x, p.y - player.eye + 0.05, p.z);
     if (motorPool.mine) touch.setDriving(true, motorPool.mine.seat === 'passenger' ? 'gunner' : 'drive');
-    else if (!drive.seated) touch.setDriving(false);
+    // not while on a ground gun: switching the layout every tick released the finger on FIRE and the
+    // aiming drag (the large map's guns turned only by a hair and never fired on a phone)
+    else if (!drive.seated && !emps.mine) touch.setDriving(false);
     return used;
   };
   // seat / speed / rockets line and the get-in hint
@@ -1523,7 +1525,7 @@ async function boot(): Promise<void> {
         if (started && !ended && onlineOn && mode !== 'client') armorSquad.update(dt);
         if (started && !ended && outposts.built) bayTick(dt);
         battle.tickAir(dt);
-        sideTick(dt);
+        sideTick();
         if (started && !ended && battle.active) {
           battle.update(dt);
           if (respawnAt > 0) { respawnAt -= dt; if (respawnAt <= 0) respawn(); }

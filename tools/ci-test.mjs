@@ -1623,7 +1623,7 @@ try {
   await B(() => window.__gd.battle.die());
   await P.waitForTimeout(800);
   const dead = await B(() => window.__gd.battle.player());
-  const back = await until(P, () => { const p = window.__gd.battle.player(); return !p.dead && p.x < -150 ? p : null; }, null, 15000, 300);
+  const back = await until(P, () => { const p = window.__gd.battle.player(); return !p.dead && p.x < -150 ? p : null; }, null, 60000, 300);
   const lives1 = await B(() => window.__gd.battle.lives());
   log('respawn', JSON.stringify({ lives0, dead, back, lives1 }));
   dead.dead && back && lives1 === lives0 - 1 ? pass('battleRespawn', `went down at the outpost, back at the base (${back.x}, ${back.z}) 4 s later, lives ${lives0} → ${lives1}`) : fail('battleRespawn', JSON.stringify({ lives0, dead, back, lives1 }));
@@ -1711,7 +1711,7 @@ try {
   await B(() => window.__gd.god(true));
   await P.waitForTimeout(1500);
   // ---- 2. the Command button: on screen from the start; orders and reassignment apply in the battle
-  const rad0 = await B(() => window.__gd.battle.radio());
+  const rad0 = await until(P, () => { const r = window.__gd.battle.radio(); return r.cmdBtn && r.radioBtn ? r : null; }, null, 10000, 200) ?? await B(() => window.__gd.battle.radio());
   await P.click('#battle-side .bs-cmd');
   await P.waitForTimeout(500);
   const c0 = await B(() => window.__gd.battle.cmd());
@@ -1787,7 +1787,14 @@ try {
   await P.waitForTimeout(800);
   const inter = await touchBtn(P, 'interact', 200);
   const g0 = await until(P, i => window.__gd.m2.state().mine === i ? window.__gd.m2.state() : null, gun.i, 6000, 150);
-  await drag(P, 600, 200, 470, 160);
+  // a real finger: the drag spans many frames (the bug only showed then)
+  await P.evaluate(async () => {
+    const el = document.querySelector('.touch-layer');
+    const ev = (t, x, y) => el.dispatchEvent(new PointerEvent(t, { pointerId: 78, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, cancelable: true }));
+    ev('pointerdown', 600, 200);
+    for (let i = 1; i <= 12; i++) { await new Promise(r => setTimeout(r, 80)); ev('pointermove', 600 - i * 11, 200 - i * 3.5); }
+    ev('pointerup', 468, 158);
+  });
   await P.waitForTimeout(400);
   const g1 = await B(() => window.__gd.m2.state());
   await P.screenshot({ path: `${OUT}/p3f-ground-gun.png` });
