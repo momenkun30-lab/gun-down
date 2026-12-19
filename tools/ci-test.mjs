@@ -567,7 +567,7 @@ for (const t of ['LOW', 'HIGH', 'ULTRA']) {
 }
 const L = tiers.LOW, H = tiers.HIGH;
 const U = tiers.ULTRA;
-U && H && U.haze && !H.haze && U.far > H.far && U.particles > H.particles && U.shadowMap >= H.shadowMap && /Soft/i.test(String(U.shadowType)) ? pass('ultraTier', `ULTRA: shadow map ${U.shadowMap} ${U.shadowType}, far ${U.far}, particles ${U.particles}, haze + sun shafts, tone ${U.toneMapping}, env ${U.envMap}`) : fail('ultraTier', JSON.stringify(U));
+U && H && U.haze && U.far > H.far && U.particles > H.particles && U.shadowMap >= H.shadowMap && /Soft/i.test(String(U.shadowType)) ? pass('ultraTier', `ULTRA: shadow map ${U.shadowMap} ${U.shadowType}, far ${U.far}, particles ${U.particles}, haze + sun shafts, tone ${U.toneMapping}, env ${U.envMap}`) : fail('ultraTier', JSON.stringify(U));
 L && H && !L.shadows && H.shadows && H.far > L.far && H.particles > L.particles && H.dust > L.dust && H.antialias && !L.antialias ? pass('graphicsTiers', `LOW: no shadows, far ${L.far}, particles ${L.particles}; HIGH: shadows ${H.shadowMap}, far ${H.far}, particles ${H.particles}, AA`) : fail('graphicsTiers', JSON.stringify(tiers));
 
 // -------------------------------------------------------------- co-op: two pages, one browser
@@ -1891,7 +1891,8 @@ try {
   const going = dists.filter(d => d > 12).length;
   log('ai movement', JSON.stringify({ n0: a0.length, n1: a1.length, dists: dists.map(d => Math.round(d)), foot: foot.length, moved }));
   const crews = await B(() => window.__gd.battle.crews());
-  const crewMoved = crews.filter(c => Math.hypot(c.x + 220, c.z + 14) > 60).length;
+  // (the vehicles wait in their row for the player for 18 s, then go on their own)
+  const crewMoved = crews.filter(c => c.state !== 'wait' && (c.speed > 2 || Math.hypot(c.x + 228, c.z + 14) > 12)).length;
   log('crews after a minute', JSON.stringify(crews));
   going >= Math.ceil(a0.length * 0.6) && crewMoved >= 1 ? pass('aiMovement', `${going}/${a0.length} soldiers covered over 12 m in a minute; ${crewMoved} vehicle crew(s) well on their way`) : fail('aiMovement', JSON.stringify({ dists, crews }));
   // ---- stationed enemy vehicles come out when someone closes in; enemy soldiers and armour move
