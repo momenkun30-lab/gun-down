@@ -1579,6 +1579,7 @@ async function boot(): Promise<void> {
             return true;
           },
           land: () => { camOverride = null; player.frozen = false; return true; },
+          cam: () => { const d = camera.getWorldDirection(new THREE.Vector3()); const p = camera.getWorldPosition(new THREE.Vector3()); return { p: [+p.x.toFixed(1), +p.y.toFixed(1), +p.z.toFixed(1)], d: [+d.x.toFixed(2), +d.y.toFixed(2), +d.z.toFixed(2)], far: camera.far, override: !!camOverride }; },
           /** What a downward ray finds at (x, z): the ground's height and the collider's id. */
           probe: (x: number, z: number) => { const d = physics.rayDistance(x, 80, z, 0, -1, 0, 90, undefined, GROUP_WORLD); return { top: d < 0 ? null : +(80 - d).toFixed(2) }; },
           weapon: () => ({ current: arsenal.current, state: arsenal.state, lmg: arsenal.lmgUnlocked, ammo: { ...arsenal.ammo[arsenal.current] }, glb: (vm as unknown as { slots: Map<string, { root: THREE.Object3D }> }).slots.get(arsenal.current)?.root.userData.glb ?? null }),

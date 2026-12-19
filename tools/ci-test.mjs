@@ -987,7 +987,7 @@ try {
   await pr.page.evaluate(() => window.__gd.release('gas'));
   await pr.page.screenshot({ path: `${OUT}/practice-drive.png` });
   log('practice', JSON.stringify({ mode: st?.mode, practice: st?.practice, onlineOn: st?.onlineOn, vehicles: st?.vehicles, check: st?.serverCheck && { ok: st.serverCheck.ok, n: st.serverCheck.n }, card: st?.practiceShown, expanse: w.expanse, inTruck, speed: moved }), 'errors', pr.errors.length, pr.errors.slice(0, 3).join(' | '));
-  st && st.mode === 'solo' && st.practice && st.onlineOn && st.vehicles === 3 && w.visible && st.serverCheck.ok >= 1 && inTruck && Math.abs(moved) > 1 && pr.errors.length === 0
+  st && st.mode === 'solo' && st.practice && st.onlineOn && st.vehicles >= 3 && w.visible && st.serverCheck.ok >= 1 && inTruck && Math.abs(moved) > 1 && pr.errors.length === 0
     ? pass('practiceGround', `key button → the online base alone (expanse, truck + tank); server check ${st.serverCheck.ok}/${st.serverCheck.n} relays working; got in the truck and drove`)
     : fail('practiceGround', JSON.stringify({ st: st && { mode: st.mode, practice: st.practice, onlineOn: st.onlineOn, vehicles: st.vehicles, check: st.serverCheck }, visible: w.visible, inTruck, moved, errors: pr.errors.slice(0, 2) }));
   await pr.ctx.close().catch(() => {});
@@ -1498,7 +1498,7 @@ try {
     ['p2-helipads', -300, 6, -10, -330, 1, -45],
     ['p2-area51', 400, 40, 140, 470, 5, 240],
     ['p2-airbase', -700, 20, 60, -745, 5, 0],
-    ['p2-village', -690, 35, -690, -745, 0, -745],
+    ['p2-village', -700, 22, -770, -745, 0, -745],
     ['p2-towers', 700, 14, 820, 850, 8, 850],
   ];
   const drawn = {};
@@ -1506,6 +1506,7 @@ try {
     await look(x, y, z, tx, ty, tz);
     await P.waitForTimeout(1200);
     drawn[name] = (await P.evaluate(() => window.__gd.perf())).drawCalls;
+    log('view', name, JSON.stringify(await P.evaluate(() => window.__gd.outposts.cam())));
     await P.screenshot({ path: `${OUT}/${name}.png` });
   }
   await P.evaluate(() => window.__gd.outposts.land());

@@ -82,8 +82,11 @@ export function loadModel(key: ModelKey): Promise<GLTF | null> {
   let p = pending.get(key);
   if (!p) {
     const bytes = DATA[key];
+    // a URL: the model file itself, or (web build) a script module holding it in base64
     const buf: Promise<ArrayBuffer> = typeof bytes === 'string'
-      ? fetch(new URL(bytes, import.meta.url)).then(r => r.arrayBuffer())
+      ? (bytes.endsWith('.js')
+        ? import(/* @vite-ignore */ new URL(bytes, import.meta.url).href).then((m: { default: string }) => Uint8Array.from(atob(m.default), c => c.charCodeAt(0)).buffer)
+        : fetch(new URL(bytes, import.meta.url)).then(r => r.arrayBuffer()))
       : Promise.resolve(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
     p = buf.then(b => new GLTFLoader().parseAsync(b, ''))
       .then(g => { prepare(g); ready.set(key, g); return g; })
