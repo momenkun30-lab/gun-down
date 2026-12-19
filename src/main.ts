@@ -558,7 +558,8 @@ async function boot(): Promise<void> {
     else if (bat) player.teleport(sp.x, sp.y, sp.z, sp.yaw);
     battleHud.classList.toggle('hidden', !bat);
     if (bat) {
-      stageHud.showBanner(getLang() === 'ar' ? BATTLE_NAME[bat.mode][1] : BATTLE_NAME[bat.mode][0], getLang() === 'ar' ? 'الأبواب مفتوحة · المركبات جاهزة' : 'Warehouses open · vehicles ready', '', 3.2);
+      const ar = getLang() === 'ar';
+      stageHud.showBanner(ar ? BATTLE_NAME[bat.mode][1] : BATTLE_NAME[bat.mode][0], ar ? 'المعركة بدأت' : 'BATTLE STARTS', ar ? 'المستودعات مفتوحة · المركبات جاهزة' : 'Warehouses open · vehicles ready', 3.2);
       // the warehouses' models (and their vehicles) first: the AI crews take those vehicles
       void outposts.load().then(() => {
         if (mode !== m || battleCfg !== bat || ended) return;

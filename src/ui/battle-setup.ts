@@ -1,7 +1,7 @@
 // Battle setup (solo, and the co-op / online host): map → mode → numbers → roles and vehicles.
 // The small map is the existing campaign (waves + the drive to base 2); the large map offers the
 // three battle modes. Returns the chosen BattleConfig through onStart.
-import { el, tap } from './screens';
+import { el } from './screens';
 import { ICON, tx, txRefresh } from './tac';
 import { getLang } from './i18n';
 import { defaultConfig, LIMITS, MODE_DEFAULTS, ROLES, defaultSquad, type BattleConfig, type BattleMap, type BattleMode, type Role } from '../game/battle-config';
@@ -71,7 +71,10 @@ export class BattleSetup {
     this.body = this.el.querySelector('.bs-main')!;
     this.cfg = defaultConfig('small', 'ops', false, getLang() === 'ar');
     tx(this.el);
-    tap(this.el, t => this.onTap(t));
+    // its own click handler: the shared one drops taps closer than 350 ms (steppers are tapped fast)
+    let last = 0;
+    this.el.addEventListener('click', e => { const now = performance.now(); if (now - last < 90) return; last = now; this.onTap(e.target as HTMLElement); });
+    this.el.addEventListener('pointerdown', e => e.stopPropagation());
   }
 
   open(coop: boolean): void {

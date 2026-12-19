@@ -1542,13 +1542,17 @@ try {
   await P.waitForSelector('#battle-setup:not(.hidden)', { timeout: 15000 });
   await P.screenshot({ path: `${OUT}/p3-setup-map-ar.png` });
   await P.click('#battle-setup [data-map="large"]');
+  await P.waitForTimeout(400);
   await P.click('#battle-setup [data-mode="capture"]');
   await P.waitForTimeout(300);
   await P.screenshot({ path: `${OUT}/p3-setup-capture-ar.png` });
   const before = await B(() => window.__gd.battle.setup());
   await P.click('#battle-setup [data-role="2"]');
+  await P.waitForTimeout(200);
   await P.click('#battle-setup [data-veh="2"]');
+  await P.waitForTimeout(200);
   await P.click('#battle-setup [data-step="enemies"][data-d="1"]');
+  await P.waitForTimeout(200);
   const ui = await B(() => ({ text: document.querySelector('#battle-setup')?.textContent ?? '', rtl: document.body.classList.contains('rtl'), slots: document.querySelectorAll('#battle-setup .bs-slot').length, enemies: document.querySelector('#battle-setup .bs-step:nth-child(2) b')?.textContent }));
   await P.evaluate(() => document.querySelector('#battle-setup .bs-roster')?.scrollIntoView());
   await P.waitForTimeout(200);
