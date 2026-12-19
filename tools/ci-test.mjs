@@ -35,8 +35,13 @@ process.on('exit', () => {
 
 const browser = await chromium.launch({ args: ['--disable-features=WebRtcHideLocalIpsWithMdns', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
 
+// every page this run opens; a section that throws leaves its page running (software WebGL eats the
+// runner's CPU), so the later sections first close whatever is still open
+const live = new Set();
+async function closeAll() { for (const c of [...live]) { live.delete(c); await c.close().catch(() => {}); } }
 async function open(opts, hash = '#debug') {
   const ctx = await browser.newContext(opts);
+  live.add(ctx); ctx.on('close', () => live.delete(ctx));
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
@@ -710,11 +715,16 @@ try {
   knOk && spinOk && wheelOk && centreOk ? pass('vehiclePivots', `steer ${rig1.steerDeg}° on steer_FL/FR (max 32), wheels spin, steering wheel ${rig1.steeringWheel} rad, auto-centre to ${rig3.steerDeg}°, body pitch ${rig1.bodyPitch}`) : fail('vehiclePivots', JSON.stringify({ rig1, rig2, rig3 }));
   g1 ? pass('vehicleSync', 'the gunner\'s phone sees the truck move as the driver drives') : fail('vehicleSync', JSON.stringify({ g0, g1 }));
   // cockpit camera: inside the cab, close to the driver's seat
-  await oh.page.evaluate(() => window.__gd.press('cam', 150));
+  await oh.page.evaluate(() => window.__gd.hold('cam', true));
+  await until(oh.page, () => window.__gd.pool.state().cam === 'cockpit' ? 1 : null, null, 8000, 100);
+  await oh.page.evaluate(() => window.__gd.release('cam'));
   await oh.page.waitForTimeout(700);
   const ck = await oh.page.evaluate(() => { const p = window.__gd.pool.state(); const c = window.__gd.pool.cam(); const v = p.vehicles[0]; return { cam: p.cam, c, d: Math.hypot(c.x - v.x, c.z - v.z), y: c.y }; });
   await oh.page.screenshot({ path: `${OUT}/vehicle-cockpit.png` });
-  await oh.page.evaluate(() => window.__gd.press('cam', 150));
+  // held until the game sees it (a short press can fall between two frames on a slow page)
+  await oh.page.evaluate(() => window.__gd.hold('cam', true));
+  await until(oh.page, () => window.__gd.pool.state().cam === 'chase' ? 1 : null, null, 8000, 100);
+  await oh.page.evaluate(() => window.__gd.release('cam'));
   await oh.page.waitForTimeout(500);
   const ch = await oh.page.evaluate(() => { const p = window.__gd.pool.state(); const c = window.__gd.pool.cam(); const v = p.vehicles[0]; return { cam: p.cam, d: Math.hypot(c.x - v.x, c.z - v.z) }; });
   log('cockpit', JSON.stringify(ck), 'chase', JSON.stringify(ch));
@@ -806,6 +816,7 @@ await oh.ctx.close().catch(() => {});
 await og?.ctx.close().catch(() => {});
 
 // -------------------------------------------------------------- the 20-second intro with the English narration
+await closeAll();
 log('## Intro (20 s, logo, narration)');
 try {
   const ip = await open({ viewport: { width: 1280, height: 720 } }, '?debug=1&intro=1');
@@ -829,6 +840,7 @@ try {
 } catch (e) { fail('intro20s', String(e).slice(0, 200)); }
 
 // -------------------------------------------------------------- solo with the AI teammate
+await closeAll();
 log('## Solo with AI teammate');
 try {
   const bp = await open({ viewport: { width: 1280, height: 720 } }, '?debug=1&autostart=0');
@@ -849,6 +861,7 @@ try {
 
 
 // -------------------------------------------------------------- stage 5 screens, HUD editor, music settings
+await closeAll();
 log('## Screens (phone landscape), HUD editor, music settings');
 try {
   const ph = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');
@@ -871,7 +884,7 @@ try {
   await shot('wifi-join');
   await ph.page.click('#coop [data-act="back"]');
   // online: choose and join form (the room screen is checked in the online run)
-  await ph.page.click('#menu [data-act="online"]');
+  await ph.page.click('#menu [data-act="online"]', { timeout: 120000 });
   await shot('online-choose');
   await ph.page.click('#online [data-act="join"]');
   await shot('online-join');
@@ -918,7 +931,7 @@ try {
   const f0 = before.find(b => b.id === 'fire'), f1 = after.find(b => b.id === 'fire');
   const live = f1 && Math.abs(f1.cx - 422) < 6 && Math.abs(f1.cy - 117) < 6 && Math.abs(f1.size - Math.round(f0.size * 1.4)) <= 2 && Math.abs(Number(f1.opacity) - 0.4) < 0.02 && !after.some(b => b.id === 'jump');
   // kept after a reload
-  await ph.page.reload();
+  await ph.page.reload({ timeout: 120000 });
   await ph.page.waitForFunction(() => !!window.__gd, null, { timeout: 120000 }).catch(() => {});
   await ph.page.waitForTimeout(1500);
   await ph.page.click('#menu [data-act="solo"]').catch(() => {});
@@ -937,10 +950,11 @@ try {
 
 
 // -------------------------------------------------------------- practice ground (key button on the online screen)
+await closeAll();
 log('## Practice ground');
 try {
   const pr = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');
-  await pr.page.click('#menu [data-act="online"]');
+  await pr.page.click('#menu [data-act="online"]', { timeout: 120000 });
   await pr.page.waitForTimeout(500);
   await pr.page.screenshot({ path: `${OUT}/practice-button.png` });
   await pr.page.click('#online [data-act="practice"]');
@@ -978,11 +992,12 @@ try {
 
 
 // -------------------------------------------------------------- online map: armour, turret aim, armory + bazooka, map audit
+await closeAll();
 log('## Online map: enemy armour, turret aim, armory, bazooka');
 try {
   const ar = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');
   const P = ar.page;
-  await P.click('#menu [data-act="online"]');
+  await P.click('#menu [data-act="online"]', { timeout: 120000 });
   await P.waitForTimeout(500);
   await P.click('#online [data-act="practice"]');
   await until(P, () => window.__gd.online.state().practice ? 1 : null, null, 30000, 300);
@@ -1219,11 +1234,12 @@ try {
 
 
 // -------------------------------------------------------------- phase 1: M2 Browning, the Hilux, engines, sounds
+await closeAll();
 log('## M2 Browning, Hilux pickup, engine start-up, weapon sounds');
 try {
   const mp = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true }, '?debug=1&autostart=0');
   const P = mp.page;
-  await P.click('#menu [data-act="online"]');
+  await P.click('#menu [data-act="online"]', { timeout: 120000 });
   await P.waitForTimeout(500);
   await P.click('#online [data-act="practice"]');
   await until(P, () => window.__gd.online.state().practice ? 1 : null, null, 30000, 300);
