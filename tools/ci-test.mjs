@@ -1415,7 +1415,9 @@ try {
   await P.evaluate(() => window.__gd.release('gas'));
   await P.waitForTimeout(500);
   await P.screenshot({ path: `${OUT}/warehouse-drive.png` });
-  await P.evaluate(() => window.__gd.press('interact', 300));
+  // out of the vehicle (held until the game sees it: short presses fall between frames on a slow page)
+  const getOut = async () => { for (let i = 0; i < 6; i++) { if (!(await P.evaluate(() => window.__gd.pool.state().mine))) return true; await P.evaluate(() => window.__gd.hold('interact', true)); await until(P, () => !window.__gd.pool.state().mine ? 1 : null, null, 2500, 100); await P.evaluate(() => window.__gd.release('interact')); await P.waitForTimeout(300); } return !(await P.evaluate(() => window.__gd.pool.state().mine)); };
+  await getOut();
   log('warehouse vehicle', JSON.stringify({ vi, inV, v0, vMoved }));
   inV && vMoved ? pass('warehouseVehicle', `got into the police Hilux in the warehouse and drove it ${Math.hypot(vMoved.x - v0.x, vMoved.z - v0.z).toFixed(1)} m`) : fail('warehouseVehicle', JSON.stringify({ inV, v0, vMoved }));
 
@@ -1434,7 +1436,7 @@ try {
   await P.waitForTimeout(600);
   await P.screenshot({ path: `${OUT}/challenger.png` });
   const snd = await P.evaluate(() => window.__gd.sounds());
-  await P.evaluate(() => window.__gd.press('interact', 300));
+  await getOut();
   log('challenger', JSON.stringify({ ci, inT, fired, tankEngine: snd.tank_engine, ignite: snd.ignite_tank }));
   inT && fired ? pass('p2Tank', 'the Challenger 2 in the tanks warehouse: got in, the engine started, the cannon fired') : fail('p2Tank', JSON.stringify({ ci, inT, fired }));
 

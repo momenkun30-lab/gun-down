@@ -807,6 +807,8 @@ async function boot(): Promise<void> {
   armory.onNetHit = amount => coop?.link.send('doorhit', Math.round(amount * 10) / 10);
   // phase 2: the warehouses, districts, parked jets and helicopters (models parsed on first use)
   const outposts = new Outposts(ctx);
+  /** Debug screenshots: a fixed camera (tests of far-away views). */
+  let camOverride: { p: THREE.Vector3; t: THREE.Vector3 } | null = null;
   scene.add(outposts.root);
   let whSpawned = false;
   const wireDoors = () => outposts.warehouses.forEach((w, i) => {
@@ -1324,6 +1326,7 @@ async function boot(): Promise<void> {
       audio.setListener(camPos.x, camPos.y, camPos.z, eyeRay.x, eyeRay.y, eyeRay.z);
       // world pass, then the view model in its own pass on top
       renderer.autoClear = true;
+      if (camOverride) { camera.position.copy(camOverride.p); camera.lookAt(camOverride.t); camera.updateMatrixWorld(); }
       renderer.render(scene, camera);
       sunV.copy(env.sun.position).sub(env.sun.target.position).normalize();
       vm.syncLights(camera, sunV, env.sun.color, env.sun.intensity, env.hemi.color, env.hemi.groundColor, env.hemi.intensity, scene.environment, scene.environmentIntensity);
@@ -1570,12 +1573,11 @@ async function boot(): Promise<void> {
           inside: () => outposts.warehouses.filter(w => w.inside(player.x, player.z)).map(w => w.def.id),
           /** A fixed camera for screenshots: the player hangs at (x, y, z) looking at (tx, ty, tz); land() ends it. */
           hover: (x: number, y: number, z: number, tx: number, ty: number, tz: number) => {
-            player.ride(x, y - player.eye, z);
-            const dx = tx - x, dy = ty - y, dz = tz - z;
-            player.yaw = Math.atan2(-dx, -dz); player.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+            player.teleport(x, 0.05, z, Math.atan2(-(tx - x), -(tz - z)));
+            camOverride = { p: new THREE.Vector3(x, y, z), t: new THREE.Vector3(tx, ty, tz) };
             return true;
           },
-          land: () => { if (player.riding) player.unride(player.x, player.z); return true; },
+          land: () => { camOverride = null; return true; },
           weapon: () => ({ current: arsenal.current, state: arsenal.state, lmg: arsenal.lmgUnlocked, ammo: { ...arsenal.ammo[arsenal.current] }, glb: (vm as unknown as { slots: Map<string, { root: THREE.Object3D }> }).slots.get(arsenal.current)?.root.userData.glb ?? null }),
           /** Every warehouse vehicle: kind, class, where it is parked, its rig. */
           vehicles: () => motorPool.vehicles.map((v, i) => ({ i, kind: v.kind, cls: v.cls, x: +v.x.toFixed(1), z: +v.z.toFixed(1), wheels: (v.rigState() as { wheels: string[] }).wheels.length, knuckles: (v.rigState() as { knuckles: string[] }).knuckles.length, turret: (v.rigState() as { nodes: { parts: { turret: boolean } } }).nodes.parts.turret, glb: !!v.object.getObjectByName('body') })),

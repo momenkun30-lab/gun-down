@@ -407,7 +407,10 @@ export class DriveVehicle {
     for (const w of this.wheels) w.rotation.x = this.spin;
     this.steerVis += (this.steer - this.steerVis) * Math.min(1, dt * 14 || 1);
     for (const k of this.knuckles) k.rotation.y = -this.steerVis;
-    if (this.steeringWheel) this.steeringWheel.children[0].rotation.z = this.steerVis * 8; // ~14:1 box, 1.25 turns lock to lock
+    if (this.steeringWheel) {
+      this.steeringWheel.children[0].rotation.z = this.steerVis * 8; // ~14:1 box, 1.25 turns lock to lock
+      this.steeringWheel.visible = this.driver === 'local';          // only seen from the driver's seat (saves draw calls)
+    }
     // mounted weapons follow the gunner's aim
     const D = this.dushka;
     D.recoil = Math.max(0, D.recoil - dt * 9);
